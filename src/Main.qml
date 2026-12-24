@@ -15,8 +15,6 @@ ApplicationWindow {
 
     Material.theme: theme.light ? Material.Light : Material.Dark
     Material.accent: theme.accent
-    Material.background: theme.background
-    Material.foreground: theme.foreground
 
     readonly property bool rightToLeft: Qt.application.layoutDirection === Qt.RightToLeft
     readonly property var planUsage: backend.planUsage
@@ -827,22 +825,12 @@ ApplicationWindow {
                                         Material.roundedScale: theme.radius
                                         onAccepted: backend.submitOtp(text)
                                     }
-                                    Button {
+                                    PrimaryButton {
                                         id: verifyButton
                                         objectName: "verifyButton"
                                         text: qsTr("Sign in")
-                                        highlighted: true
                                         enabled: !backend.busy && codeField.text.length > 0
-                                        focusPolicy: Qt.NoFocus
-                                        Material.roundedScale: theme.radius
                                         onClicked: backend.submitOtp(codeField.text)
-                                        contentItem: Label {
-                                            text: verifyButton.text
-                                            font: verifyButton.font
-                                            color: verifyButton.enabled ? theme.accentForeground : theme.foreground
-                                            horizontalAlignment: Text.AlignHCenter
-                                            verticalAlignment: Text.AlignVCenter
-                                        }
                                     }
                                 }
                                     TextField {
@@ -857,29 +845,19 @@ ApplicationWindow {
                                     Material.roundedScale: theme.radius
                                     onAccepted: backend.signInWithPassword(emailField.text, text)
                                 }
-                                Button {
+                                PrimaryButton {
                                     id: signInButton
                                     objectName: "signInButton"
                                     Layout.fillWidth: true
                                     visible: win.usePassword || !backend.otpSent
                                     text: win.usePassword ? qsTr("Sign in") : qsTr("Send code")
-                                    highlighted: true
                                     enabled: !backend.busy && emailField.text.length > 0
                                              && (!win.usePassword || passwordField.text.length > 0)
-                                    focusPolicy: Qt.NoFocus
-                                    Material.roundedScale: theme.radius
                                     onClicked: {
                                         if (win.usePassword)
                                             backend.signInWithPassword(emailField.text, passwordField.text);
                                         else
                                             backend.requestOtp(emailField.text);
-                                    }
-                                    contentItem: Label {
-                                        text: signInButton.text
-                                        font: signInButton.font
-                                        color: signInButton.enabled ? theme.accentForeground : theme.foreground
-                                        horizontalAlignment: Text.AlignHCenter
-                                        verticalAlignment: Text.AlignVCenter
                                     }
                                 }
                                 Button {
@@ -1034,27 +1012,18 @@ ApplicationWindow {
                                                 RowLayout {
                                                     spacing: 12
 
-                                                    Button {
+                                                    PrimaryButton {
                                                         id: dictationButton
                                                         objectName: "dictationButton"
                                                         text: win.dictating ? qsTr("Stop") : qsTr("Start dictation")
-                                                        highlighted: true
                                                         implicitHeight: 44
                                                         enabled: backend.phase !== "finishing"
-                                                        focusPolicy: Qt.NoFocus
-                                                        Material.roundedScale: theme.radius
                                                         onClicked: win.primaryAction()
-                                                        contentItem: Label {
-                                                            text: dictationButton.text
-                                                            font: dictationButton.font
-                                                            color: dictationButton.enabled ? theme.accentForeground : theme.foreground
-                                                            horizontalAlignment: Text.AlignHCenter
-                                                            verticalAlignment: Text.AlignVCenter
-                                                        }
                                                     }
                                                     Button {
                                                         visible: win.dictating
                                                         implicitHeight: 44
+                                                        flat: true
                                                         text: qsTr("Cancel")
                                                         enabled: backend.phase !== "finishing"
                                                         focusPolicy: Qt.NoFocus
@@ -2374,6 +2343,7 @@ ApplicationWindow {
                                                         visible: backend.pendingDeletionId !== ""
                                                         anchors.left: parent.left
                                                         anchors.verticalCenter: parent.verticalCenter
+                                                        flat: true
                                                         text: qsTr("Cancel deletion")
                                                         enabled: backend.privacyLoaded && !backend.privacyLoading
                                                         focusPolicy: Qt.NoFocus
@@ -2386,6 +2356,7 @@ ApplicationWindow {
                                                         visible: backend.pendingDeletionId === ""
                                                         anchors.left: parent.left
                                                         anchors.verticalCenter: parent.verticalCenter
+                                                        flat: true
                                                         text: qsTr("Schedule deletion…")
                                                         enabled: backend.privacyLoaded && !backend.privacyLoading
                                                         focusPolicy: Qt.NoFocus
@@ -2773,6 +2744,7 @@ ApplicationWindow {
                                         }
                                         Button {
                                             text: qsTr("Sign out")
+                                            flat: true
                                             enabled: backend.signedIn
                                             focusPolicy: Qt.NoFocus
                                             Material.roundedScale: theme.radius
@@ -3064,29 +3036,17 @@ ApplicationWindow {
                                                 Material.roundedScale: theme.radius
                                                 onClicked: shortcutsPage.resetForm()
                                             }
-                                            Button {
+                                            PrimaryButton {
                                                 id: shortcutSubmitButton
                                                 objectName: "shortcutSubmitButton"
                                                 text: shortcutsPage.editingId !== ""
                                                       ? qsTr("Save changes")
                                                       : qsTr("Add shortcut")
-                                                highlighted: true
                                                 enabled: !backend.shortcutsLoading
                                                          && (shortcutsPage.editingId !== ""
                                                              || backend.shortcutsActiveLimit <= 0
                                                              || backend.shortcutsActiveCount < backend.shortcutsActiveLimit)
-                                                focusPolicy: Qt.NoFocus
-                                                Material.roundedScale: theme.radius
                                                 onClicked: shortcutsPage.submitForm()
-                                                contentItem: Label {
-                                                    text: shortcutSubmitButton.text
-                                                    font: shortcutSubmitButton.font
-                                                    color: shortcutSubmitButton.enabled
-                                                           ? theme.accentForeground
-                                                           : theme.foreground
-                                                    horizontalAlignment: Text.AlignHCenter
-                                                    verticalAlignment: Text.AlignVCenter
-                                                }
                                             }
                                         }
                                         Label {
@@ -3590,26 +3550,14 @@ ApplicationWindow {
                                                 Material.roundedScale: theme.radius
                                                 onClicked: dictionaryPage.resetForm()
                                             }
-                                            Button {
+                                            PrimaryButton {
                                                 id: dictionarySubmitButton
                                                 objectName: "dictionarySubmitButton"
                                                 text: dictionaryPage.editingId !== ""
                                                       ? qsTr("Save changes")
                                                       : qsTr("Add word")
-                                                highlighted: true
                                                 enabled: !backend.memoryLoading
-                                                focusPolicy: Qt.NoFocus
-                                                Material.roundedScale: theme.radius
                                                 onClicked: dictionaryPage.submitForm()
-                                                contentItem: Label {
-                                                    text: dictionarySubmitButton.text
-                                                    font: dictionarySubmitButton.font
-                                                    color: dictionarySubmitButton.enabled
-                                                           ? theme.accentForeground
-                                                           : theme.foreground
-                                                    horizontalAlignment: Text.AlignHCenter
-                                                    verticalAlignment: Text.AlignVCenter
-                                                }
                                             }
                                         }
                                     }
@@ -4525,15 +4473,13 @@ ApplicationWindow {
                                                 enabled: backend.stylesLoaded && !backend.stylesLoading
                                                 Material.roundedScale: theme.radius
                                             }
-                                            Button {
+                                            PrimaryButton {
                                                 id: addStyleRuleButton
                                                 objectName: "addStyleRuleButton"
                                                 text: qsTr("Add rule")
                                                 enabled: backend.stylesLoaded && !backend.stylesLoading
                                                          && styleRuleField.text.trim() !== ""
                                                          && (stylesPage.ruleScopeOption.rules || []).length < 6
-                                                focusPolicy: Qt.NoFocus
-                                                Material.roundedScale: theme.radius
                                                 onClicked: {
                                                     stylesPage.pendingRuleText = styleRuleField.text.trim();
                                                     stylesPage.pendingRuleScope = stylesPage.ruleScope;
@@ -4948,7 +4894,7 @@ ApplicationWindow {
                                     text: qsTr("All")
                                     Accessible.name: qsTr("All")
                                     highlighted: clipboardPage.filter === "all"
-                                    flat: clipboardPage.filter !== "all"
+                                    flat: true
                                     focusPolicy: Qt.NoFocus
                                     Material.roundedScale: theme.radius
                                     onClicked: clipboardPage.filter = "all"
@@ -4959,7 +4905,7 @@ ApplicationWindow {
                                     text: "Kivi"
                                     Accessible.name: "Kivi"
                                     highlighted: clipboardPage.filter === "kivi"
-                                    flat: clipboardPage.filter !== "kivi"
+                                    flat: true
                                     focusPolicy: Qt.NoFocus
                                     Material.roundedScale: theme.radius
                                     onClicked: clipboardPage.filter = "kivi"
@@ -4970,7 +4916,7 @@ ApplicationWindow {
                                     text: qsTr("General")
                                     Accessible.name: qsTr("General")
                                     highlighted: clipboardPage.filter === "general"
-                                    flat: clipboardPage.filter !== "general"
+                                    flat: true
                                     focusPolicy: Qt.NoFocus
                                     Material.roundedScale: theme.radius
                                     onClicked: clipboardPage.filter = "general"
@@ -5355,7 +5301,7 @@ ApplicationWindow {
                     Material.roundedScale: theme.radius
                     onClicked: confirmDialog.reject()
                 }
-                Button {
+                PrimaryButton {
                     id: confirmActionButton
                     text: confirmDialog.styleApply
                           ? qsTr("Use across %1").arg(confirmDialog.styleApplyPersonaName)
@@ -5372,17 +5318,7 @@ ApplicationWindow {
                                   : confirmDialog.clipboardForget
                                     ? qsTr("Forget clip")
                                     : confirmDialog.clearAll ? qsTr("Clear history") : qsTr("Delete dictation")
-                    highlighted: true
-                    focusPolicy: Qt.NoFocus
-                    Material.roundedScale: theme.radius
                     onClicked: confirmDialog.accept()
-                    contentItem: Label {
-                        text: confirmActionButton.text
-                        font: confirmActionButton.font
-                        color: theme.accentForeground
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                    }
                 }
             }
         }

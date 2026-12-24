@@ -9,6 +9,7 @@
 #include <QQmlApplicationEngine>
 #include <QQmlComponent>
 #include <QQmlContext>
+#include <QQmlEngine>
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
@@ -66,6 +67,19 @@ bool write(const QString &path, const QByteArray &contents) {
 int lines(const QString &path) {
     QFile file(path);
     return file.open(QIODevice::ReadOnly) ? file.readAll().count('\n') : 0;
+}
+
+double contrastRatio(const QColor &a, const QColor &b) {
+    const auto luminance = [](const QColor &color) {
+        const auto linear = [](double value) {
+            return value <= 0.04045 ? value / 12.92 : std::pow((value + 0.055) / 1.055, 2.4);
+        };
+        return 0.2126 * linear(color.redF()) + 0.7152 * linear(color.greenF())
+               + 0.0722 * linear(color.blueF());
+    };
+    const double left = luminance(a);
+    const double right = luminance(b);
+    return (qMax(left, right) + 0.05) / (qMin(left, right) + 0.05);
 }
 
 QQuickItem *item(QQuickItem *from, const QString &name) {
@@ -2294,25 +2308,80 @@ private slots:
                                                          "color1 = \"#aa0000\"\n"));
 
         Theme theme(dir.path());
-        QCOMPARE(theme.accent(), QColor("#BBD987"));
-        QCOMPARE(theme.accentForeground(), QColor("#06070E"));
+        QCOMPARE(theme.accent(), QColor("#3F6220"));
+        QCOMPARE(theme.accentForeground(), QColor("#FFFFFF"));
         QCOMPARE(theme.background(), QColor("#F6F3EA"));
         QCOMPARE(theme.foreground(), QColor("#20241F"));
-        QCOMPARE(theme.colors().value("sideBackground").value<QColor>(), QColor("#F3F3F3"));
-        QCOMPARE(theme.colors().value("sideRowSelected").value<QColor>(), QColor("#EBEBEC"));
+        QCOMPARE(theme.colors().value("sideBackground").value<QColor>(), QColor("#F0ECE1"));
+        QCOMPARE(theme.colors().value("sideRowSelected").value<QColor>(), QColor("#E2DCCF"));
         QCOMPARE(theme.colors().value("accentText").value<QColor>(), QColor("#254922"));
-        QCOMPARE(theme.colors().value("danger").value<QColor>(), QColor("#C64129"));
+        QCOMPARE(theme.colors().value("accentWash").value<QColor>(), QColor("#E3EFD2"));
+        QCOMPARE(theme.colors().value("danger").value<QColor>(), QColor("#B23A22"));
         QVERIFY(theme.light());
+        QVERIFY(contrastRatio(theme.colors().value("accentText").value<QColor>(),
+                              theme.colors().value("accentWash").value<QColor>()) >= 4.5);
+
+        const auto verifyPalette = [&](const QVariantMap &palette) {
+            const auto color = [&](const char *key) { return palette.value(key).value<QColor>(); };
+            QVERIFY(contrastRatio(color("foreground"), color("background")) >= 7.0);
+            QVERIFY(contrastRatio(color("accent"), color("background")) >= 4.5);
+            QVERIFY(contrastRatio(color("accentForeground"), color("accent")) >= 4.5);
+            QVERIFY(contrastRatio(color("accentText"), color("surface1")) >= 4.5);
+            QVERIFY(contrastRatio(color("muted"), color("surface1")) >= 4.5);
+            QVERIFY(contrastRatio(color("muted"), color("sideRowSelected")) >= 4.5);
+            QVERIFY(contrastRatio(color("danger"), color("surface1")) >= 4.5);
+            QVERIFY(contrastRatio(color("sideText"), color("sideBackground")) >= 7.0);
+            QVERIFY(contrastRatio(color("sideSecondary"), color("sideBackground")) >= 4.5);
+            QVERIFY(contrastRatio(color("border1"), color("surface1")) >= 1.25);
+        };
+        verifyPalette(theme.colors());
 
         theme.setAppearance(QStringLiteral("dark"));
         QCOMPARE(theme.appearance(), QStringLiteral("dark"));
         QVERIFY(!theme.light());
         QCOMPARE(theme.background(), QColor("#0C0E0C"));
+        verifyPalette(theme.colors());
         theme.setAppearance(QStringLiteral("light"));
         QVERIFY(theme.light());
         theme.setAppearance(QStringLiteral("bogus"));
         QCOMPARE(theme.appearance(), QStringLiteral("system"));
         QVERIFY(theme.light());
+    }
+
+    void primaryButtonUsesThemeColors() {
+        QTemporaryDir dir;
+        Theme theme(dir.path());
+        theme.setAppearance(QStringLiteral("light"));
+
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
+        QQmlComponent component(&engine, QUrl(QStringLiteral("qrc:/PrimaryButton.qml")));
+        QScopedPointer<QObject> object(component.create());
+        QVERIFY2(object, qPrintable(component.errorString()));
+        auto *button = qobject_cast<QQuickItem *>(object.data());
+        QVERIFY(button);
+        auto *background = button->property("background").value<QQuickItem *>();
+        auto *label = button->property("contentItem").value<QQuickItem *>();
+        QVERIFY(background);
+        QVERIFY(label);
+
+        const auto verifyColors = [&] {
+            const QColor fill = background->property("color").value<QColor>();
+            const QColor text = label->property("color").value<QColor>();
+            QCOMPARE(fill, theme.accent());
+            QCOMPARE(text, theme.accentForeground());
+            button->setProperty("enabled", false);
+            const QColor disabledFill = background->property("color").value<QColor>();
+            const QColor disabledText = label->property("color").value<QColor>();
+            QCOMPARE(disabledFill, theme.colors().value("sideRowSelected").value<QColor>());
+            QCOMPARE(disabledText, theme.colors().value("muted").value<QColor>());
+            QVERIFY(contrastRatio(disabledFill, disabledText) >= 4.5);
+        };
+
+        verifyColors();
+        theme.setAppearance(QStringLiteral("dark"));
+        button->setProperty("enabled", true);
+        verifyColors();
     }
 
     void themeAsksHyprlandAgainOnlyWhenItReloads() {
