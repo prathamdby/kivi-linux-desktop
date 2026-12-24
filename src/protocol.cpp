@@ -197,18 +197,19 @@ QJsonObject buildContextJson(const ContextInfo &info) {
         object.insert(QStringLiteral("traceparent"),
                       info.traceparent.isEmpty() ? traceparentFor(info.traceId) : info.traceparent);
     }
-    if (!info.appName.isEmpty())
-        object.insert(QStringLiteral("frontmost_app"), info.appName);
-    if (!info.appName.isEmpty() || !info.appClass.isEmpty() || !info.windowTitle.isEmpty()) {
-        QJsonObject app;
-        if (!info.appName.isEmpty())
-            app.insert(QStringLiteral("app_name"), info.appName);
-        if (!info.appClass.isEmpty())
-            app.insert(QStringLiteral("bundle_id"), info.appClass);
-        if (!info.windowTitle.isEmpty())
-            app.insert(QStringLiteral("window_title"), info.windowTitle);
-        object.insert(QStringLiteral("app_context"), app);
+    const bool unknownWindow = info.appName.isEmpty() && info.appClass.isEmpty() && info.windowTitle.isEmpty();
+    const QString appName = unknownWindow ? QStringLiteral("Kivi") : info.appName;
+    const QString appClass = unknownWindow ? QStringLiteral("kivi") : info.appClass;
+    QJsonObject app;
+    if (!appName.isEmpty()) {
+        object.insert(QStringLiteral("frontmost_app"), appName);
+        app.insert(QStringLiteral("app_name"), appName);
     }
+    if (!appClass.isEmpty())
+        app.insert(QStringLiteral("bundle_id"), appClass);
+    if (!info.windowTitle.isEmpty())
+        app.insert(QStringLiteral("window_title"), info.windowTitle);
+    object.insert(QStringLiteral("app_context"), app);
     if (!info.stylePreset.isEmpty())
         object.insert(QStringLiteral("general_app_style_preset"), info.stylePreset);
     if (info.idleTimeoutSecs > 0)

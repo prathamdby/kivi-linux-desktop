@@ -3421,6 +3421,7 @@ ApplicationWindow {
                     property string editingId: ""
                     property bool pendingSave: false
                     property bool pendingAlias: false
+                    property bool pendingNewWord: false
                     property string formError: ""
                     property var editingAliases: []
 
@@ -3435,6 +3436,7 @@ ApplicationWindow {
 
                     function resetForm() {
                         editingId = "";
+                        pendingNewWord = false;
                         dictionaryWordField.text = "";
                         dictionaryNoteField.text = "";
                         dictionaryCategoryBox.currentIndex =
@@ -3453,6 +3455,7 @@ ApplicationWindow {
                         editingAliases = (item.wrongForms || []).slice();
                         dictionaryAliasField.text = "";
                         formError = "";
+                        pendingNewWord = false;
                         dictionaryFlick.contentY = 0;
                         dictionaryWordField.forceActiveFocus();
                     }
@@ -3498,6 +3501,22 @@ ApplicationWindow {
                         backend.addDictionaryAlias(editingId, form);
                     }
 
+                    function finishSave() {
+                        const form = dictionaryAliasField.text.trim();
+                        if (editingId === "" && form.length > 0) {
+                            const word = dictionaryWordField.text.trim();
+                            const saved = backend.dictionaryTerms.find(term => term.canonicalWords === word);
+                            if (saved) {
+                                beginEdit(saved);
+                                dictionaryAliasField.text = form;
+                                pendingNewWord = true;
+                                addAlias();
+                                return;
+                            }
+                        }
+                        resetForm();
+                    }
+
                     function removeAlias(aliasId) {
                         pendingAlias = true;
                         backend.removeDictionaryAlias(aliasId);
@@ -3511,12 +3530,14 @@ ApplicationWindow {
                                 if (backend.memoryError === "") {
                                     dictionaryAliasField.text = "";
                                     dictionaryPage.syncAliases();
+                                    if (dictionaryPage.pendingNewWord)
+                                        dictionaryPage.resetForm();
                                 }
                             }
                             if (dictionaryPage.pendingSave && !backend.memoryLoading) {
                                 dictionaryPage.pendingSave = false;
                                 if (backend.memoryError === "")
-                                    dictionaryPage.resetForm();
+                                    dictionaryPage.finishSave();
                             }
                         }
                     }
@@ -3711,7 +3732,6 @@ ApplicationWindow {
                                         }
 
                                         ColumnLayout {
-                                            visible: dictionaryPage.editingId !== ""
                                             Layout.fillWidth: true
                                             spacing: 8
 
@@ -3727,7 +3747,8 @@ ApplicationWindow {
                                                 font.pixelSize: 12
                                             }
                                             Label {
-                                                visible: dictionaryPage.editingAliases.length === 0
+                                                visible: dictionaryPage.editingId !== ""
+                                                         && dictionaryPage.editingAliases.length === 0
                                                 text: qsTr("No wrong forms taught yet.")
                                                 color: win.muted
                                                 font.pixelSize: 12
@@ -3764,10 +3785,13 @@ ApplicationWindow {
                                                     enabled: !backend.memoryLoading
                                                     Accessible.name: qsTr("A misheard form")
                                                     Material.roundedScale: theme.radius
-                                                    onAccepted: dictionaryPage.addAlias()
+                                                    onAccepted: dictionaryPage.editingId !== ""
+                                                                ? dictionaryPage.addAlias()
+                                                                : dictionaryPage.submitForm()
                                                 }
                                                 Button {
                                                     objectName: "dictionaryAddAliasButton"
+                                                    visible: dictionaryPage.editingId !== ""
                                                     text: qsTr("Add wrong form")
                                                     enabled: !backend.memoryLoading
                                                     flat: true

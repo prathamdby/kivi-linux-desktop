@@ -2429,6 +2429,116 @@ private slots:
         QCOMPARE(store.count(), 0);
     }
 
+    void dictationWithUnknownWindowStillSendsAppContext() {
+        QWebSocketServer server(QStringLiteral("kivi-no-window"), QWebSocketServer::NonSecureMode);
+        QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+
+        DictationConfig config;
+        config.wsUrl = QStringLiteral("ws://127.0.0.1:%1/v1/dictate/stream").arg(server.serverPort());
+        config.bearer = QStringLiteral("test-token");
+
+        FakeAudioCapture capture;
+        DictationSession session(config, &capture);
+        QJsonObject context;
+
+        QObject::connect(&server, &QWebSocketServer::newConnection, &session, [&] {
+            QWebSocket *ws = server.nextPendingConnection();
+            QObject::connect(ws, &QWebSocket::textMessageReceived, &session, [&](const QString &text) {
+                const QJsonObject object = QJsonDocument::fromJson(text.toUtf8()).object();
+                if (object.value(QStringLiteral("type")).toString() == QLatin1String("context"))
+                    context = object;
+            });
+            ws->sendTextMessage(QStringLiteral(
+                "{\"type\":\"ack\",\"session_id\":\"sess-1\",\"audio_protocols\":[\"addressed_pcm_v1\"]}"));
+        });
+
+        session.start();
+        QTRY_VERIFY(!context.isEmpty());
+        session.cancel(QStringLiteral("test"));
+
+        QCOMPARE(context.value(QStringLiteral("app_context")).toObject(),
+                 (QJsonObject{{QStringLiteral("app_name"), QStringLiteral("Kivi")},
+                              {QStringLiteral("bundle_id"), QStringLiteral("kivi")}}));
+        QCOMPARE(context.value(QStringLiteral("frontmost_app")).toString(), QStringLiteral("Kivi"));
+    }
+
+    void dictionaryAddSavesTheWrongFormWithTheWord() {
+        QTemporaryDir dir;
+        ScopedEnv configEnv("KIVI_CONFIG_DIR", (dir.path() + "/config").toUtf8());
+        ScopedEnv dataEnv("KIVI_DATA_DIR", (dir.path() + "/data").toUtf8());
+        ScopedEnv runtimeEnv("KIVI_RUNTIME_DIR", (dir.path() + "/run").toUtf8());
+        ScopedEnv disableSecrets("KIVI_DISABLE_SECRET_SERVICE", "1");
+        QVERIFY(QDir().mkpath(dir.path() + "/data"));
+        QVERIFY(write(dir.path() + "/data/session.json",
+                      QJsonDocument(QJsonObject{
+                                        {QStringLiteral("sessionToken"), QStringLiteral("session-token")},
+                                        {QStringLiteral("orgJwt"), QStringLiteral("org-jwt")},
+                                        {QStringLiteral("orgJwtExpires"),
+                                         QDateTime::currentDateTimeUtc().addSecs(3600).toString(Qt::ISODateWithMs)},
+                                        {QStringLiteral("userId"), QStringLiteral("user-1")},
+                                    })
+                          .toJson()));
+
+        FakeJsonServer server;
+        server.respond = [](const FakeJsonServer::Request &request) {
+            FakeJsonServer::Response response;
+            if (!request.path.startsWith("/v1/memory-forest")) {
+                response.status = 500;
+                return response;
+            }
+            const QByteArray trees = request.method == "GET"
+                ? QByteArray("[]")
+                : QByteArray(R"([{"node":{"id":"term-1","canonical_words":"Quorvyn"}}])");
+            response.body = R"({"scope_catalog":[{"id":"scope-1","scope_type":"everywhere"}],"trees":)" + trees + "}";
+            return response;
+        };
+        KiviDaemon daemon;
+        daemon.setApiBaseUrlForTests(server.url());
+        QVERIFY(daemon.listen());
+
+        Translator translator(dir.path() + "/language");
+        Theme theme(dir.path() + "/theme");
+        Backend backend;
+        backend.connectToDaemon();
+        QTRY_VERIFY_WITH_TIMEOUT(backend.signedIn(), 2000);
+        QQmlApplicationEngine engine;
+        engine.rootContext()->setContextProperty(QStringLiteral("translator"), &translator);
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
+        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        engine.load(QUrl(QStringLiteral("qrc:/Main.qml")));
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window);
+        const auto requested = [&](const QByteArray &method, const QByteArray &path) {
+            for (const FakeJsonServer::Request &request : std::as_const(server.requests)) {
+                if (request.method == method && request.path.startsWith(path))
+                    return QJsonDocument::fromJson(request.body).object();
+            }
+            return QJsonObject();
+        };
+        window->setProperty("page", 4);
+        QTRY_VERIFY_WITH_TIMEOUT(!backend.memoryLoading()
+                                     && std::any_of(server.requests.cbegin(), server.requests.cend(),
+                                                    [](const FakeJsonServer::Request &request) {
+                                                        return request.path.startsWith("/v1/memory-forest");
+                                                    }),
+                                 2000);
+
+        auto *word = item(window->contentItem(), QStringLiteral("dictionaryWordField"));
+        auto *wrongForm = item(window->contentItem(), QStringLiteral("dictionaryAliasField"));
+        auto *submit = item(window->contentItem(), QStringLiteral("dictionarySubmitButton"));
+        QVERIFY(word && wrongForm && submit);
+        QTRY_VERIFY_WITH_TIMEOUT(wrongForm->isVisible(), 2000);
+        word->setProperty("text", QStringLiteral("Quorvyn"));
+        wrongForm->setProperty("text", QStringLiteral("Corvin"));
+        QVERIFY(QMetaObject::invokeMethod(submit, "clicked"));
+
+        const QByteArray aliases = "/v1/memory-forest/objects/term-1/aliases";
+        QTRY_COMPARE_WITH_TIMEOUT(requested("POST", aliases).value(QStringLiteral("heard_form")).toString(),
+                                  QStringLiteral("Corvin"), 3000);
+        QTRY_COMPARE_WITH_TIMEOUT(word->property("text").toString(), QString(), 2000);
+        QCOMPARE(wrongForm->property("text").toString(), QString());
+    }
+
     void dictationAgainstFakeServer() {
         QWebSocketServer server(QStringLiteral("kivi-test"), QWebSocketServer::NonSecureMode);
         QVERIFY(server.listen(QHostAddress::LocalHost, 0));
