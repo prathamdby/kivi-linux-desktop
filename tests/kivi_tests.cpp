@@ -732,7 +732,7 @@ private slots:
         Kivi::PlanUsage granted = Kivi::applyEntitlement(Kivi::parseUsage(weekly), grantEntitlement);
         QVERIFY(granted.hasGrant);
         QCOMPARE(granted.licenceText(), QStringLiteral("Active until 10 Jan 2027"));
-        QCOMPARE(granted.licenceNote(), QStringLiteral("This licence is on Acme — switch to it to use Pro"));
+        QCOMPARE(granted.licenceNote(), QStringLiteral("This license is on Acme. Switch to it to use Pro."));
 
         const QJsonObject blocked{{QStringLiteral("allowed"), false},
                                   {QStringLiteral("reason"), QStringLiteral("weekly_word_limit_exceeded")},

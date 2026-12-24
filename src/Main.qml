@@ -283,7 +283,7 @@ ApplicationWindow {
             value: "everywhere",
             scope: "everywhere",
             id: "",
-            description: qsTr("Describe how your writing should look and read in every app"),
+            description: qsTr("Describe how Kivi should write in every app"),
             rules: backend.stylesEverywhereRules,
             revision: backend.stylesEverywhereRulesRevision
         }];
@@ -296,7 +296,7 @@ ApplicationWindow {
                 value: "persona:" + persona.slug,
                 scope: "persona",
                 id: persona.slug,
-                description: qsTr("Describe how your writing should look and read in every app in %1").arg(name),
+                description: qsTr("Describe how Kivi should write in every app for the %1 style").arg(name),
                 rules: persona.rules || [],
                 revision: persona.rulesRevision || 0
             });
@@ -310,7 +310,7 @@ ApplicationWindow {
                 value: "app:" + app.bundleId,
                 scope: "app",
                 id: app.bundleId,
-                description: qsTr("Describe how your writing should look and read in %1, for this app only").arg(name),
+                description: qsTr("Describe how Kivi should write in %1 for this app only").arg(name),
                 rules: app.rules || [],
                 revision: app.rulesRevision || 0
             });
@@ -1004,7 +1004,7 @@ ApplicationWindow {
                                                 Label {
                                                     visible: backend.phase === "idle"
                                                     Layout.fillWidth: true
-                                                    text: qsTr("Say what you mean. Kivi types it into the app in front of you")
+                                                    text: qsTr("Say what you mean. Kivi types it into the app in front of you.")
                                                     color: win.muted
                                                     wrapMode: Text.Wrap
                                                     font.pixelSize: 14
@@ -1489,7 +1489,7 @@ ApplicationWindow {
                                                 }
                                                 Label {
                                                     Layout.fillWidth: true
-                                                    text: qsTr("Empty language hints let Kivi detect it")
+                                                    text: qsTr("Leave the language empty to let Kivi detect it")
                                                     color: win.muted
                                                     wrapMode: Text.Wrap
                                                     font.pixelSize: 12
@@ -1525,7 +1525,7 @@ ApplicationWindow {
                                                 }
                                                 Label {
                                                     Layout.fillWidth: true
-                                                    text: qsTr("Your account's per-app personas still apply unless a style is forced")
+                                                    text: qsTr("Per-app styles from your account still apply unless you choose one here")
                                                     color: win.muted
                                                     wrapMode: Text.Wrap
                                                     font.pixelSize: 12
@@ -1561,7 +1561,7 @@ ApplicationWindow {
                                                 }
                                                 Label {
                                                     Layout.fillWidth: true
-                                                    text: qsTr("Follow your system, or force Kivi's light or dark palette")
+                                                    text: qsTr("Follow the system theme or choose Kivi's light or dark appearance")
                                                     color: win.muted
                                                     wrapMode: Text.Wrap
                                                     font.pixelSize: 12
@@ -1664,7 +1664,7 @@ ApplicationWindow {
                                                 }
                                                 Label {
                                                     Layout.fillWidth: true
-                                                    text: qsTr("Read nearby on-screen text to spell names and terms (incognito blocks it)")
+                                                    text: qsTr("Read nearby on-screen text to spell names and terms. Incognito blocks this.")
                                                     color: win.muted
                                                     wrapMode: Text.Wrap
                                                     font.pixelSize: 12
@@ -1703,7 +1703,7 @@ ApplicationWindow {
                                                 }
                                                 Label {
                                                     Layout.fillWidth: true
-                                                    text: qsTr("Nothing you say is saved. Takes still paste. Turns off when Kivi restarts.")
+                                                    text: qsTr("Kivi doesn't save what you say. It still pastes each dictation. Incognito turns off when Kivi restarts.")
                                                     color: win.muted
                                                     wrapMode: Text.Wrap
                                                     font.pixelSize: 12
@@ -1875,7 +1875,7 @@ ApplicationWindow {
                                                 }
                                                 Label {
                                                     Layout.fillWidth: true
-                                                    text: qsTr("Always rests on screen, appears only while talking, or stays hidden")
+                                                    text: qsTr("Show the pill all the time, only while talking, or never")
                                                     color: win.muted
                                                     wrapMode: Text.Wrap
                                                     font.pixelSize: 12
@@ -2094,7 +2094,7 @@ ApplicationWindow {
                                                 }
                                                 Label {
                                                     Layout.fillWidth: true
-                                                    text: qsTr("Keep a searchable history of your dictations and copies on this computer (incognito pauses it)")
+                                                    text: qsTr("Keep a searchable history of your dictations and copies on this computer. Incognito pauses it.")
                                                     color: win.muted
                                                     wrapMode: Text.Wrap
                                                     font.pixelSize: 12
@@ -2276,7 +2276,7 @@ ApplicationWindow {
                                                     Label {
                                                         Layout.fillWidth: true
                                                         text: backend.privacyLoaded
-                                                              ? qsTr("New history and learned memory stay on this PC. Audio still goes to Kivi for transcription. When retention is on, Kivi briefly reads the field you dictated into, including text already in it, to learn your corrections. This is separate from “Read nearby text”.")
+                                                              ? qsTr("New history and learned memory stay on this PC. Audio still goes to Kivi for transcription. When retention is on, Kivi briefly reads the field where you dictated, including existing text, to learn your corrections. This differs from Read nearby text.")
                                                               : backend.privacyError !== ""
                                                                 ? qsTr("Server retention couldn't be verified. Reopen this page before relying on this setting.")
                                                                 : qsTr("Loading privacy settings…")
@@ -2324,9 +2324,9 @@ ApplicationWindow {
                                                     Label {
                                                         Layout.fillWidth: true
                                                         text: backend.pendingDeletionId !== ""
-                                                              ? qsTr("Your dictation data will be wiped on %1. You can cancel until then.")
+                                                              ? qsTr("Kivi will wipe your dictation data on %1. You can cancel until then.")
                                                                     .arg(win.formatDay(backend.pendingDeletionPurgeAt))
-                                                              : qsTr("Wipes your dictation data from our servers in 7 days. History on this computer is cleared when the deletion completes.")
+                                                              : qsTr("Kivi wipes your dictation data from Sarvam's servers in 7 days. Deletion removes history from this computer when it completes.")
                                                         color: win.muted
                                                         wrapMode: Text.Wrap
                                                         font.pixelSize: 12
@@ -2788,7 +2788,7 @@ ApplicationWindow {
                         const replacement = shortcutReplacementField.text;
                         const description = shortcutDescriptionField.text.trim();
                         if (trigger.length === 0) {
-                            formError = qsTr("say what you'd speak — the trigger can't be empty");
+                            formError = qsTr("Say what you'd speak. The trigger can't be empty.");
                             shortcutTriggerField.forceActiveFocus();
                             return;
                         }
@@ -3481,7 +3481,7 @@ ApplicationWindow {
                                             }
                                             Label {
                                                 Layout.fillWidth: true
-                                                text: qsTr("Add ways Kivi mishears this word so it learns the right spelling.")
+                                                text: qsTr("Add the ways Kivi mishears this word so it learns the correct spelling.")
                                                 color: win.muted
                                                 wrapMode: Text.Wrap
                                                 font.pixelSize: 12
@@ -4046,7 +4046,7 @@ ApplicationWindow {
                             }
                             Label {
                                 Layout.fillWidth: true
-                                text: qsTr("How you sound, app by app")
+                                text: qsTr("Choose how Kivi writes in each app")
                                 color: win.muted
                                 wrapMode: Text.Wrap
                             }
@@ -4508,7 +4508,7 @@ ApplicationWindow {
                                             }
                                             Label {
                                                 Layout.fillWidth: true
-                                                text: qsTr("Toggle on and off inherited rules for %1. These toggles apply in %1 only.")
+                                                text: qsTr("Turn inherited rules on or off for %1. Changes apply only in %1.")
                                                       .arg(stylesPage.ruleScopeOption.name
                                                            || stylesPage.ruleScopeOption.id || "")
                                                 color: win.muted
@@ -4994,7 +4994,7 @@ ApplicationWindow {
                                         Layout.maximumWidth: 420
                                         Layout.alignment: Qt.AlignHCenter
                                         horizontalAlignment: Text.AlignHCenter
-                                        text: qsTr("Turn it on in Settings > Privacy & data to keep a searchable history of your dictations and copies")
+                                        text: qsTr("Turn on Clipboard history in Settings > Privacy & data to keep a searchable history of your dictations and copies.")
                                         color: win.muted
                                         wrapMode: Text.Wrap
                                         font.pixelSize: 12
@@ -5051,7 +5051,7 @@ ApplicationWindow {
                                         font.pixelSize: 13
                                         text: clipboardPage.query.trim().length > 0 || clipboardPage.filter !== "all"
                                               ? qsTr("No matching clips")
-                                              : qsTr("Nothing here yet — dictate or copy something")
+                                              : qsTr("Nothing here yet. Dictate or copy something.")
                                     }
                                     Label {
                                         visible: clipboardPage.query.trim().length > 0 || clipboardPage.filter !== "all"
@@ -5196,7 +5196,7 @@ ApplicationWindow {
             Repeater {
                 model: [
                     { keys: "Space", action: qsTr("Start or stop dictation") },
-                    { keys: "1–8", action: qsTr("Record, history, settings, shortcuts, dictionary, memory, styles, clipboard") },
+                    { keys: "1 through 8", action: qsTr("Record, history, settings, shortcuts, dictionary, memory, styles, clipboard") },
                     { keys: "Esc", action: qsTr("Cancel dictation") },
                     { keys: "Alt+Space", action: qsTr("Toggle dictation in any app") },
                     { keys: "Right Alt", action: qsTr("Hold to talk in any app") },
@@ -5274,7 +5274,7 @@ ApplicationWindow {
                         .arg(confirmDialog.styleApplyAppName)
                         .arg(confirmDialog.styleApplyPersonaName)
                       : confirmDialog.privacyDelete
-                        ? qsTr("This schedules your dictation data for deletion from our servers in 7 days. You can cancel until then.")
+                        ? qsTr("Kivi schedules your dictation data for deletion from Sarvam's servers in 7 days. You can cancel until then.")
                         : confirmDialog.dictionaryDelete
                         ? qsTr("This removes the word and its taught pronunciations from your dictionary.")
                         : confirmDialog.memoryForget

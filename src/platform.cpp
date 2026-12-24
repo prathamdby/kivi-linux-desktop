@@ -412,13 +412,13 @@ PasteResult pasteToActiveApp(const QString &text, bool autoPaste, const ActiveWi
     const ActiveWindow current = activeWindow();
     if (expectedTarget.valid && (!current.valid || !pasteTargetsMatch(expectedTarget, current))) {
         result.code = QStringLiteral("target_changed");
-        result.message = QStringLiteral("The active window changed — your text is still in Kivi.");
+        result.message = QStringLiteral("The active window changed. Your text is still in Kivi.");
         return result;
     }
     if (current.valid && isSensitivePasteTarget(current)) {
         result.code = QStringLiteral("sensitive_target");
         result.message =
-            QStringLiteral("Kivi won't paste into a password or sensitive field — copy it from Kivi if you need it.");
+            QStringLiteral("Kivi won't paste into a password or sensitive field. Copy it from Kivi if you need it.");
         return result;
     }
 
@@ -436,7 +436,7 @@ PasteResult pasteToActiveApp(const QString &text, bool autoPaste, const ActiveWi
         if (readClipboard(&clipboardText) && clipboardText == text)
             restoreClipboardSnapshot(snapshot);
         result.code = QStringLiteral("target_changed");
-        result.message = QStringLiteral("The active window changed — your text is still in Kivi.");
+        result.message = QStringLiteral("The active window changed. Your text is still in Kivi.");
         return result;
     }
     if (afterPublish.valid && isSensitivePasteTarget(afterPublish)) {
@@ -445,7 +445,7 @@ PasteResult pasteToActiveApp(const QString &text, bool autoPaste, const ActiveWi
             restoreClipboardSnapshot(snapshot);
         result.code = QStringLiteral("sensitive_target");
         result.message =
-            QStringLiteral("Kivi won't paste into a password or sensitive field — copy it from Kivi if you need it.");
+            QStringLiteral("Kivi won't paste into a password or sensitive field. Copy it from Kivi if you need it.");
         return result;
     }
 
