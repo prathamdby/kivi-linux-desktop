@@ -144,4 +144,4 @@ This is an unofficial Linux client, not affiliated with, endorsed by, or support
 
 ## License
 
-MIT © 2026 Pratham Dubey — see [LICENSE](LICENSE). Starter files from the Omarchy app templates are attributed in `LICENSE`.
+MIT © 2026 Pratham Dubey — see [LICENSE](LICENSE). Omarchy starter attribution and third-party notices live in [NOTICE](NOTICE).

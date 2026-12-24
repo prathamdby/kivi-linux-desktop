@@ -1,0 +1,11 @@
+Kivi Linux Desktop
+Copyright (c) 2026 Pratham Dubey
+
+Starter files from the Omarchy app templates (Omacut, Monologue, and the other
+Omarchy apps), Copyright (c) David Heinemeier Hansson, are used under the MIT
+License.
+
+Kivi, Sarvam, and their logos, brand assets, bundled sounds, and fonts belong
+to their respective owners. The MIT License covers original source code only
+and does not grant rights to third-party trademarks or assets. Bundled fonts
+remain under their own licenses in share/licenses/fonts/.
