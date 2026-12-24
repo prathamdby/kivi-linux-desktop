@@ -12,6 +12,7 @@
 #include <QLocalSocket>
 #include <QLockFile>
 #include <QProcess>
+#include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickView>
 #include <QQuickWindow>
@@ -310,6 +311,33 @@ int runGui(QGuiApplication &app) {
                         break;
                     }
                 }
+            });
+        }
+        if (qEnvironmentVariableIsSet("OMARCHY_LOOK_SCROLL")) {
+            const qreal scrollY = qEnvironmentVariable("OMARCHY_LOOK_SCROLL").toDouble();
+            QTimer::singleShot(800 + keys.size() * 300 + 300, &app, [&engine, scrollY] {
+                auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
+                if (!window)
+                    return;
+                auto visibleInTree = [](QQuickItem *start) {
+                    for (QQuickItem *current = start; current; current = current->parentItem()) {
+                        if (!current->isVisible())
+                            return false;
+                    }
+                    return true;
+                };
+                auto visit = [&](auto &&self, QQuickItem *item) -> void {
+                    if (item->property("contentY").isValid()
+                        && item->property("contentHeight").isValid()
+                        && visibleInTree(item)) {
+                        const qreal maximum =
+                            qMax<qreal>(0, item->property("contentHeight").toReal() - item->height());
+                        item->setProperty("contentY", qMin(scrollY, maximum));
+                    }
+                    for (QQuickItem *child : item->childItems())
+                        self(self, child);
+                };
+                visit(visit, window->contentItem());
             });
         }
         const int delay = qEnvironmentVariableIsSet("OMARCHY_LOOK_DELAY_MS")
