@@ -32,6 +32,7 @@ ApplicationWindow {
                                  || dictionaryWordField.activeFocus || dictionaryNoteField.activeFocus
                                  || dictionaryAliasField.activeFocus || styleAppSearchField.activeFocus
                                  || styleRuleField.activeFocus || clipboardSearchField.activeFocus
+                                 || voiceSendTriggerField.activeFocus
     property int page: 0
     onPageChanged: {
         if (page === 2) {
@@ -1644,6 +1645,206 @@ ApplicationWindow {
                                                     checked: backend.autoPaste
                                                     Material.roundedScale: theme.radius
                                                     onToggled: backend.setAutoPaste(checked)
+                                                }
+                                            }
+                                        }
+
+                                        GridLayout {
+                                            id: voiceSendRow
+                                            Layout.fillWidth: true
+                                            columns: width >= 560 ? 2 : 1
+                                            columnSpacing: 24
+                                            rowSpacing: 8
+
+                                            ColumnLayout {
+                                                Layout.fillWidth: true
+                                                spacing: 2
+                                                Label {
+                                                    text: qsTr("Voice send")
+                                                    font.pixelSize: 14
+                                                }
+                                                Label {
+                                                    Layout.fillWidth: true
+                                                    text: qsTr("Say the trigger word at the end of a dictation to paste the text without the trigger. Requires auto-paste.")
+                                                    color: win.muted
+                                                    wrapMode: Text.Wrap
+                                                    font.pixelSize: 12
+                                                }
+                                            }
+                                            Item {
+                                                Layout.preferredWidth: 320
+                                                Layout.fillWidth: voiceSendRow.columns === 1
+                                                implicitHeight: voiceSendSwitch.implicitHeight
+                                                Switch {
+                                                    id: voiceSendSwitch
+                                                    objectName: "voiceSendSwitch"
+                                                    anchors.left: parent.left
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    Accessible.name: qsTr("Voice send")
+                                                    checked: backend.voiceSendEnabled
+                                                    Material.roundedScale: theme.radius
+                                                    onToggled: backend.setVoiceSendEnabled(checked)
+                                                }
+                                            }
+                                        }
+
+                                        GridLayout {
+                                            id: voiceSendTriggerRow
+                                            Layout.fillWidth: true
+                                            columns: width >= 560 ? 2 : 1
+                                            columnSpacing: 24
+                                            rowSpacing: 8
+
+                                            ColumnLayout {
+                                                Layout.fillWidth: true
+                                                spacing: 2
+                                                Label {
+                                                    text: qsTr("Trigger word")
+                                                    font.pixelSize: 14
+                                                }
+                                                Label {
+                                                    Layout.fillWidth: true
+                                                    text: qsTr("Word or short phrase that ends a dictation")
+                                                    color: win.muted
+                                                    wrapMode: Text.Wrap
+                                                    font.pixelSize: 12
+                                                }
+                                            }
+                                            Item {
+                                                Layout.preferredWidth: 320
+                                                Layout.fillWidth: voiceSendTriggerRow.columns === 1
+                                                implicitHeight: voiceSendTriggerField.implicitHeight
+                                                TextField {
+                                                    id: voiceSendTriggerField
+                                                    objectName: "voiceSendTriggerField"
+                                                    anchors.left: parent.left
+                                                    anchors.right: parent.right
+                                                    Accessible.name: qsTr("Trigger word")
+                                                    text: backend.voiceSendTrigger
+                                                    maximumLength: 64
+                                                    placeholderText: qsTr("send")
+                                                    Material.roundedScale: theme.radius
+                                                    onEditingFinished: {
+                                                        backend.setVoiceSendTrigger(text);
+                                                        text = backend.voiceSendTrigger;
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        GridLayout {
+                                            id: voiceSendAutoStopRow
+                                            Layout.fillWidth: true
+                                            columns: width >= 560 ? 2 : 1
+                                            columnSpacing: 24
+                                            rowSpacing: 8
+
+                                            ColumnLayout {
+                                                Layout.fillWidth: true
+                                                spacing: 2
+                                                Label {
+                                                    text: qsTr("Stop on trigger")
+                                                    font.pixelSize: 14
+                                                }
+                                                Label {
+                                                    Layout.fillWidth: true
+                                                    text: qsTr("End recording as soon as the trigger is heard")
+                                                    color: win.muted
+                                                    wrapMode: Text.Wrap
+                                                    font.pixelSize: 12
+                                                }
+                                            }
+                                            Item {
+                                                Layout.preferredWidth: 320
+                                                Layout.fillWidth: voiceSendAutoStopRow.columns === 1
+                                                implicitHeight: voiceSendAutoStopSwitch.implicitHeight
+                                                Switch {
+                                                    id: voiceSendAutoStopSwitch
+                                                    objectName: "voiceSendAutoStopSwitch"
+                                                    anchors.left: parent.left
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    Accessible.name: qsTr("Stop on trigger")
+                                                    checked: backend.voiceSendAutoStop
+                                                    Material.roundedScale: theme.radius
+                                                    onToggled: backend.setVoiceSendAutoStop(checked)
+                                                }
+                                            }
+                                        }
+
+                                        GridLayout {
+                                            id: voiceSendPressEnterRow
+                                            Layout.fillWidth: true
+                                            columns: width >= 560 ? 2 : 1
+                                            columnSpacing: 24
+                                            rowSpacing: 8
+
+                                            ColumnLayout {
+                                                Layout.fillWidth: true
+                                                spacing: 2
+                                                Label {
+                                                    text: qsTr("Press Enter")
+                                                    font.pixelSize: 14
+                                                }
+                                                Label {
+                                                    Layout.fillWidth: true
+                                                    text: qsTr("Press Enter in the target after the trigger is handled")
+                                                    color: win.muted
+                                                    wrapMode: Text.Wrap
+                                                    font.pixelSize: 12
+                                                }
+                                            }
+                                            Item {
+                                                Layout.preferredWidth: 320
+                                                Layout.fillWidth: voiceSendPressEnterRow.columns === 1
+                                                implicitHeight: voiceSendPressEnterSwitch.implicitHeight
+                                                Switch {
+                                                    id: voiceSendPressEnterSwitch
+                                                    objectName: "voiceSendPressEnterSwitch"
+                                                    anchors.left: parent.left
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    Accessible.name: qsTr("Press Enter")
+                                                    checked: backend.voiceSendPressEnter
+                                                    Material.roundedScale: theme.radius
+                                                    onToggled: backend.setVoiceSendPressEnter(checked)
+                                                }
+                                            }
+                                        }
+
+                                        GridLayout {
+                                            id: voiceSendAllowTerminalsRow
+                                            Layout.fillWidth: true
+                                            columns: width >= 560 ? 2 : 1
+                                            columnSpacing: 24
+                                            rowSpacing: 8
+
+                                            ColumnLayout {
+                                                Layout.fillWidth: true
+                                                spacing: 2
+                                                Label {
+                                                    text: qsTr("Enter in terminals")
+                                                    font.pixelSize: 14
+                                                }
+                                                Label {
+                                                    Layout.fillWidth: true
+                                                    text: qsTr("Allow Enter in terminal windows. A terminal can run commands when it receives Enter.")
+                                                    color: win.muted
+                                                    wrapMode: Text.Wrap
+                                                    font.pixelSize: 12
+                                                }
+                                            }
+                                            Item {
+                                                Layout.preferredWidth: 320
+                                                Layout.fillWidth: voiceSendAllowTerminalsRow.columns === 1
+                                                implicitHeight: voiceSendAllowTerminalsSwitch.implicitHeight
+                                                Switch {
+                                                    id: voiceSendAllowTerminalsSwitch
+                                                    objectName: "voiceSendAllowTerminalsSwitch"
+                                                    anchors.left: parent.left
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    Accessible.name: qsTr("Enter in terminals")
+                                                    checked: backend.voiceSendAllowTerminals
+                                                    Material.roundedScale: theme.radius
+                                                    onToggled: backend.setVoiceSendAllowTerminals(checked)
                                                 }
                                             }
                                         }

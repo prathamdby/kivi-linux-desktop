@@ -503,6 +503,10 @@ QString captureSelectedText(const ScreenTarget &target, int budgetMs, bool *sens
     return context.selectedText;
 }
 
+bool hasSensitiveFocus(const ScreenTarget &target, int budgetMs) {
+    return captureScreenContext(target, budgetMs).sensitiveFocus;
+}
+
 QString atspiRoleToAx(const QString &role) {
     static const QHash<QString, QString> map{
         {QStringLiteral("push button"), QStringLiteral("AXButton")},

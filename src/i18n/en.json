@@ -400,5 +400,20 @@
   "Your Sarvam session expired. Sign in again.": "Your Sarvam session expired. Sign in again.",
   "Your change wasn't sent because this PC couldn't record it. History was kept. Try again.": "Your change wasn't sent because this PC couldn't record it. History was kept. Try again.",
   "Your dictation data was deleted, but Kivi couldn't remove all of it from this PC. Kivi will retry at the next start or sign-in.": "Your dictation data was deleted, but Kivi couldn't remove all of it from this PC. Kivi will retry at the next start or sign-in.",
-  "Your failed recordings couldn't all be removed from this PC. Kivi will retry at the next start.": "Your failed recordings couldn't all be removed from this PC. Kivi will retry at the next start."
+  "Your failed recordings couldn't all be removed from this PC. Kivi will retry at the next start.": "Your failed recordings couldn't all be removed from this PC. Kivi will retry at the next start.",
+  "Voice send": "Voice send",
+  "Say the trigger word at the end of a dictation to paste the text without the trigger. Requires auto-paste.": "Say the trigger word at the end of a dictation to paste the text without the trigger. Requires auto-paste.",
+  "Trigger word": "Trigger word",
+  "Word or short phrase that ends a dictation": "Word or short phrase that ends a dictation",
+  "send": "send",
+  "Stop on trigger": "Stop on trigger",
+  "End recording as soon as the trigger is heard": "End recording as soon as the trigger is heard",
+  "Press Enter": "Press Enter",
+  "Press Enter in the target after the trigger is handled": "Press Enter in the target after the trigger is handled",
+  "Enter in terminals": "Enter in terminals",
+  "Allow Enter in terminal windows. A terminal can run commands when it receives Enter.": "Allow Enter in terminal windows. A terminal can run commands when it receives Enter.",
+  "Voice send is set not to press Enter, and the trigger left no text to paste.": "Voice send is set not to press Enter, and the trigger left no text to paste.",
+  "Kivi stopped on the send word, but the final text was empty. Nothing was sent.": "Kivi stopped on the send word, but the final text was empty. Nothing was sent.",
+  "Kivi stopped on the send word, but the final transcript did not end with it. Nothing was sent.": "Kivi stopped on the send word, but the final transcript did not end with it. Nothing was sent.",
+  "Kivi could not press Enter.": "Kivi could not press Enter."
 }

@@ -1,6 +1,7 @@
 #include "settings.h"
 
 #include "paths.h"
+#include "voicetrigger.h"
 
 #include <QFile>
 #include <QFileInfo>
@@ -71,6 +72,11 @@ QJsonObject Settings::toJson() const {
         {QStringLiteral("stylePreset"), stylePreset},
         {QStringLiteral("appearance"), appearance},
         {QStringLiteral("autoPaste"), autoPaste},
+        {QStringLiteral("voiceSendEnabled"), voiceSendEnabled},
+        {QStringLiteral("voiceSendTrigger"), voiceSendTrigger},
+        {QStringLiteral("voiceSendAutoStop"), voiceSendAutoStop},
+        {QStringLiteral("voiceSendPressEnter"), voiceSendPressEnter},
+        {QStringLiteral("voiceSendAllowTerminals"), voiceSendAllowTerminals},
         {QStringLiteral("inputDevice"), inputDevice},
         {QStringLiteral("screenContext"), screenContext},
         {QStringLiteral("clipboardHistory"), clipboardHistory},
@@ -94,6 +100,21 @@ Settings Settings::fromJson(const QJsonObject &object) {
     const QString appearance = object.value(QStringLiteral("appearance")).toString();
     settings.appearance = kAppearances.contains(appearance) ? appearance : QStringLiteral("system");
     settings.autoPaste = object.value(QStringLiteral("autoPaste")).toBool(true);
+    settings.voiceSendEnabled = object.value(QStringLiteral("voiceSendEnabled")).toBool(false);
+    if (object.contains(QStringLiteral("voiceSendTrigger"))) {
+        const QString trigger = object.value(QStringLiteral("voiceSendTrigger")).toString();
+        if (Kivi::isValidVoiceSendTrigger(trigger)) {
+            settings.voiceSendTrigger = Kivi::normalizeVoiceSendTrigger(trigger);
+        } else {
+            // A corrupt saved trigger must never arm Enter through the default.
+            settings.voiceSendTrigger = QStringLiteral("send");
+            settings.voiceSendEnabled = false;
+        }
+    }
+    settings.voiceSendAutoStop = object.value(QStringLiteral("voiceSendAutoStop")).toBool(true);
+    settings.voiceSendPressEnter = object.value(QStringLiteral("voiceSendPressEnter")).toBool(true);
+    settings.voiceSendAllowTerminals =
+        object.value(QStringLiteral("voiceSendAllowTerminals")).toBool(false);
     settings.inputDevice = object.value(QStringLiteral("inputDevice")).toString().trimmed();
     settings.screenContext = object.value(QStringLiteral("screenContext")).toBool(false);
     settings.clipboardHistory = object.value(QStringLiteral("clipboardHistory")).toBool(false);

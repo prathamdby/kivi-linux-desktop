@@ -14,6 +14,11 @@ struct Settings {
     QString stylePreset;
     QString appearance = QStringLiteral("system");
     bool autoPaste = true;
+    bool voiceSendEnabled = false;
+    QString voiceSendTrigger = QStringLiteral("send");
+    bool voiceSendAutoStop = true;
+    bool voiceSendPressEnter = true;
+    bool voiceSendAllowTerminals = false;
     // Empty means PipeWire/PulseAudio's default source.
     QString inputDevice;
     bool screenContext = false;

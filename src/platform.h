@@ -15,6 +15,7 @@ struct AudioInputDevice {
 struct ActiveWindow {
     QString className;
     QString title;
+    QString address;
     qint64 pid = 0;
     bool valid = false;
 };
@@ -47,13 +48,26 @@ bool restoreClipboardSnapshot(const ClipboardSnapshot &snapshot);
 bool readClipboard(QString *text);
 bool setClipboard(const QString &text);
 
+struct PasteOptions {
+    bool submit = false;
+    bool allowTerminalSubmit = false;
+    // Use strict window identity and focused sensitive-field checks even when
+    // no Return key follows.
+    bool requireStrictTarget = false;
+    // Wait after the paste shortcut before target revalidation and Return.
+    int settleMs = 300;
+};
+
 struct PasteResult {
     bool ok = false;
     bool pasted = false;
+    bool submitted = false;
     bool copied = false;
     bool restored = false;
     bool payloadOnClipboard = false;
-    QString code; // pasted, copied, target_changed, sensitive_target, clipboard_failed, empty
+    // pasted, copied, sent, target_changed, target_unverified, sensitive_target,
+    // terminal_target, clipboard_failed, empty, paste_failed, return_failed
+    QString code;
     QString message;
     QString destination;
 };
@@ -64,6 +78,8 @@ Q_DECLARE_METATYPE(PasteResult)
 bool isSensitivePasteClass(const QString &className);
 bool isSensitivePasteTarget(const ActiveWindow &window);
 bool pasteTargetsMatch(const ActiveWindow &expected, const ActiveWindow &current);
+// Requires a Hyprland window address, pid, class, and title match.
+bool pasteTargetsMatchStrict(const ActiveWindow &expected, const ActiveWindow &current);
 
 // Copies the active app's selection with the platform copy shortcut, reads
 // the clipboard, and restores the previous clipboard (all formats).
@@ -74,4 +90,4 @@ QString captureClipboardSelection(const ActiveWindow &window, int timeoutMs = 45
 // Kivi still owns the selection.
 PasteResult pasteToActiveApp(const QString &text, bool autoPaste,
                              const ActiveWindow &expectedTarget = ActiveWindow(),
-                             bool targetIsSelf = false);
+                             bool targetIsSelf = false, const PasteOptions &options = PasteOptions());

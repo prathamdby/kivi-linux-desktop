@@ -32,6 +32,11 @@ class Backend : public QObject {
     Q_PROPERTY(QString stylePreset READ stylePreset NOTIFY changed)
     Q_PROPERTY(QString appearance READ appearance NOTIFY changed)
     Q_PROPERTY(bool autoPaste READ autoPaste NOTIFY changed)
+    Q_PROPERTY(bool voiceSendEnabled READ voiceSendEnabled NOTIFY changed)
+    Q_PROPERTY(QString voiceSendTrigger READ voiceSendTrigger NOTIFY changed)
+    Q_PROPERTY(bool voiceSendAutoStop READ voiceSendAutoStop NOTIFY changed)
+    Q_PROPERTY(bool voiceSendPressEnter READ voiceSendPressEnter NOTIFY changed)
+    Q_PROPERTY(bool voiceSendAllowTerminals READ voiceSendAllowTerminals NOTIFY changed)
     Q_PROPERTY(bool screenContext READ screenContext NOTIFY changed)
     Q_PROPERTY(bool clipboardHistory READ clipboardHistory NOTIFY changed)
     Q_PROPERTY(bool incognito READ incognito NOTIFY changed)
@@ -117,6 +122,11 @@ public:
     QString stylePreset() const { return m_stylePreset; }
     QString appearance() const { return m_appearance; }
     bool autoPaste() const { return m_autoPaste; }
+    bool voiceSendEnabled() const { return m_voiceSendEnabled; }
+    QString voiceSendTrigger() const { return m_voiceSendTrigger; }
+    bool voiceSendAutoStop() const { return m_voiceSendAutoStop; }
+    bool voiceSendPressEnter() const { return m_voiceSendPressEnter; }
+    bool voiceSendAllowTerminals() const { return m_voiceSendAllowTerminals; }
     bool screenContext() const { return m_screenContext; }
     bool clipboardHistory() const { return m_clipboardHistory; }
     bool incognito() const { return m_incognito; }
@@ -196,6 +206,11 @@ public:
     Q_INVOKABLE void setStylePreset(const QString &preset);
     Q_INVOKABLE void setAppearance(const QString &appearance);
     Q_INVOKABLE void setAutoPaste(bool on);
+    Q_INVOKABLE void setVoiceSendEnabled(bool on);
+    Q_INVOKABLE void setVoiceSendTrigger(const QString &trigger);
+    Q_INVOKABLE void setVoiceSendAutoStop(bool on);
+    Q_INVOKABLE void setVoiceSendPressEnter(bool on);
+    Q_INVOKABLE void setVoiceSendAllowTerminals(bool on);
     Q_INVOKABLE void setScreenContext(bool on);
     Q_INVOKABLE void setClipboardHistory(bool on);
     Q_INVOKABLE void setIncognito(bool on);
@@ -310,6 +325,11 @@ private:
     QString m_stylePreset;
     QString m_appearance = QStringLiteral("system");
     bool m_autoPaste = true;
+    bool m_voiceSendEnabled = false;
+    QString m_voiceSendTrigger = QStringLiteral("send");
+    bool m_voiceSendAutoStop = true;
+    bool m_voiceSendPressEnter = true;
+    bool m_voiceSendAllowTerminals = false;
     bool m_screenContext = false;
     bool m_clipboardHistory = false;
     bool m_incognito = false;

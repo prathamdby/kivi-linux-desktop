@@ -4,6 +4,7 @@
 #include "platform.h"
 #include "settings.h"
 #include "usage.h"
+#include "voicetrigger.h"
 
 #include <QByteArray>
 #include <QHash>
@@ -14,7 +15,10 @@
 #include <QObject>
 #include <QString>
 #include <QStringList>
+#include <QUrl>
+#include <functional>
 
+struct DictationConfig;
 struct TakeRecord;
 class AuthClient;
 class CuePlayer;
@@ -43,6 +47,9 @@ public:
     QString socketPath() const;
     void prewarmCues();
     QJsonObject stateJson() const;
+    using DictationSessionFactory = std::function<DictationSession *(const DictationConfig &, QObject *)>;
+    void setDictationSessionFactory(DictationSessionFactory factory);
+    void setApiBaseUrlForTests(const QUrl &url);
 
 private:
     void onNewConnection();
@@ -213,4 +220,9 @@ private:
     bool m_retryAll = false;
     bool m_retryApiActive = false;
     quint64 m_retryGeneration = 0;
+    Kivi::VoiceSendSettings m_voiceSendSettings;
+    QString m_voiceSendTrigger;
+    bool m_voiceSendEligible = false;
+    bool m_voiceSendPending = false;
+    DictationSessionFactory m_sessionFactory;
 };

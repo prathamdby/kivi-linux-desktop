@@ -400,5 +400,20 @@
   "Your Sarvam session expired. Sign in again.": "Din Sarvam-session udløb. Log ind igen.",
   "Your change wasn't sent because this PC couldn't record it. History was kept. Try again.": "Din ændring blev ikke sendt, fordi denne pc ikke kunne registrere den. Historikken blev beholdt. Prøv igen.",
   "Your dictation data was deleted, but Kivi couldn't remove all of it from this PC. Kivi will retry at the next start or sign-in.": "Dine dikteringsdata blev slettet, men Kivi kunne ikke fjerne dem alle fra denne pc. Kivi prøver igen ved næste start eller login.",
-  "Your failed recordings couldn't all be removed from this PC. Kivi will retry at the next start.": "Dine fejlede optagelser kunne ikke alle fjernes fra denne pc. Kivi prøver igen ved næste start."
+  "Your failed recordings couldn't all be removed from this PC. Kivi will retry at the next start.": "Dine fejlede optagelser kunne ikke alle fjernes fra denne pc. Kivi prøver igen ved næste start.",
+  "Voice send": "Stemmeafsendelse",
+  "Say the trigger word at the end of a dictation to paste the text without the trigger. Requires auto-paste.": "Sig triggerordet til slut i en diktering for at indsætte teksten uden triggerordet. Kræver automatisk indsæt.",
+  "Trigger word": "Triggerord",
+  "Word or short phrase that ends a dictation": "Ord eller kort sætning, der afslutter en diktering",
+  "send": "send",
+  "Stop on trigger": "Stop på trigger",
+  "End recording as soon as the trigger is heard": "Afslut optagelsen, så snart triggeren høres",
+  "Press Enter": "Tryk på Enter",
+  "Press Enter in the target after the trigger is handled": "Tryk på Enter i målet, når triggeren er håndteret",
+  "Enter in terminals": "Enter i terminaler",
+  "Allow Enter in terminal windows. A terminal can run commands when it receives Enter.": "Tillad Enter i terminalvinduer. En terminal kan køre kommandoer, når den modtager Enter.",
+  "Voice send is set not to press Enter, and the trigger left no text to paste.": "Stemmeafsendelse er sat til ikke at trykke på Enter, og triggeren efterlod ingen tekst at indsætte.",
+  "Kivi stopped on the send word, but the final text was empty. Nothing was sent.": "Kivi stoppede på triggerordet, men den endelige tekst var tom. Intet blev sendt.",
+  "Kivi stopped on the send word, but the final transcript did not end with it. Nothing was sent.": "Kivi stoppede på triggerordet, men den endelige transskription sluttede ikke med det. Intet blev sendt.",
+  "Kivi could not press Enter.": "Kivi kunne ikke trykke på Enter."
 }

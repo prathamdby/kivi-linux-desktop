@@ -75,6 +75,9 @@ ScreenContext captureScreenContext(const ScreenTarget &target, int budgetMs = 18
 // Reads the focused field's selected text through AT-SPI2, if any.
 QString captureSelectedText(const ScreenTarget &target, int budgetMs = 1500, bool *sensitive = nullptr);
 
+// Reports whether the focused AT-SPI role is a password or secure field.
+bool hasSensitiveFocus(const ScreenTarget &target, int budgetMs = 450);
+
 // Serializes only the fields present in the context, matching Kivi's
 // end_of_speech wire shape.
 QJsonObject screenContextJson(const ScreenContext &context);

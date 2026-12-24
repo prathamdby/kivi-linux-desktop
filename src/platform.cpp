@@ -1,4 +1,5 @@
 #include "platform.h"
+#include "screencontext.h"
 
 #include <QElapsedTimer>
 #include <QJsonArray>
@@ -12,6 +13,7 @@ ActiveWindow parseActiveWindow(const QJsonObject &object) {
     ActiveWindow window;
     window.className = object.value(QStringLiteral("class")).toString();
     window.title = object.value(QStringLiteral("title")).toString();
+    window.address = object.value(QStringLiteral("address")).toString().trimmed();
     window.pid = object.value(QStringLiteral("pid")).toVariant().toLongLong();
     window.valid = !window.className.isEmpty() || !window.title.isEmpty();
     return window;
@@ -189,7 +191,20 @@ bool setClipboardBytes(const QByteArray &bytes, const QString &mime) {
     return process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0;
 }
 
-void sendChord(bool terminal, const QString &key) {
+bool runWtype(const QStringList &args) {
+    QProcess process;
+    process.start(QStringLiteral("wtype"), args);
+    if (!process.waitForStarted(600))
+        return false;
+    if (!process.waitForFinished(1200)) {
+        process.kill();
+        process.waitForFinished(100);
+        return false;
+    }
+    return process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0;
+}
+
+bool sendChord(bool terminal, const QString &key) {
     QStringList args;
     args << QStringLiteral("-M") << QStringLiteral("ctrl");
     if (terminal)
@@ -198,13 +213,30 @@ void sendChord(bool terminal, const QString &key) {
     if (terminal)
         args << QStringLiteral("-m") << QStringLiteral("shift");
     args << QStringLiteral("-m") << QStringLiteral("ctrl");
-    QProcess process;
-    process.start(QStringLiteral("wtype"), args);
-    process.waitForFinished(1200);
+    return runWtype(args);
 }
 
-void sendPasteShortcut(bool terminal) {
-    sendChord(terminal, QStringLiteral("v"));
+bool sendPasteShortcut(bool terminal) {
+    return sendChord(terminal, QStringLiteral("v"));
+}
+
+bool sendReturnKey() {
+    return runWtype({QStringLiteral("-k"), QStringLiteral("Return")});
+}
+
+Kivi::ScreenTarget screenTargetForWindow(const ActiveWindow &window) {
+    Kivi::ScreenTarget target;
+    target.pid = window.pid;
+    target.appClass = window.className;
+    target.appName = window.className;
+    target.windowTitle = window.title;
+    return target;
+}
+
+bool sensitiveFocusForWindow(const ActiveWindow &window) {
+    if (!window.valid)
+        return false;
+    return Kivi::hasSensitiveFocus(screenTargetForWindow(window), 350);
 }
 
 } // namespace
@@ -341,6 +373,22 @@ bool pasteTargetsMatch(const ActiveWindow &expected, const ActiveWindow &current
     return !expected.title.isEmpty() && expected.title == current.title;
 }
 
+bool pasteTargetsMatchStrict(const ActiveWindow &expected, const ActiveWindow &current) {
+    if (!expected.valid || !current.valid)
+        return false;
+    if (expected.address.isEmpty() || current.address.isEmpty()
+        || expected.address.compare(current.address, Qt::CaseInsensitive) != 0)
+        return false;
+    if (expected.pid <= 0 || current.pid <= 0 || expected.pid != current.pid)
+        return false;
+    if (expected.className.isEmpty() || current.className.isEmpty()
+        || expected.className.compare(current.className, Qt::CaseInsensitive) != 0)
+        return false;
+    if (expected.title.isEmpty() || current.title.isEmpty() || expected.title != current.title)
+        return false;
+    return true;
+}
+
 QString captureClipboardSelection(const ActiveWindow &window, int timeoutMs) {
     const ClipboardSnapshot before = snapshotClipboard();
     QString previous = before.text;
@@ -374,14 +422,22 @@ QString captureClipboardSelection(const ActiveWindow &window, int timeoutMs) {
 }
 
 PasteResult pasteToActiveApp(const QString &text, bool autoPaste, const ActiveWindow &expectedTarget,
-                             bool targetIsSelf) {
+                             bool targetIsSelf, const PasteOptions &options) {
     PasteResult result;
-    if (text.isEmpty()) {
+    const bool submit = options.submit;
+    const bool strictTarget = submit || options.requireStrictTarget;
+    const bool hasText = !text.isEmpty();
+    if (!hasText && !submit) {
         result.code = QStringLiteral("empty");
         result.message = QStringLiteral("No text to paste.");
         return result;
     }
     if (targetIsSelf) {
+        if (!hasText) {
+            result.code = QStringLiteral("empty");
+            result.message = QStringLiteral("No text to paste.");
+            return result;
+        }
         if (!setClipboard(text)) {
             result.code = QStringLiteral("clipboard_failed");
             result.message = QStringLiteral("Could not copy to the clipboard.");
@@ -396,6 +452,11 @@ PasteResult pasteToActiveApp(const QString &text, bool autoPaste, const ActiveWi
     }
 
     if (!autoPaste) {
+        if (!hasText) {
+            result.code = QStringLiteral("empty");
+            result.message = QStringLiteral("No text to paste.");
+            return result;
+        }
         if (!setClipboard(text)) {
             result.code = QStringLiteral("clipboard_failed");
             result.message = QStringLiteral("Could not copy to the clipboard.");
@@ -409,16 +470,68 @@ PasteResult pasteToActiveApp(const QString &text, bool autoPaste, const ActiveWi
         return result;
     }
 
+    if (strictTarget && (!expectedTarget.valid || expectedTarget.address.isEmpty())) {
+        result.code = QStringLiteral("target_unverified");
+        result.message = submit
+                             ? QStringLiteral("Kivi needs a verified Hyprland window before pressing Enter.")
+                             : QStringLiteral("Kivi needs a verified Hyprland window for voice send.");
+        return result;
+    }
+
     const ActiveWindow current = activeWindow();
-    if (expectedTarget.valid && (!current.valid || !pasteTargetsMatch(expectedTarget, current))) {
+    const bool currentMatches = expectedTarget.valid
+                                    ? (strictTarget ? pasteTargetsMatchStrict(expectedTarget, current)
+                                                    : current.valid && pasteTargetsMatch(expectedTarget, current))
+                                    : true;
+    if (!currentMatches) {
         result.code = QStringLiteral("target_changed");
         result.message = QStringLiteral("The active window changed. Your text is still in Kivi.");
         return result;
     }
-    if (current.valid && isSensitivePasteTarget(current)) {
+    if (current.valid
+        && (isSensitivePasteTarget(current) || (strictTarget && sensitiveFocusForWindow(current)))) {
         result.code = QStringLiteral("sensitive_target");
         result.message =
             QStringLiteral("Kivi won't paste into a password or sensitive field. Copy it from Kivi if you need it.");
+        return result;
+    }
+    const auto terminalBlocked = [&](const ActiveWindow &window) {
+        return submit && window.valid && isTerminalClass(window.className) && !options.allowTerminalSubmit;
+    };
+    if (terminalBlocked(current)) {
+        result.code = QStringLiteral("terminal_target");
+        result.message = QStringLiteral("Kivi won't press Enter in a terminal.");
+        return result;
+    }
+
+    if (!hasText) {
+        const ActiveWindow beforeReturn = activeWindow();
+        if (!pasteTargetsMatchStrict(expectedTarget, beforeReturn)) {
+            result.code = QStringLiteral("target_changed");
+            result.message = QStringLiteral("The active window changed. Kivi did not press Enter.");
+            return result;
+        }
+        if (beforeReturn.valid
+            && (isSensitivePasteTarget(beforeReturn) || sensitiveFocusForWindow(beforeReturn))) {
+            result.code = QStringLiteral("sensitive_target");
+            result.message = QStringLiteral("Kivi won't press Enter in a password or sensitive field.");
+            return result;
+        }
+        if (terminalBlocked(beforeReturn)) {
+            result.code = QStringLiteral("terminal_target");
+            result.message = QStringLiteral("Kivi won't press Enter in a terminal.");
+            return result;
+        }
+        result.destination =
+            !beforeReturn.className.isEmpty() ? beforeReturn.className : beforeReturn.title;
+        if (!sendReturnKey()) {
+            result.code = QStringLiteral("return_failed");
+            result.message = QStringLiteral("Could not press Enter.");
+            return result;
+        }
+        result.ok = true;
+        result.submitted = true;
+        result.code = QStringLiteral("sent");
         return result;
     }
 
@@ -428,40 +541,99 @@ PasteResult pasteToActiveApp(const QString &text, bool autoPaste, const ActiveWi
         result.message = QStringLiteral("Could not copy the text to the clipboard for pasting.");
         return result;
     }
+    const auto restoreOwned = [&] {
+        QString currentText;
+        const bool stillOwned = readClipboard(&currentText) && currentText == text;
+        if (stillOwned && snapshot.valid && restoreClipboardSnapshot(snapshot))
+            result.restored = true;
+        result.payloadOnClipboard = stillOwned && !result.restored;
+    };
 
     const ActiveWindow afterPublish = activeWindow();
-    if (expectedTarget.valid
-        && (!afterPublish.valid || !pasteTargetsMatch(expectedTarget, afterPublish))) {
-        QString clipboardText;
-        if (readClipboard(&clipboardText) && clipboardText == text)
-            restoreClipboardSnapshot(snapshot);
+    const bool afterPublishMatches =
+        expectedTarget.valid
+            ? (strictTarget ? pasteTargetsMatchStrict(expectedTarget, afterPublish)
+                            : afterPublish.valid && pasteTargetsMatch(expectedTarget, afterPublish))
+            : true;
+    if (!afterPublishMatches) {
+        restoreOwned();
         result.code = QStringLiteral("target_changed");
         result.message = QStringLiteral("The active window changed. Your text is still in Kivi.");
         return result;
     }
-    if (afterPublish.valid && isSensitivePasteTarget(afterPublish)) {
-        QString clipboardText;
-        if (readClipboard(&clipboardText) && clipboardText == text)
-            restoreClipboardSnapshot(snapshot);
+    if (afterPublish.valid
+        && (isSensitivePasteTarget(afterPublish)
+            || (strictTarget && sensitiveFocusForWindow(afterPublish)))) {
+        restoreOwned();
         result.code = QStringLiteral("sensitive_target");
         result.message =
             QStringLiteral("Kivi won't paste into a password or sensitive field. Copy it from Kivi if you need it.");
         return result;
     }
-
-    result.destination = !afterPublish.className.isEmpty() ? afterPublish.className : afterPublish.title;
-    sendPasteShortcut(afterPublish.valid && isTerminalClass(afterPublish.className));
-    QThread::msleep(250);
-
-    QString currentText;
-    const bool stillOwned = readClipboard(&currentText) && currentText == text;
-    if (stillOwned && snapshot.valid) {
-        if (restoreClipboardSnapshot(snapshot))
-            result.restored = true;
+    if (terminalBlocked(afterPublish)) {
+        restoreOwned();
+        result.code = QStringLiteral("terminal_target");
+        result.message = QStringLiteral("Kivi won't press Enter in a terminal.");
+        return result;
     }
+
+    const bool terminal = afterPublish.valid && isTerminalClass(afterPublish.className);
+    result.destination = !afterPublish.className.isEmpty() ? afterPublish.className : afterPublish.title;
+    if (!sendPasteShortcut(terminal)) {
+        restoreOwned();
+        result.code = QStringLiteral("paste_failed");
+        result.message = QStringLiteral(
+            "Could not paste the text. Check that wtype is installed and the compositor supports the virtual keyboard.");
+        return result;
+    }
+
+    if (!submit) {
+        QThread::msleep(250);
+        restoreOwned();
+        result.ok = true;
+        result.pasted = true;
+        result.code = QStringLiteral("pasted");
+        return result;
+    }
+
+    const int settleMs = qBound(0, options.settleMs, 2000);
+    if (settleMs > 0)
+        QThread::msleep(static_cast<unsigned long>(settleMs));
+    const ActiveWindow beforeReturn = activeWindow();
+    if (!pasteTargetsMatchStrict(expectedTarget, beforeReturn)) {
+        restoreOwned();
+        result.ok = true;
+        result.pasted = true;
+        result.code = QStringLiteral("target_changed");
+        result.message = QStringLiteral("Kivi pasted the text but did not press Enter because the active window changed.");
+        return result;
+    }
+    if (beforeReturn.valid
+        && (isSensitivePasteTarget(beforeReturn) || sensitiveFocusForWindow(beforeReturn))) {
+        restoreOwned();
+        result.ok = true;
+        result.pasted = true;
+        result.code = QStringLiteral("sensitive_target");
+        result.message =
+            QStringLiteral("Kivi pasted the text but did not press Enter in a password or sensitive field.");
+        return result;
+    }
+    if (terminalBlocked(beforeReturn)) {
+        restoreOwned();
+        result.ok = true;
+        result.pasted = true;
+        result.code = QStringLiteral("terminal_target");
+        result.message = QStringLiteral("Kivi pasted the text but did not press Enter in a terminal.");
+        return result;
+    }
+
+    const bool returned = sendReturnKey();
+    restoreOwned();
     result.ok = true;
     result.pasted = true;
-    result.payloadOnClipboard = stillOwned && !result.restored;
-    result.code = QStringLiteral("pasted");
+    result.submitted = returned;
+    result.code = returned ? QStringLiteral("pasted") : QStringLiteral("return_failed");
+    if (!returned)
+        result.message = QStringLiteral("Kivi pasted the text but could not press Enter.");
     return result;
 }
