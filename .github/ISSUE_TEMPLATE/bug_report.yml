@@ -1,0 +1,48 @@
+name: Bug report
+description: Report a reproducible problem with Kivi Linux Desktop
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not include session tokens, recordings, history, clipboard contents, or other personal data.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `kivi --version` and the current commit if building from source
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Distribution, kernel, Qt version, Hyprland/Omarchy version, and display setup
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Start Kivi
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: Redact secrets and personal content before attaching output.

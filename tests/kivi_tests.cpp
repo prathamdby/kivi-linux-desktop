@@ -1,0 +1,2986 @@
+#include <QDir>
+#include <QFile>
+#include <QHostAddress>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QLocalServer>
+#include <QLocalSocket>
+#include <QQmlApplicationEngine>
+#include <QQmlComponent>
+#include <QQmlContext>
+#include <QQuickItem>
+#include <QQuickStyle>
+#include <QQuickWindow>
+#include <QRegularExpression>
+#include <QLibrary>
+#include <QSignalSpy>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QTemporaryDir>
+#include <QWebSocket>
+#include <QWebSocketServer>
+#include <QtEndian>
+#include <QtTest>
+
+#include <algorithm>
+#include <cmath>
+#include <functional>
+#include <memory>
+
+#include "api.h"
+#include "audio.h"
+#include "auth.h"
+#include "backend.h"
+#include "clipboard.h"
+#include "control.h"
+#include "cues.h"
+#include "daemon.h"
+#include "deletion.h"
+#include "dictation.h"
+#include "edit.h"
+#include "history.h"
+#include "memory.h"
+#include "retainedaudio.h"
+#include "securestore.h"
+#include "muffle_dsp.h"
+#include "pill.h"
+#include "playback.h"
+#include "platform.h"
+#include "privacy.h"
+#include "protocol.h"
+#include "screencontext.h"
+#include "settings.h"
+#include "styles.h"
+#include "theme.h"
+#include "translator.h"
+#include "usage.h"
+
+namespace {
+
+bool write(const QString &path, const QByteArray &contents) {
+    QFile file(path);
+    return file.open(QIODevice::WriteOnly) && file.write(contents) == contents.size();
+}
+
+int lines(const QString &path) {
+    QFile file(path);
+    return file.open(QIODevice::ReadOnly) ? file.readAll().count('\n') : 0;
+}
+
+QQuickItem *item(QQuickItem *from, const QString &name) {
+    for (auto *child : from->childItems()) {
+        if (child->objectName() == name)
+            return child;
+        if (auto *found = item(child, name))
+            return found;
+    }
+    return nullptr;
+}
+
+class FakeJsonServer : public QObject {
+public:
+    struct Request {
+        QByteArray method;
+        QByteArray path;
+        QMap<QByteArray, QByteArray> headers;
+        QByteArray body;
+    };
+    struct Response {
+        int status = 200;
+        QByteArray body = "{}";
+    };
+
+    FakeJsonServer() {
+        m_server.listen(QHostAddress::LocalHost, 0);
+        connect(&m_server, &QTcpServer::newConnection, this, [this] {
+            while (QTcpSocket *socket = m_server.nextPendingConnection()) {
+                auto buffer = std::make_shared<QByteArray>();
+                auto done = std::make_shared<bool>(false);
+                connect(socket, &QTcpSocket::readyRead, this, [this, socket, buffer, done] {
+                    if (*done)
+                        return;
+                    buffer->append(socket->readAll());
+                    const int headerEnd = buffer->indexOf("\r\n\r\n");
+                    if (headerEnd < 0)
+                        return;
+                    const QList<QByteArray> lines = buffer->left(headerEnd).split('\n');
+                    if (lines.isEmpty())
+                        return;
+                    const QList<QByteArray> requestLine = lines.first().trimmed().split(' ');
+                    if (requestLine.size() < 2)
+                        return;
+                    Request request;
+                    request.method = requestLine.at(0);
+                    request.path = requestLine.at(1);
+                    int contentLength = 0;
+                    for (int i = 1; i < lines.size(); ++i) {
+                        const QByteArray line = lines.at(i).trimmed();
+                        const int colon = line.indexOf(':');
+                        if (colon <= 0)
+                            continue;
+                        const QByteArray key = line.left(colon).trimmed().toLower();
+                        const QByteArray value = line.mid(colon + 1).trimmed();
+                        request.headers.insert(key, value);
+                        if (key == "content-length")
+                            contentLength = value.toInt();
+                    }
+                    const int bodyStart = headerEnd + 4;
+                    if (buffer->size() < bodyStart + contentLength)
+                        return;
+                    request.body = buffer->mid(bodyStart, contentLength);
+                    *done = true;
+                    requests.append(request);
+                    const Response response = respond ? respond(request) : Response();
+                    QByteArray raw = "HTTP/1.1 " + QByteArray::number(response.status)
+                                     + (response.status >= 200 && response.status < 300 ? " OK" : " Error")
+                                     + "\r\nContent-Type: application/json\r\nContent-Length: "
+                                     + QByteArray::number(response.body.size()) + "\r\nConnection: close\r\n\r\n"
+                                     + response.body;
+                    socket->write(raw);
+                    socket->flush();
+                    socket->disconnectFromHost();
+                    connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+                });
+            }
+        });
+    }
+
+    QUrl url() const { return QUrl(QStringLiteral("http://127.0.0.1:%1").arg(m_server.serverPort())); }
+
+    QTcpServer m_server;
+    QList<Request> requests;
+    std::function<Response(const Request &)> respond;
+};
+
+QString fakeHyprctl(const QString &directory) {
+    const QString command = directory + "/hyprctl";
+    write(command, "#!/bin/bash\necho >> '" + directory.toUtf8() + "/calls'\ncat '" + directory.toUtf8()
+                       + "/response.json'\n");
+    QFile::setPermissions(command, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    return command;
+}
+
+QJsonObject readCatalog(const QString &path) {
+    QFile file(path);
+    return file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll()).object() : QJsonObject();
+}
+
+QStringList placeholders(const QString &text) {
+    static const QRegularExpression placeholder("%L?(?:[1-9][0-9]?|n)");
+    QStringList found;
+    for (auto it = placeholder.globalMatch(text); it.hasNext();)
+        found << it.next().captured();
+    found.sort();
+    return found;
+}
+
+QMap<QString, bool> translatables(const QString &folder, QStringList *problems) {
+    QMap<QString, bool> found;
+    for (const QFileInfo &info : QDir(folder).entryInfoList({"*.qml", "*.js", "*.cpp", "*.h"}, QDir::Files)) {
+        QFile file(info.filePath());
+        if (!file.open(QIODevice::ReadOnly))
+            continue;
+        const QString code = QString::fromUtf8(file.readAll());
+        qsizetype i = 0;
+        auto literal = [&](QString *text) {
+            const QChar quote = code[i++];
+            for (; i < code.size() && code[i] != quote; ++i) {
+                if (code[i] == '\\' && i + 1 < code.size()) {
+                    const QChar escaped = code[++i];
+                    const int digits = escaped == 'u' ? 4 : escaped == 'x' ? 2 : 0;
+                    bool hex = false;
+                    const ushort unit = code.mid(i + 1, digits).toUShort(&hex, 16);
+                    if (digits && hex) {
+                        *text += QChar(unit);
+                        i += digits;
+                    } else {
+                        *text += escaped == 'n' ? QChar('\n') : escaped == 't' ? QChar('\t') : escaped;
+                    }
+                } else {
+                    *text += code[i];
+                }
+            }
+            ++i;
+        };
+        auto skipSpace = [&] {
+            while (i < code.size() && code[i].isSpace())
+                ++i;
+        };
+        while (i < code.size()) {
+            const QChar c = code[i];
+            if (code.mid(i, 2) == "//") {
+                i = code.indexOf('\n', i);
+                if (i < 0)
+                    break;
+            } else if (code.mid(i, 2) == "/*") {
+                i = code.indexOf("*/", i + 2);
+                if (i < 0)
+                    break;
+                i += 2;
+            } else if (c == '"' || c == '\'') {
+                QString skipped;
+                literal(&skipped);
+            } else if (c.isLetter() || c == '_') {
+                const qsizetype start = i;
+                while (i < code.size() && (code[i].isLetterOrNumber() || code[i] == '_'))
+                    ++i;
+                const QString word = code.mid(start, i - start);
+                skipSpace();
+                if ((word != "qsTr" && word != "tr") || i >= code.size() || code[i] != '(')
+                    continue;
+                ++i;
+                skipSpace();
+                if (i >= code.size() || (code[i] != '"' && code[i] != '\'')) {
+                    *problems << info.fileName() + ": not a literal: " + code.mid(start, 40);
+                    continue;
+                }
+                QString text;
+                do {
+                    literal(&text);
+                    skipSpace();
+                } while (i < code.size() && code[i] == '"');
+                int depth = 0, commas = 0;
+                while (i < code.size()) {
+                    const QChar d = code[i];
+                    if (d == '"' || d == '\'') {
+                        QString skipped;
+                        literal(&skipped);
+                        continue;
+                    }
+                    if (d == '(' || d == '[' || d == '{')
+                        ++depth;
+                    else if ((d == ')' || d == ']' || d == '}') && depth-- == 0)
+                        break;
+                    else if (d == ',' && depth == 0)
+                        ++commas;
+                    ++i;
+                }
+                found[text] = found.value(text) || commas >= 2;
+            } else {
+                ++i;
+            }
+        }
+    }
+    return found;
+}
+
+class ScopedEnv {
+public:
+    explicit ScopedEnv(const char *name, const QByteArray &value) : m_name(name) {
+        m_had = qEnvironmentVariableIsSet(name);
+        m_old = qgetenv(name);
+        qputenv(name, value);
+    }
+    ~ScopedEnv() {
+        if (m_had)
+            qputenv(m_name.constData(), m_old);
+        else
+            qunsetenv(m_name.constData());
+    }
+
+private:
+    QByteArray m_name;
+    QByteArray m_old;
+    bool m_had = false;
+};
+
+class FakeAudioCapture : public AudioCapture {
+public:
+    using AudioCapture::AudioCapture;
+    void start(const QString &) override {
+        started = true;
+        stopped = false;
+    }
+    void stop() override { stopped = true; }
+    void feed(const QByteArray &pcm) { emit chunk(pcm); }
+    bool started = false;
+    bool stopped = false;
+};
+
+} // namespace
+
+class KiviTests : public QObject {
+    Q_OBJECT
+
+private slots:
+    void initTestCase() { QQuickStyle::setStyle("Material"); }
+
+    void addressedTakeFramesAndManifest() {
+        const QUuid id = QUuid::fromString(QStringLiteral("12345678-1234-5678-9abc-def012345678"));
+        Kivi::AddressedTake take(id);
+        QCOMPARE(take.takeIdText(), QStringLiteral("12345678-1234-5678-9abc-def012345678"));
+        QCOMPARE(take.nextSocketGeneration(), quint32(1));
+
+        const QList<Kivi::AddressedTake::Chunk> chunks = take.append(QByteArray(700, 'a'));
+        QCOMPARE(chunks.size(), 1);
+        QCOMPARE(chunks[0].firstSequence, quint64(0));
+        QCOMPARE(chunks[0].pcm.size(), Kivi::kFrameBytes);
+        QCOMPARE(take.frameCount(), qint64(1));
+
+        const QList<Kivi::AddressedTake::Chunk> rest = take.finish();
+        QCOMPARE(rest.size(), 1);
+        QCOMPARE(rest[0].firstSequence, quint64(1));
+        QCOMPARE(rest[0].pcm.size(), Kivi::kFrameBytes);
+        QCOMPARE(rest[0].pcm.left(60), QByteArray(60, 'a'));
+        QCOMPARE(rest[0].pcm.mid(60), QByteArray(Kivi::kFrameBytes - 60, '\0'));
+        QCOMPARE(take.frameCount(), qint64(2));
+        QVERIFY(take.isFinished());
+
+        const QByteArray pcm = chunks[0].pcm + rest[0].pcm;
+        QCOMPARE(take.pcmSha256(), QCryptographicHash::hash(pcm, QCryptographicHash::Sha256).toHex());
+
+        const QJsonObject manifest = take.manifest(3);
+        QCOMPARE(manifest.value(QStringLiteral("socket_generation")).toInt(), 3);
+        QCOMPARE(manifest.value(QStringLiteral("final_frame_sequence")).toInt(), 1);
+        QCOMPARE(manifest.value(QStringLiteral("frame_count")).toInt(), 2);
+        QCOMPARE(manifest.value(QStringLiteral("pcm_byte_count")).toInt(), 1280);
+        QCOMPARE(manifest.value(QStringLiteral("sample_rate_hz")).toInt(), 16000);
+        QCOMPARE(manifest.value(QStringLiteral("channels")).toInt(), 1);
+        QCOMPARE(manifest.value(QStringLiteral("bits_per_sample")).toInt(), 16);
+        QCOMPARE(manifest.value(QStringLiteral("pcm_sha256")).toString(), QString::fromLatin1(take.pcmSha256()));
+
+        Kivi::AddressedTake empty(id);
+        QVERIFY(empty.append(QByteArray()).isEmpty());
+        const QList<Kivi::AddressedTake::Chunk> padded = empty.finish();
+        QCOMPARE(padded.size(), 1);
+        QCOMPARE(padded[0].firstSequence, quint64(0));
+        QCOMPARE(padded[0].pcm, QByteArray(Kivi::kFrameBytes, '\0'));
+        QCOMPARE(empty.frameCount(), qint64(1));
+    }
+
+    void kaf1Packets() {
+        const QUuid id = QUuid::fromString(QStringLiteral("12345678-1234-5678-9abc-def012345678"));
+        QByteArray pcm(300 * Kivi::kFrameBytes, '\0');
+        for (int frame = 0; frame < 300; ++frame)
+            pcm[frame * Kivi::kFrameBytes] = static_cast<char>(frame % 251);
+
+        const QList<QByteArray> packets = Kivi::buildKaf1Packets(id, 2, 7, pcm);
+        QCOMPARE(packets.size(), 2);
+        auto checkPacket = [&](int index, int frameOffset, int frames) {
+            const QByteArray &packet = packets[index];
+            QCOMPARE(packet.size(), 34 + frames * Kivi::kFrameBytes);
+            QCOMPARE(packet.left(4), QByteArray("KAF1"));
+            QCOMPARE(packet.mid(4, 16), id.toRfc4122());
+            QCOMPARE(qFromBigEndian<quint32>(packet.constData() + 20), quint32(2));
+            QCOMPARE(qFromBigEndian<quint64>(packet.constData() + 24), quint64(7 + frameOffset));
+            QCOMPARE(qFromBigEndian<quint16>(packet.constData() + 32), quint16(frames));
+            QCOMPARE(packet.mid(34), pcm.mid(frameOffset * Kivi::kFrameBytes, frames * Kivi::kFrameBytes));
+        };
+        checkPacket(0, 0, 256);
+        checkPacket(1, 256, 44);
+        QVERIFY(Kivi::buildKaf1Packets(id, 1, 0, QByteArray(1, 'x')).isEmpty());
+    }
+
+    void wireJson() {
+        Kivi::ContextInfo info;
+        info.sessionId = QStringLiteral("session-1");
+        info.clientTakeId = QStringLiteral("take-1");
+        info.traceId = QStringLiteral("0123456789abcdef0123456789abcdef");
+        info.languageHint = QStringLiteral("hi-IN");
+        info.stylePreset = QStringLiteral("casual");
+        info.appName = QStringLiteral("Slack");
+        info.appClass = QStringLiteral("slack");
+        info.windowTitle = QStringLiteral("#general");
+        info.incognito = false;
+        info.addressed = true;
+        info.socketGeneration = 1;
+        info.idleTimeoutSecs = 180;
+        const QJsonObject context = Kivi::buildContextJson(info);
+        QCOMPARE(context.value(QStringLiteral("type")).toString(), QStringLiteral("context"));
+        QCOMPARE(context.value(QStringLiteral("transcription_mode")).toString(), QStringLiteral("codemix"));
+        QCOMPARE(context.value(QStringLiteral("formatting_enabled")).toBool(), true);
+        QCOMPARE(context.value(QStringLiteral("session_id")).toString(), QStringLiteral("session-1"));
+        QCOMPARE(context.value(QStringLiteral("client_capabilities")).toObject().value(QStringLiteral("spoken_shortcuts_v1")).toBool(), true);
+        QCOMPARE(context.value(QStringLiteral("client_capabilities")).toObject().value(QStringLiteral("addressed_pcm_v1")).toBool(), true);
+        QCOMPARE(context.value(QStringLiteral("audio_protocol")).toString(), QStringLiteral("addressed_pcm_v1"));
+        QCOMPARE(context.value(QStringLiteral("socket_generation")).toInt(), 1);
+        QCOMPARE(context.value(QStringLiteral("language_hint")).toString(), QStringLiteral("hi-IN"));
+        QCOMPARE(context.value(QStringLiteral("general_app_style_preset")).toString(), QStringLiteral("casual"));
+        QCOMPARE(context.value(QStringLiteral("app_context")).toObject().value(QStringLiteral("app_name")).toString(), QStringLiteral("Slack"));
+        QCOMPARE(context.value(QStringLiteral("frontmost_app")).toString(), QStringLiteral("Slack"));
+        QVERIFY(context.value(QStringLiteral("traceparent")).toString().startsWith(QStringLiteral("00-0123456789abcdef0123456789abcdef-")));
+        Kivi::ContextInfo editInfo = info;
+        editInfo.formattingEnabled = false;
+        QCOMPARE(Kivi::buildContextJson(editInfo).value(QStringLiteral("formatting_enabled")).toBool(), false);
+
+        const QJsonObject manifest{{QStringLiteral("frame_count"), 2}};
+        const QJsonObject eos = Kivi::buildEndOfSpeechJson(QStringLiteral("trace"), QStringLiteral("formal"),
+                                                          QStringLiteral("en-IN"), manifest, true);
+        QCOMPARE(eos.value(QStringLiteral("type")).toString(), QStringLiteral("end_of_speech"));
+        QCOMPARE(eos.value(QStringLiteral("evidence_capture_enabled")).toBool(), false);
+        QCOMPARE(eos.value(QStringLiteral("audio_manifest")).toObject().value(QStringLiteral("frame_count")).toInt(), 2);
+
+        const Kivi::ServerMessage ack = Kivi::parseServerMessage(QJsonObject{
+            {QStringLiteral("type"), QStringLiteral("ack")},
+            {QStringLiteral("session_id"), QStringLiteral("srv")},
+            {QStringLiteral("audio_protocols"), QJsonArray{QStringLiteral("addressed_pcm_v1")}},
+        });
+        QVERIFY(ack.kind == Kivi::ServerMessage::Kind::Ack);
+        QVERIFY(ack.audioProtocols.contains(QStringLiteral("addressed_pcm_v1")));
+
+        const Kivi::ServerMessage ready = Kivi::parseServerMessage(QJsonObject{
+            {QStringLiteral("type"), QStringLiteral("ready")},
+            {QStringLiteral("audio_protocol"), QStringLiteral("addressed_pcm_v1")},
+            {QStringLiteral("socket_generation"), 1},
+            {QStringLiteral("replay_from_sequence"), 0},
+        });
+        QVERIFY(ready.kind == Kivi::ServerMessage::Kind::Ready);
+        QCOMPARE(ready.socketGeneration, quint32(1));
+
+        const Kivi::ServerMessage complete = Kivi::parseServerMessage(QJsonObject{
+            {QStringLiteral("type"), QStringLiteral("audio_complete")},
+            {QStringLiteral("socket_generation"), 1},
+            {QStringLiteral("frame_count"), 4},
+            {QStringLiteral("pcm_sha256"), QStringLiteral("abc")},
+        });
+        QVERIFY(complete.kind == Kivi::ServerMessage::Kind::AudioComplete);
+        QCOMPARE(complete.frameCount, qint64(4));
+        QCOMPARE(complete.pcmSha256, QStringLiteral("abc"));
+
+        const Kivi::ServerMessage finalMessage = Kivi::parseServerMessage(QJsonObject{
+            {QStringLiteral("type"), QStringLiteral("final")},
+            {QStringLiteral("formatted_text"), QStringLiteral("Hello.")},
+            {QStringLiteral("raw_transcript"), QStringLiteral("hello")},
+            {QStringLiteral("resolved_persona"), QStringLiteral("work")},
+            {QStringLiteral("resolved_preset"), QStringLiteral("casual")},
+        });
+        QVERIFY(finalMessage.kind == Kivi::ServerMessage::Kind::Final);
+        QCOMPARE(finalMessage.formattedText, QStringLiteral("Hello."));
+        QCOMPARE(finalMessage.rawTranscript, QStringLiteral("hello"));
+        QCOMPARE(finalMessage.resolvedPersona, QStringLiteral("work"));
+        QCOMPARE(finalMessage.resolvedPreset, QStringLiteral("casual"));
+
+        const Kivi::ServerMessage interim = Kivi::parseServerMessage(QJsonObject{
+            {QStringLiteral("type"), QStringLiteral("interim")},
+            {QStringLiteral("text"), QStringLiteral("hel")},
+            {QStringLiteral("segment_idx"), 0},
+        });
+        QVERIFY(interim.kind == Kivi::ServerMessage::Kind::Interim);
+        QCOMPARE(interim.text, QStringLiteral("hel"));
+
+        const Kivi::ServerMessage error = Kivi::parseServerMessage(QJsonObject{
+            {QStringLiteral("type"), QStringLiteral("error")},
+            {QStringLiteral("code"), QStringLiteral("BAD")},
+            {QStringLiteral("message"), QStringLiteral("no")},
+        });
+        QVERIFY(error.kind == Kivi::ServerMessage::Kind::Error);
+        QCOMPARE(error.errorCode, QStringLiteral("BAD"));
+    }
+
+    void oauthSignInUrlsAndCallback() {
+        const QString landing = QStringLiteral("https://kivi.sarvam.ai/auth/done/windows");
+        QCOMPARE(KiviAuth::loginFlowUrl(landing),
+                 QStringLiteral("https://login.sarvam.ai/identity/self-service/login/api?return_to=https%3A%2F%2Fkivi.sarvam.ai%2Fauth%2Fdone%2Fwindows&return_session_token_exchange_code=true"));
+        const QString googleRedirect = QStringLiteral("https://accounts.google.com/o/oauth2/v2/auth?client_id=abc&scope=openid+email&prompt=select_account");
+        QCOMPARE(KiviAuth::googleStartUrl(googleRedirect),
+                 QStringLiteral("https://kivi.sarvam.ai/auth/google/start?to=https%3A%2F%2Faccounts.google.com%2Fo%2Foauth2%2Fv2%2Fauth%3Fclient_id%3Dabc%26scope%3Dopenid%2Bemail%26prompt%3Dselect_account"));
+        QCOMPARE(KiviAuth::tokenExchangeUrl(QStringLiteral("init/1"), QStringLiteral("code+2")),
+                 QStringLiteral("https://login.sarvam.ai/identity/sessions/token-exchange?init_code=init%2F1&return_to_code=code%2B2"));
+
+        QString code, error, flow;
+        KiviAuth::parseOAuthCallback(QUrl(QStringLiteral("http://127.0.0.1:51234/callback?code=abc%2F123&flow=fl-1&state=ignored")),
+                                     &code, &error, &flow);
+        QCOMPARE(code, QStringLiteral("abc/123"));
+        QCOMPARE(error, QString());
+        QCOMPARE(flow, QStringLiteral("fl-1"));
+        KiviAuth::parseOAuthCallback(QUrl(QStringLiteral("http://127.0.0.1:51234/callback?error=access_denied")),
+                                     &code, &error, &flow);
+        QCOMPARE(code, QString());
+        QCOMPARE(error, QStringLiteral("access_denied"));
+        QCOMPARE(flow, QString());
+    }
+
+    void screenContextJsonAndRoles() {
+        QCOMPARE(Kivi::atspiRoleToAx(QStringLiteral("entry")), QStringLiteral("AXTextField"));
+        QCOMPARE(Kivi::atspiRoleToAx(QStringLiteral("text")), QStringLiteral("AXTextArea"));
+        QCOMPARE(Kivi::atspiRoleToAx(QStringLiteral("label")), QStringLiteral("AXStaticText"));
+        QCOMPARE(Kivi::atspiRoleToAx(QStringLiteral("filler")), QStringLiteral("AXGroup"));
+        QCOMPARE(Kivi::atspiRoleToAx(QStringLiteral("push button")), QStringLiteral("AXButton"));
+        QVERIFY(Kivi::screenContextJson(Kivi::ScreenContext()).isEmpty());
+
+        Kivi::ScreenContext context;
+        context.hasFocusedField = true;
+        context.focusedField.appPid = 123;
+        context.focusedField.appBundleId = QStringLiteral("telegramdesktop");
+        context.focusedField.appLocalizedName = QStringLiteral("TelegramDesktop");
+        context.focusedField.role = QStringLiteral("AXTextField");
+        context.focusedField.title = QStringLiteral("Message");
+        context.focusedField.value = QStringLiteral("hello world");
+        context.focusedField.description = QStringLiteral("Type a message");
+        context.focusedField.identifier = QStringLiteral("msg-input");
+        context.hasCursorContext = true;
+        context.cursorContext.textBefore = QStringLiteral("hello ");
+        context.cursorContext.textAfter = QStringLiteral(" world");
+        Kivi::ScreenNode node;
+        node.bundleId = QStringLiteral("telegramdesktop");
+        node.appName = QStringLiteral("TelegramDesktop");
+        node.role = QStringLiteral("AXButton");
+        node.title = QStringLiteral("Send");
+        node.depth = 2;
+        node.hasFrame = true;
+        node.frame = Kivi::ScreenFrame{1, 2, 3, 4};
+        node.hasIsFocused = true;
+        node.isFocused = false;
+        node.hasIsSelected = true;
+        node.isSelected = false;
+        context.screenNodes.append(node);
+
+        const QJsonObject json = Kivi::screenContextJson(context);
+        const QJsonObject field = json.value(QStringLiteral("focused_field")).toObject();
+        QCOMPARE(field.value(QStringLiteral("app_pid")).toInt(), 123);
+        QCOMPARE(field.value(QStringLiteral("app_bundle_id")).toString(), QStringLiteral("telegramdesktop"));
+        QCOMPARE(field.value(QStringLiteral("role")).toString(), QStringLiteral("AXTextField"));
+        QCOMPARE(field.value(QStringLiteral("title")).toString(), QStringLiteral("Message"));
+        QCOMPARE(field.value(QStringLiteral("value")).toString(), QStringLiteral("hello world"));
+        QCOMPARE(field.value(QStringLiteral("description")).toString(), QStringLiteral("Type a message"));
+        QCOMPARE(field.value(QStringLiteral("identifier")).toString(), QStringLiteral("msg-input"));
+        const QJsonObject cursor = json.value(QStringLiteral("cursor_context")).toObject();
+        QCOMPARE(cursor.value(QStringLiteral("text_before")).toString(), QStringLiteral("hello "));
+        QCOMPARE(cursor.value(QStringLiteral("text_after")).toString(), QStringLiteral(" world"));
+        const QJsonArray nodes = json.value(QStringLiteral("screen_nodes")).toArray();
+        QCOMPARE(nodes.size(), 1);
+        const QJsonObject nodeJson = nodes.first().toObject();
+        QCOMPARE(nodeJson.value(QStringLiteral("bundle_id")).toString(), QStringLiteral("telegramdesktop"));
+        QCOMPARE(nodeJson.value(QStringLiteral("role")).toString(), QStringLiteral("AXButton"));
+        QCOMPARE(nodeJson.value(QStringLiteral("title")).toString(), QStringLiteral("Send"));
+        QCOMPARE(nodeJson.value(QStringLiteral("depth")).toInt(), 2);
+        QCOMPARE(nodeJson.value(QStringLiteral("is_focused")).toBool(), false);
+        QCOMPARE(nodeJson.value(QStringLiteral("is_selected")).toBool(), false);
+        QCOMPARE(nodeJson.value(QStringLiteral("frame")).toObject().value(QStringLiteral("width")).toDouble(), 3.0);
+
+        const QJsonObject eos = Kivi::buildEndOfSpeechJson(QStringLiteral("trace"), QString(), QString(),
+                                                           QJsonObject(), false, context);
+        QCOMPARE(eos.value(QStringLiteral("focused_field")).toObject().value(QStringLiteral("value")).toString(),
+                 QStringLiteral("hello world"));
+        QCOMPARE(eos.value(QStringLiteral("cursor_context")).toObject().value(QStringLiteral("text_before")).toString(),
+                 QStringLiteral("hello "));
+        QCOMPARE(eos.value(QStringLiteral("screen_nodes")).toArray().size(), 1);
+    }
+
+    void activeWindowParsingAndTerminals() {
+        const ActiveWindow window = parseActiveWindow(QJsonObject{
+            {QStringLiteral("class"), QStringLiteral("Alacritty")},
+            {QStringLiteral("title"), QStringLiteral("zsh")},
+            {QStringLiteral("pid"), 1234},
+        });
+        QVERIFY(window.valid);
+        QCOMPARE(window.className, QStringLiteral("Alacritty"));
+        QCOMPARE(window.title, QStringLiteral("zsh"));
+        QCOMPARE(window.pid, qint64(1234));
+        QVERIFY(!parseActiveWindow(QJsonObject()).valid);
+        QVERIFY(isTerminalClass(QStringLiteral("Alacritty")));
+        QVERIFY(isTerminalClass(QStringLiteral("org.wezfurlong.wezterm")));
+        QVERIFY(!isTerminalClass(QStringLiteral("brave-origin")));
+    }
+
+    void audioDevicePickerParsing() {
+        const QByteArray sources = R"([
+            {"name": "alsa_output.usb.monitor", "description": "Monitor of USB Audio",
+             "monitor_source": "alsa_output.usb"},
+            {"name": "alsa_input.usb.mic", "description": "USB Microphone", "monitor_source": ""},
+            {"name": "alsa_input.builtin", "description": "", "monitor_source": ""},
+            {"name": "alsa_input.usb.mic", "description": "Duplicate", "monitor_source": ""}
+        ])";
+        const QList<AudioInputDevice> devices = parsePactlSourcesJson(sources);
+        QCOMPARE(devices.size(), 2);
+        QCOMPARE(devices.at(0).name, QStringLiteral("alsa_input.usb.mic"));
+        QCOMPARE(devices.at(0).description, QStringLiteral("USB Microphone"));
+        QCOMPARE(devices.at(1).name, QStringLiteral("alsa_input.builtin"));
+        QVERIFY(devices.at(1).description.isEmpty());
+        QVERIFY(parsePactlSourcesJson("not json").isEmpty());
+    }
+
+    void settingsPersist() {
+        QTemporaryDir dir;
+        const QString path = dir.path() + "/settings.json";
+        const Settings defaults = Settings::load(path);
+        QVERIFY(defaults.languageHint.isEmpty());
+        QVERIFY(defaults.stylePreset.isEmpty());
+        QCOMPARE(defaults.autoPaste, true);
+        QCOMPARE(defaults.screenContext, false);
+        QCOMPARE(defaults.clipboardHistory, false);
+        QCOMPARE(defaults.appearance, QStringLiteral("system"));
+        QCOMPARE(defaults.incognito, false);
+        QCOMPARE(defaults.idleTimeoutSecs, 180);
+        QCOMPARE(defaults.pillVisibility, QStringLiteral("show"));
+        QCOMPARE(defaults.pillPosition, QStringLiteral("bottom"));
+        QVERIFY(qFuzzyCompare(defaults.pillScale, 1.3));
+        QCOMPARE(defaults.sounds, true);
+        QCOMPARE(defaults.audioWhenDictating, QStringLiteral("keepPlaying"));
+        QCOMPARE(Settings::audioWhenDictatingModes().size(), 5);
+        for (const QString &mode : Settings::audioWhenDictatingModes()) {
+            QCOMPARE(Settings::fromJson(QJsonObject{{QStringLiteral("audioWhenDictating"), mode}})
+                         .audioWhenDictating,
+                     mode);
+        }
+
+        Settings settings = defaults;
+        settings.languageHint = QStringLiteral("hi-IN");
+        settings.stylePreset = QStringLiteral("casual");
+        settings.appearance = QStringLiteral("light");
+        settings.incognito = true;
+        settings.autoPaste = false;
+        settings.inputDevice = QStringLiteral("alsa_input.test");
+        settings.screenContext = true;
+        settings.clipboardHistory = true;
+        settings.idleTimeoutSecs = 600;
+        settings.pillVisibility = QStringLiteral("auto");
+        settings.pillPosition = QStringLiteral("top");
+        settings.pillScale = 1.5;
+        settings.sounds = false;
+        settings.audioWhenDictating = QStringLiteral("muffle");
+        QVERIFY(settings.save(path));
+
+        const Settings loaded = Settings::load(path);
+        QCOMPARE(loaded.languageHint, QStringLiteral("hi-IN"));
+        QCOMPARE(loaded.stylePreset, QStringLiteral("casual"));
+        QCOMPARE(loaded.appearance, QStringLiteral("light"));
+        QCOMPARE(loaded.incognito, true);
+        QCOMPARE(loaded.autoPaste, false);
+        QCOMPARE(loaded.inputDevice, QStringLiteral("alsa_input.test"));
+        QCOMPARE(loaded.screenContext, true);
+        QCOMPARE(loaded.clipboardHistory, true);
+        QCOMPARE(loaded.idleTimeoutSecs, 600);
+        QCOMPARE(loaded.pillVisibility, QStringLiteral("auto"));
+        QCOMPARE(loaded.pillPosition, QStringLiteral("top"));
+        QVERIFY(qFuzzyCompare(loaded.pillScale, 1.5));
+        QCOMPARE(loaded.sounds, false);
+        QCOMPARE(loaded.audioWhenDictating, QStringLiteral("muffle"));
+
+        const Settings invalid = Settings::fromJson(QJsonObject{
+            {QStringLiteral("languageHint"), QStringLiteral("xx")},
+            {QStringLiteral("stylePreset"), QStringLiteral("bogus")},
+            {QStringLiteral("appearance"), QStringLiteral("bogus")},
+            {QStringLiteral("idleTimeoutSecs"), 5},
+            {QStringLiteral("pillVisibility"), QStringLiteral("bogus")},
+            {QStringLiteral("pillPosition"), QStringLiteral("bogus")},
+            {QStringLiteral("pillScale"), 9.0},
+            {QStringLiteral("autoPaste"), false},
+            {QStringLiteral("audioWhenDictating"), QStringLiteral("bogus")},
+        });
+        QVERIFY(invalid.languageHint.isEmpty());
+        QVERIFY(invalid.stylePreset.isEmpty());
+        QCOMPARE(invalid.appearance, QStringLiteral("system"));
+        QCOMPARE(invalid.idleTimeoutSecs, 30);
+        QCOMPARE(invalid.autoPaste, false);
+        QCOMPARE(invalid.screenContext, false);
+        QCOMPARE(invalid.clipboardHistory, false);
+        QCOMPARE(invalid.pillVisibility, QStringLiteral("show"));
+        QCOMPARE(invalid.pillPosition, QStringLiteral("bottom"));
+        QVERIFY(qFuzzyCompare(invalid.pillScale, 1.6));
+        QCOMPARE(invalid.sounds, true);
+        QCOMPARE(invalid.audioWhenDictating, QStringLiteral("keepPlaying"));
+    }
+
+    void usageModel() {
+        QCOMPARE(Kivi::formatIndianNumber(100000), QStringLiteral("1,00,000"));
+        const QJsonObject weekly{{QStringLiteral("allowed"), true},
+                                 {QStringLiteral("disabled"), false},
+                                 {QStringLiteral("plan"), QStringLiteral("pro")},
+                                 {QStringLiteral("weekly_word_limit"), 100000},
+                                 {QStringLiteral("weekly_billable_word_count"), 4791},
+                                 {QStringLiteral("weekly_words_remaining"), 95209},
+                                 {QStringLiteral("monthly_word_limit"), QJsonValue()},
+                                 {QStringLiteral("billable_word_count"), 12191},
+                                 {QStringLiteral("words_remaining"), QJsonValue()},
+                                 {QStringLiteral("period_end"), QStringLiteral("2027-01-01")}};
+        Kivi::PlanUsage usage = Kivi::parseUsage(weekly);
+        QVERIFY(usage.valid);
+        QVERIFY(usage.weekly);
+        QVERIFY(usage.hasLimit);
+        QCOMPARE(usage.words, 4791);
+        QCOMPARE(usage.limit, 100000);
+        QCOMPARE(usage.planDisplay(), QStringLiteral("Pro"));
+        QCOMPARE(usage.usageText(), QStringLiteral("4,791 / 1,00,000 words this week"));
+        QCOMPARE(usage.tooltip(), QStringLiteral("4,791 of 1,00,000 words this week"));
+        QCOMPARE(usage.remainingText(), QStringLiteral("95,209 left"));
+        QCOMPARE(usage.resetLine(), QStringLiteral("Resets on Monday"));
+        QCOMPARE(usage.wordsBenefit(), QStringLiteral("1,00,000 / week"));
+        QVERIFY(!usage.limitReached());
+        QVERIFY(usage.isCapped());
+        QVERIFY(qAbs(usage.fraction() - 0.04791) < 0.0001);
+        QVERIFY(usage.limitText().isEmpty());
+
+        const QJsonObject entitlement{{QStringLiteral("plan"), QStringLiteral("pro")},
+                                      {QStringLiteral("grant_applies_to_session"), true},
+                                      {QStringLiteral("plan_expires_at"), QStringLiteral("2027-01-10T18:30:00Z")}};
+        usage = Kivi::applyEntitlement(usage, entitlement);
+        QVERIFY(usage.entitlementLoaded);
+        QVERIFY(!usage.hasGrant);
+        QVERIFY(usage.licenceText().isEmpty());
+
+        const QJsonObject grantEntitlement{
+            {QStringLiteral("plan"), QStringLiteral("pro")},
+            {QStringLiteral("grant_applies_to_session"), false},
+            {QStringLiteral("grant"), QJsonObject{{QStringLiteral("expires_at"), QStringLiteral("2027-01-10T10:00:00Z")},
+                                                   {QStringLiteral("org_name"), QStringLiteral("Acme")}}}};
+        Kivi::PlanUsage granted = Kivi::applyEntitlement(Kivi::parseUsage(weekly), grantEntitlement);
+        QVERIFY(granted.hasGrant);
+        QCOMPARE(granted.licenceText(), QStringLiteral("Active until 10 Jan 2027"));
+        QCOMPARE(granted.licenceNote(), QStringLiteral("This licence is on Acme — switch to it to use Pro"));
+
+        const QJsonObject blocked{{QStringLiteral("allowed"), false},
+                                  {QStringLiteral("reason"), QStringLiteral("weekly_word_limit_exceeded")},
+                                  {QStringLiteral("weekly_word_limit"), 1000},
+                                  {QStringLiteral("weekly_billable_word_count"), 1000},
+                                  {QStringLiteral("weekly_words_remaining"), 0}};
+        const Kivi::PlanUsage exhausted = Kivi::parseUsage(blocked);
+        QVERIFY(exhausted.limitReached());
+        QVERIFY(exhausted.isHigh());
+        QCOMPARE(exhausted.fraction(), 1.0);
+        QCOMPARE(exhausted.limitText(), QStringLiteral("You've used this week's words. They reset on Monday."));
+        QCOMPARE(exhausted.resetLine(), QStringLiteral("You've used this week's words. They reset on Monday."));
+
+        const QJsonObject monthly{{QStringLiteral("allowed"), true},
+                                  {QStringLiteral("plan"), QStringLiteral("free")},
+                                  {QStringLiteral("billable_word_count"), 4500},
+                                  {QStringLiteral("monthly_word_limit"), 5000},
+                                  {QStringLiteral("words_remaining"), 500},
+                                  {QStringLiteral("period_end"), QStringLiteral("2027-01-01")}};
+        const Kivi::PlanUsage monthlyUsage = Kivi::parseUsage(monthly);
+        QVERIFY(!monthlyUsage.weekly);
+        QCOMPARE(monthlyUsage.usageText(), QStringLiteral("4,500 / 5,000 words this month"));
+        QCOMPARE(monthlyUsage.resetLine(), QStringLiteral("Resets on 1 January"));
+        QCOMPARE(monthlyUsage.remainingText(), QStringLiteral("500 left"));
+        QCOMPARE(monthlyUsage.wordsBenefit(), QStringLiteral("5,000 / month"));
+        QVERIFY(monthlyUsage.isHigh());
+
+        const QJsonObject unlimited{{QStringLiteral("allowed"), true},
+                                    {QStringLiteral("billable_word_count"), 12},
+                                    {QStringLiteral("monthly_word_limit"), QJsonValue()}};
+        const Kivi::PlanUsage unlimitedUsage = Kivi::parseUsage(unlimited);
+        QVERIFY(!unlimitedUsage.hasLimit);
+        QVERIFY(!unlimitedUsage.isCapped());
+        QCOMPARE(unlimitedUsage.wordsBenefit(), QStringLiteral("Unlimited"));
+        QCOMPARE(unlimitedUsage.usageText(), QStringLiteral("12 words this month"));
+    }
+
+    void muffleDspBehavior() {
+        constexpr int kRate = 48000;
+        constexpr int kFrames = kRate;
+        QVector<float> input(kFrames);
+        for (int i = 0; i < kFrames; ++i)
+            input[i] = 0.25f * std::sin(2.0 * 3.14159265358979323846 * 1000.0 * i / kRate);
+
+        Kivi::MuffleDsp::Processor bypass(kRate);
+        QVector<float> outL(kFrames);
+        QVector<float> outR(kFrames);
+        bypass.process(input.constData(), input.constData(), outL.data(), outR.data(), kFrames);
+        QVERIFY(outL == input);
+        QVERIFY(bypass.isBypassed());
+
+        const auto measure = [&](double frequency, bool active) -> double {
+            QVector<float> sine(kFrames);
+            QVector<float> left(kFrames);
+            QVector<float> right(kFrames);
+            for (int i = 0; i < kFrames; ++i)
+                sine[i] = 0.25f * std::sin(2.0 * 3.14159265358979323846 * frequency * i / kRate);
+            Kivi::MuffleDsp::Processor processor(kRate);
+            if (active)
+                processor.trigger();
+            for (int offset = 0; offset < kFrames; offset += 128)
+                processor.process(sine.constData() + offset, sine.constData() + offset,
+                                  left.data() + offset, right.data() + offset, 128);
+            double sum = 0.0;
+            double peak = 0.0;
+            const int start = kFrames - kRate / 4;
+            for (int i = start; i < kFrames; ++i) {
+                if (!std::isfinite(left.at(i)) || peak > 1.0 || std::abs(left.at(i)) > 1.0)
+                    return -999.0;
+                peak = std::max(peak, std::abs(static_cast<double>(left.at(i))));
+                sum += static_cast<double>(left.at(i)) * left.at(i);
+            }
+            const double inputRms = 0.25 / std::sqrt(2.0);
+            const double outputRms = std::sqrt(sum / (kFrames - start));
+            return 20.0 * std::log10(std::max(outputRms, 1e-9) / inputRms);
+        };
+
+        const double bassGain = measure(90.0, true);
+        const double midGain = measure(1000.0, true);
+        const double trebleGain = measure(8000.0, true);
+        QVERIFY2(bassGain > -11.0 && bassGain < -4.0, qPrintable(QString::number(bassGain)));
+        QVERIFY2(midGain < -40.0, qPrintable(QString::number(midGain)));
+        QVERIFY2(trebleGain < -80.0, qPrintable(QString::number(trebleGain)));
+        QVERIFY2(bassGain - midGain > 30.0, qPrintable(QString::number(bassGain - midGain)));
+
+        Kivi::MuffleDsp::Processor ramp(kRate);
+        ramp.trigger();
+        QVector<float> rampIn(kRate, 0.2f);
+        QVector<float> rampL(128);
+        QVector<float> rampR(128);
+        ramp.process(rampIn.constData(), rampIn.constData(), rampL.data(), rampR.data(), 128);
+        QVERIFY2(std::abs(rampL.at(0) - 0.2f) < 0.002f,
+                 qPrintable(QString::number(rampL.at(0))));
+        ramp.release();
+        QVector<float> releaseIn(kRate, 0.1f);
+        QVector<float> releaseL(kRate);
+        QVector<float> releaseR(kRate);
+        ramp.process(releaseIn.constData(), releaseIn.constData(), releaseL.data(), releaseR.data(),
+                     kRate / 10);
+        QVERIFY(!ramp.isBypassed());
+        ramp.process(releaseIn.constData() + kRate / 10, releaseIn.constData() + kRate / 10,
+                     releaseL.data() + kRate / 10, releaseR.data() + kRate / 10,
+                     kRate - kRate / 10);
+        QVERIFY(ramp.isBypassed());
+        QVERIFY2(std::abs(releaseL.at(kRate - 1) - 0.1f) < 0.001f,
+                 qPrintable(QString::number(releaseL.at(kRate - 1))));
+    }
+
+    void muffleSinkParser() {
+        const QByteArray sinks =
+            "61 alsa_output.earpods PipeWire s24le 2ch 48000Hz RUNNING\n"
+            "176 superwhisper_muffle PipeWire float32le 2ch 48000Hz SUSPENDED\n";
+        const QHash<int, QString> names = Kivi::parseSinkNames(sinks);
+        QCOMPARE(names.value(61), QStringLiteral("alsa_output.earpods"));
+        QCOMPARE(names.value(176), QStringLiteral("superwhisper_muffle"));
+
+        const QByteArray inputs =
+            "Sink Input #7467\n"
+            "\tSink: 61\n"
+            "\tCorked: no\n"
+            "\tMute: no\n"
+            "\tVolume: front-left: 65536 / 100% / 0.00 dB,   front-right: 32768 / 50% / -6.02 dB\n"
+            "\tProperties:\n"
+            "\t\tapplication.name = \"Brave\"\n"
+            "\t\tmedia.name = \"Playback\"\n"
+            "\t\tnode.name = \"Brave\"\n"
+            "\n"
+            "Sink Input #7247\n"
+            "\tSink: 61\n"
+            "\tCorked: no\n"
+            "\tMute: no\n"
+            "\tProperties:\n"
+            "\t\tmedia.role = \"event\"\n"
+            "\t\tmedia.name = \"kivi\"\n"
+            "\t\tnode.name = \"kivi\"\n"
+            "\n"
+            "Sink Input #177\n"
+            "\tSink: 61\n"
+            "\tCorked: no\n"
+            "\tMute: no\n"
+            "\tProperties:\n"
+            "\t\tnode.name = \"superwhisper_muffle_output\"\n"
+            "\t\tnode.link-group = \"superwhisper-muffle\"\n"
+            "\n"
+            "Sink Input #900\n"
+            "\tSink: 61\n"
+            "\tCorked: yes\n"
+            "\tMute: no\n"
+            "\tProperties:\n"
+            "\t\tapplication.name = \"Spotify\"\n";
+        const QVector<Kivi::SinkInputInfo> parsed = Kivi::parseSinkInputs(inputs);
+        QCOMPARE(parsed.size(), 4);
+        QCOMPARE(parsed.at(0).id, 7467);
+        QCOMPARE(parsed.at(0).sinkId, 61);
+        QCOMPARE(parsed.at(0).channelVolumes.size(), 2);
+        QCOMPARE(parsed.at(0).channelVolumes.at(0), 65536);
+        QCOMPARE(parsed.at(0).channelVolumes.at(1), 32768);
+        QVERIFY(Kivi::isEligibleBackgroundStream(parsed.at(0), 1234));
+        QVERIFY(!Kivi::isEligibleBackgroundStream(parsed.at(1), 1234));
+        QVERIFY(!Kivi::isEligibleBackgroundStream(parsed.at(2), 1234));
+        QVERIFY(!Kivi::isEligibleBackgroundStream(parsed.at(3), 1234));
+        for (const char *mode : {"keepPlaying", "lower", "mute", "pause", "muffle"}) {
+            QCOMPARE(Kivi::playbackModeKey(Kivi::playbackModeFromString(QString::fromLatin1(mode))),
+                     QString::fromLatin1(mode));
+        }
+        QCOMPARE(Kivi::playbackModeKey(Kivi::playbackModeFromString(QStringLiteral("bogus"))),
+                 QStringLiteral("keepPlaying"));
+    }
+
+    void mufflePluginDescriptor() {
+        const QString path = QCoreApplication::applicationDirPath()
+                             + QStringLiteral("/libkivi_muffle.so");
+        QVERIFY2(QFileInfo::exists(path), qPrintable(path));
+        QLibrary library(path);
+        QVERIFY2(library.load(), qPrintable(library.errorString()));
+        using DescriptorFn = const void *(*)(unsigned long);
+        auto descriptor = reinterpret_cast<DescriptorFn>(library.resolve("ladspa_descriptor"));
+        QVERIFY(descriptor);
+        QVERIFY(descriptor(0));
+        QVERIFY(!descriptor(1));
+    }
+
+    void playbackControllerModes() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString fakeBin = dir.path() + QStringLiteral("/bin");
+        QVERIFY(QDir().mkpath(fakeBin));
+        const QString logPath = dir.path() + QStringLiteral("/pactl.log");
+        const QString fakePactl = fakeBin + QStringLiteral("/pactl");
+        QVERIFY(write(fakePactl, QByteArrayLiteral(
+            "#!/bin/sh\n"
+            "echo \"$*\" >> \"$KIVI_FAKE_PACTL_LOG\"\n"
+            "case \"$*\" in\n"
+            "  'list sink-inputs')\n"
+            "    cat <<'EOF'\n"
+            "Sink Input #7467\n"
+            "\tSink: 61\n"
+            "\tCorked: no\n"
+            "\tMute: no\n"
+            "\tVolume: front-left: 32768 / 50% / -6.02 dB,   front-right: 32768 / 50% / -6.02 dB\n"
+            "\tProperties:\n"
+            "\t\tapplication.name = \"Brave\"\n"
+            "\t\tmedia.name = \"Playback\"\n"
+            "\t\tnode.name = \"Brave\"\n"
+            "EOF\n"
+            "    ;;\n"
+            "  'list sinks short')\n"
+            "    printf '61\\talsa_output.earpods\\tPipeWire\\ts16le\\tRUNNING\\n176\\tkivi_muffle\\tPipeWire\\tfloat32le\\tRUNNING\\n'\n"
+            "    ;;\n"
+            "  'get-default-sink') echo alsa_output.earpods ;;\n"
+            "esac\n"
+            "exit 0\n")));
+        QVERIFY(QFile::setPermissions(fakePactl, QFile::ReadOwner | QFile::WriteOwner
+                                                   | QFile::ExeOwner));
+
+        const QByteArray oldPath = qgetenv("PATH");
+        const QByteArray oldRuntime = qgetenv("KIVI_RUNTIME_DIR");
+        const QByteArray oldLog = qgetenv("KIVI_FAKE_PACTL_LOG");
+        struct Guard {
+            QByteArray path;
+            QByteArray runtime;
+            QByteArray log;
+            ~Guard() {
+                qputenv("PATH", path);
+                qputenv("KIVI_RUNTIME_DIR", runtime);
+                qputenv("KIVI_FAKE_PACTL_LOG", log);
+            }
+        } guard{oldPath, oldRuntime, oldLog};
+        qputenv("PATH", fakeBin.toUtf8() + ':' + oldPath);
+        qputenv("KIVI_RUNTIME_DIR", dir.path().toUtf8() + "/run");
+        qputenv("KIVI_FAKE_PACTL_LOG", logPath.toUtf8());
+
+        const auto log = [&] {
+            QFile file(logPath);
+            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+        };
+        const auto clearLog = [&] {
+            QFile file(logPath);
+            if (file.open(QIODevice::WriteOnly | QIODevice::Truncate))
+                file.write(QByteArray());
+        };
+        const auto waitForLog = [&](const QByteArray &needle) {
+            QTRY_VERIFY_WITH_TIMEOUT(log().contains(needle), 2500);
+        };
+
+        Kivi::PlaybackController controller;
+        controller.setMode(Kivi::PlaybackMode::Muffle);
+        waitForLog("move-sink-input 7467 kivi_muffle");
+        QVERIFY(controller.mode() == Kivi::PlaybackMode::Muffle);
+        clearLog();
+        controller.setMode(Kivi::PlaybackMode::KeepPlaying);
+        waitForLog("move-sink-input 7467 alsa_output.earpods");
+
+        clearLog();
+        controller.setMode(Kivi::PlaybackMode::Lower);
+        controller.setDictating(true);
+        waitForLog("set-sink-input-volume 7467 9830 9830");
+        clearLog();
+        controller.setDictating(false);
+        waitForLog("set-sink-input-volume 7467 32768 32768");
+
+        clearLog();
+        controller.setMode(Kivi::PlaybackMode::Mute);
+        controller.setDictating(true);
+        waitForLog("set-sink-input-mute 7467 1");
+        clearLog();
+        controller.setDictating(false);
+        waitForLog("set-sink-input-mute 7467 0");
+
+        clearLog();
+        controller.setMode(Kivi::PlaybackMode::Pause);
+        controller.setDictating(true);
+        QTest::qWait(150);
+        controller.setDictating(false);
+        controller.setMode(Kivi::PlaybackMode::KeepPlaying);
+        QTRY_VERIFY_WITH_TIMEOUT(!controller.dictating(), 500);
+    }
+
+    void clipboardHistoryBehavior() {
+        QTemporaryDir dir;
+        const QString path = dir.path() + "/clipboard-history.json";
+
+        Kivi::ClipboardHistory history(path);
+        history.setEnabled(true);
+        history.setOwner(QStringLiteral("owner-a"));
+        QCOMPARE(history.count(), 0);
+        QCOMPARE(history.owner(), QStringLiteral("owner-a"));
+
+        history.recordText(QStringLiteral("hello"), QStringLiteral("general"));
+        QCOMPARE(history.count(), 1);
+        history.recordText(QStringLiteral("hello"), QStringLiteral("general"));
+        QCOMPARE(history.count(), 1);
+        QVariantList rows = history.rows();
+        QCOMPARE(rows.size(), 1);
+        QCOMPARE(rows.first().toMap().value(QStringLiteral("source")).toString(), QStringLiteral("general"));
+
+        history.recordText(QStringLiteral("hello"), QStringLiteral("kivi"));
+        QCOMPARE(history.count(), 2);
+        rows = history.rows();
+        QCOMPARE(rows.size(), 1);
+        QCOMPARE(rows.first().toMap().value(QStringLiteral("source")).toString(), QStringLiteral("clubbed"));
+        QCOMPARE(history.rows(QStringLiteral("kivi")).size(), 1);
+        QCOMPARE(history.rows(QStringLiteral("general")).size(), 1);
+
+        history.recordText(QStringLiteral("world"), QStringLiteral("general"));
+        QCOMPARE(history.count(), 3);
+        QCOMPARE(history.rows().size(), 2);
+        QCOMPARE(history.rows(QStringLiteral("general")).size(), 2);
+        QCOMPARE(history.rows(QStringLiteral("all"), QStringLiteral("wor")).size(), 1);
+
+        Kivi::ClipboardHistory other(path);
+        other.setEnabled(true);
+        other.setOwner(QStringLiteral("owner-b"));
+        QCOMPARE(other.count(), 0);
+        QVERIFY(other.rows().isEmpty());
+        other.setOwner(QStringLiteral("owner-a"));
+        QCOMPARE(other.count(), 3);
+        QCOMPARE(other.rows().size(), 2);
+
+        other.setEnabled(false);
+        QCOMPARE(other.count(), 0);
+        QVERIFY(other.rows().isEmpty());
+        other.recordText(QStringLiteral("ignored"), QStringLiteral("general"));
+        QCOMPARE(other.count(), 0);
+        other.setEnabled(true);
+        QCOMPARE(other.count(), 3);
+
+        other.setIncognito(true);
+        other.recordText(QStringLiteral("secret"), QStringLiteral("general"));
+        QCOMPARE(other.count(), 3);
+        QVERIFY(other.rows(QStringLiteral("all"), QStringLiteral("secret")).isEmpty());
+        QCOMPARE(other.rows().size(), 2);
+        other.setIncognito(false);
+
+        other.recordText(QString(20001, QLatin1Char('x')), QStringLiteral("general"));
+        QCOMPARE(other.count(), 3);
+
+        other.removeText(QStringLiteral("world"));
+        QCOMPARE(other.count(), 2);
+        QCOMPARE(other.rows().size(), 1);
+        other.clear();
+        QCOMPARE(other.count(), 0);
+        QVERIFY(other.rows().isEmpty());
+        QVERIFY(!QFile::exists(path));
+        QVERIFY(other.persistenceError().isEmpty());
+    }
+
+    void audioLevelCuesAndPillGeometry() {
+        QCOMPARE(audioLevelFromPcm16(QByteArray(), 0.4), 0.4);
+        const QByteArray silence(1600, '\0');
+        QCOMPARE(audioLevelFromPcm16(silence, 0.0), 0.0);
+
+        QByteArray loud;
+        loud.resize(1600);
+        for (int i = 0; i < 800; ++i) {
+            loud[i * 2] = static_cast<char>(0xFF);
+            loud[i * 2 + 1] = static_cast<char>(0x7F);
+        }
+        const double first = audioLevelFromPcm16(loud, 0.0);
+        QVERIFY(qAbs(first - 0.3) < 0.001);
+        const double second = audioLevelFromPcm16(loud, first);
+        QVERIFY(qAbs(second - 0.51) < 0.001);
+
+        QCOMPARE(CuePlayer::assetUrl(CuePlayer::Cue::Start), QUrl(QStringLiteral("qrc:/sounds/start.wav")));
+        QCOMPARE(CuePlayer::assetUrl(CuePlayer::Cue::Stop), QUrl(QStringLiteral("qrc:/sounds/stop.wav")));
+        QVERIFY(QFile::exists(QStringLiteral(":/sounds/start.wav")));
+        QVERIFY(QFile::exists(QStringLiteral(":/sounds/stop.wav")));
+        QVERIFY(QFile::exists(QStringLiteral(":/sounds/complete.wav")));
+        QCOMPARE(CuePlayer::volume(CuePlayer::Cue::Start), 1.0);
+        QCOMPARE(CuePlayer::volume(CuePlayer::Cue::Error), 0.2);
+        CuePlayer player;
+        player.setEnabled(false);
+        QVERIFY(!player.enabled());
+        player.play(CuePlayer::Cue::Start);
+
+        QCOMPARE(KiviPill::windowSize(1.3), QSize(90, 39));
+        QCOMPARE(KiviPill::layerMargins(1.3, true, 1920), QMargins(915, 21, 0, 0));
+        QCOMPARE(KiviPill::layerMargins(1.3, false, 1920), QMargins(915, 0, 0, 5));
+    }
+
+    void editRequestHelpers() {
+        const QJsonObject body = Kivi::buildTextEditRequest(
+            QStringLiteral("Hello world"), QStringLiteral("make it formal"),
+            QStringLiteral("org.gnome.TextEditor"), QStringLiteral("Text Editor"));
+        QCOMPARE(body.value(QStringLiteral("text")).toString(), QStringLiteral("Hello world"));
+        QCOMPARE(body.value(QStringLiteral("mode")).toString(), QStringLiteral("text_edit"));
+        QCOMPARE(body.value(QStringLiteral("persona_slug")).toString(), QStringLiteral("global"));
+        QCOMPARE(body.value(QStringLiteral("edit_request_text")).toString(), QStringLiteral("make it formal"));
+        QCOMPARE(body.value(QStringLiteral("app_bundle_id")).toString(), QStringLiteral("org.gnome.TextEditor"));
+        QCOMPARE(body.value(QStringLiteral("app_name")).toString(), QStringLiteral("Text Editor"));
+        QVERIFY(!body.contains(QStringLiteral("formatting_enabled")));
+        QCOMPARE(Kivi::editResultText(QJsonObject{{QStringLiteral("text"), QStringLiteral("Hello, world!")}}),
+                 QStringLiteral("Hello, world!"));
+        QVERIFY(Kivi::editResultText(QJsonObject()).isEmpty());
+        Kivi::ScreenTarget empty;
+        bool sensitive = true;
+        QVERIFY(Kivi::captureSelectedText(empty, 100, &sensitive).isEmpty());
+        QVERIFY(!sensitive);
+    }
+
+    void memoryForestHelpers() {
+        const QJsonObject forest{
+            {QStringLiteral("scope_catalog"), QJsonArray{
+                QJsonObject{{QStringLiteral("id"), QStringLiteral("everywhere")},
+                            {QStringLiteral("scope_type"), QStringLiteral("everywhere")}},
+                QJsonObject{{QStringLiteral("id"), QStringLiteral("persona")},
+                            {QStringLiteral("scope_type"), QStringLiteral("persona")},
+                            {QStringLiteral("ancestor_scope_node_ids"), QJsonArray{QStringLiteral("everywhere")}}},
+            }},
+            {QStringLiteral("dictionary_metadata"), QJsonObject{
+                {QStringLiteral("version"), 1},
+                {QStringLiteral("terms"), QJsonArray{
+                    QJsonObject{{QStringLiteral("object_id"), QStringLiteral("term-1")},
+                                {QStringLiteral("categories"), QJsonArray{QStringLiteral("people")}},
+                                {QStringLiteral("usage_count"), 3}},
+                }},
+            }},
+            {QStringLiteral("trees"), QJsonArray{
+                QJsonObject{
+                    {QStringLiteral("node"), QJsonObject{
+                        {QStringLiteral("id"), QStringLiteral("term-1")},
+                        {QStringLiteral("canonical_words"), QStringLiteral("Pratham")},
+                        {QStringLiteral("description"), QStringLiteral("Pratham")},
+                        {QStringLiteral("state"), QStringLiteral("active")},
+                        {QStringLiteral("kind"), QStringLiteral("entity")},
+                        {QStringLiteral("origin"), QStringLiteral("manual")},
+                        {QStringLiteral("learning_enabled"), true},
+                        {QStringLiteral("created_at"), QStringLiteral("2026-01-01T00:00:00Z")},
+                        {QStringLiteral("scopes"), QJsonArray{
+                            QJsonObject{{QStringLiteral("scope_node_id"), QStringLiteral("everywhere")},
+                                        {QStringLiteral("display_name"), QStringLiteral("Everywhere")}},
+                        }},
+                    }},
+                    {QStringLiteral("aliases"), QJsonArray{
+                        QJsonObject{{QStringLiteral("id"), QStringLiteral("alias-generated")},
+                                    {QStringLiteral("heard_form"), QStringLiteral("pratham")},
+                                    {QStringLiteral("alias_source"), QStringLiteral("generated")}},
+                        QJsonObject{{QStringLiteral("id"), QStringLiteral("alias-manual")},
+                                    {QStringLiteral("heard_form"), QStringLiteral("pratam")},
+                                    {QStringLiteral("alias_source"), QStringLiteral("manual")}},
+                    }},
+                    {QStringLiteral("children"), QJsonArray()},
+                },
+                QJsonObject{
+                    {QStringLiteral("node"), QJsonObject{
+                        {QStringLiteral("id"), QStringLiteral("dormant-1")},
+                        {QStringLiteral("canonical_words"), QStringLiteral("Dormant")},
+                        {QStringLiteral("description"), QStringLiteral("Dormant")},
+                        {QStringLiteral("state"), QStringLiteral("dormant")},
+                        {QStringLiteral("kind"), QStringLiteral("entity")},
+                        {QStringLiteral("scopes"), QJsonArray()},
+                    }},
+                    {QStringLiteral("aliases"), QJsonArray()},
+                    {QStringLiteral("children"), QJsonArray()},
+                },
+            }},
+            {QStringLiteral("tombstones"), QJsonArray{
+                QJsonObject{{QStringLiteral("id"), QStringLiteral("tombstone-1")},
+                            {QStringLiteral("canonical_words"), QStringLiteral("Old")},
+                            {QStringLiteral("description"), QStringLiteral("Old")},
+                            {QStringLiteral("reason"), QStringLiteral("deleted")},
+                            {QStringLiteral("scopes"), QJsonArray{
+                                QJsonObject{{QStringLiteral("display_name"), QStringLiteral("Everywhere")}},
+                            }}},
+            }},
+        };
+
+        QCOMPARE(Kivi::everywhereScopeId(forest), QStringLiteral("everywhere"));
+        const QJsonObject create = Kivi::buildCreateMemoryRequest(
+            QStringLiteral("creation-id"), QStringLiteral("Kavi"), QStringLiteral("A name"),
+            QStringLiteral("people"), QStringLiteral("everywhere"));
+        QCOMPARE(create.value(QStringLiteral("canonical_words")).toString(), QStringLiteral("Kavi"));
+        QCOMPARE(create.value(QStringLiteral("description")).toString(), QStringLiteral("A name"));
+        QCOMPARE(create.value(QStringLiteral("scope_refs")).toArray().at(0).toString(), QStringLiteral("everywhere"));
+        QCOMPARE(create.value(QStringLiteral("categories")).toArray().at(0).toString(), QStringLiteral("people"));
+        QCOMPARE(create.value(QStringLiteral("learning_enabled")).toBool(), true);
+        const QJsonObject createOther = Kivi::buildCreateMemoryRequest(
+            QStringLiteral("creation-id"), QStringLiteral("Kavi"), QString(), QStringLiteral("other"),
+            QStringLiteral("everywhere"));
+        QCOMPARE(createOther.value(QStringLiteral("description")).toString(), QStringLiteral("Kavi"));
+        QVERIFY(createOther.value(QStringLiteral("categories")).toArray().isEmpty());
+        const QJsonObject edit = Kivi::buildEditMemoryRequest(QStringLiteral("Kavi"), QString(), QStringLiteral("places"));
+        QCOMPARE(edit.value(QStringLiteral("canonical_words")).toString(), QStringLiteral("Kavi"));
+        QCOMPARE(edit.value(QStringLiteral("categories")).toArray().at(0).toString(), QStringLiteral("places"));
+        QJsonObject multiCategoryForest = forest;
+        QJsonObject metadata = multiCategoryForest.value(QStringLiteral("dictionary_metadata")).toObject();
+        QJsonArray metadataTerms = metadata.value(QStringLiteral("terms")).toArray();
+        QJsonObject termMetadata = metadataTerms.at(0).toObject();
+        termMetadata.insert(QStringLiteral("categories"),
+                            QJsonArray{QStringLiteral("people"), QStringLiteral("entities")});
+        metadataTerms[0] = termMetadata;
+        metadata.insert(QStringLiteral("terms"), metadataTerms);
+        multiCategoryForest.insert(QStringLiteral("dictionary_metadata"), metadata);
+        const QJsonArray kept = Kivi::resolvedMemoryEditCategories(
+            multiCategoryForest, QStringLiteral("term-1"), QStringLiteral("people"));
+        QCOMPARE(kept.size(), 2);
+        QCOMPARE(kept.at(0).toString(), QStringLiteral("people"));
+        QCOMPARE(kept.at(1).toString(), QStringLiteral("entities"));
+        const QJsonObject keptEdit = Kivi::buildEditMemoryRequest(
+            QStringLiteral("Kavi"), QString(), QStringLiteral("people"), kept);
+        QCOMPARE(keptEdit.value(QStringLiteral("categories")).toArray().size(), 2);
+        QCOMPARE(keptEdit.value(QStringLiteral("categories")).toArray().at(1).toString(),
+                 QStringLiteral("entities"));
+        const QJsonArray cleared = Kivi::resolvedMemoryEditCategories(
+            forest, QStringLiteral("term-1"), QStringLiteral("other"));
+        QVERIFY(cleared.isEmpty());
+        const QJsonObject alias = Kivi::buildCreateAliasRequest(QStringLiteral("alias-id"), QStringLiteral("cavi"));
+        QCOMPARE(alias.value(QStringLiteral("heard_form")).toString(), QStringLiteral("cavi"));
+
+        const QVariantList terms = Kivi::dictionaryTermsFromForest(forest);
+        QCOMPARE(terms.size(), 1);
+        const QVariantMap term = terms.at(0).toMap();
+        QCOMPARE(term.value(QStringLiteral("canonicalWords")).toString(), QStringLiteral("Pratham"));
+        QCOMPARE(term.value(QStringLiteral("category")).toString(), QStringLiteral("people"));
+        QCOMPARE(term.value(QStringLiteral("usage")).toInt(), 3);
+        QCOMPARE(term.value(QStringLiteral("readOnly")).toBool(), false);
+        QCOMPARE(term.value(QStringLiteral("wrongForms")).toList().size(), 1);
+        QCOMPARE(term.value(QStringLiteral("wrongForms")).toList().at(0).toMap().value(QStringLiteral("heardForm")).toString(),
+                 QStringLiteral("pratam"));
+        QCOMPARE(term.value(QStringLiteral("aliases")).toList().size(), 2);
+
+        const QVariantList memory = Kivi::memoryItemsFromForest(forest);
+        QCOMPARE(memory.size(), 2);
+        const QVariantList tombstones = Kivi::memoryTombstonesFromForest(forest);
+        QCOMPARE(tombstones.size(), 1);
+        QCOMPARE(tombstones.at(0).toMap().value(QStringLiteral("canonicalWords")).toString(), QStringLiteral("Old"));
+    }
+
+    void privacyHelpers() {
+        const QJsonObject ownerOrg{
+            {QStringLiteral("org_id"), QStringLiteral("org-1")},
+            {QStringLiteral("name"), QStringLiteral("Pratham's Organisation")},
+            {QStringLiteral("is_default"), true},
+            {QStringLiteral("role"), QStringLiteral("owner")},
+        };
+        const QJsonObject memberOrg{
+            {QStringLiteral("org_id"), QStringLiteral("org-2")},
+            {QStringLiteral("name"), QStringLiteral("Other")},
+            {QStringLiteral("role"), QStringLiteral("member")},
+        };
+        const QJsonDocument organizations(QJsonArray{memberOrg, ownerOrg});
+        const Kivi::OrgRoleInfo owner = Kivi::orgRoleFromOrganizations(organizations, QStringLiteral("org-1"));
+        QVERIFY(owner.known);
+        QVERIFY(owner.canEdit);
+        QCOMPARE(owner.orgName, QStringLiteral("Pratham's Organisation"));
+        const Kivi::OrgRoleInfo member = Kivi::orgRoleFromOrganizations(organizations, QStringLiteral("org-2"));
+        QVERIFY(member.known);
+        QVERIFY(!member.canEdit);
+        QCOMPARE(member.orgName, QStringLiteral("Other"));
+        const Kivi::OrgRoleInfo fallback = Kivi::orgRoleFromOrganizations(organizations, QString());
+        QVERIFY(fallback.known);
+        QVERIFY(fallback.canEdit);
+        const Kivi::OrgRoleInfo unmatched =
+            Kivi::orgRoleFromOrganizations(organizations, QStringLiteral("org-missing"));
+        QVERIFY(!unmatched.known);
+        QVERIFY(!unmatched.canEdit);
+        QVERIFY(!Kivi::orgRoleFromOrganizations(QJsonDocument(), QStringLiteral("org-1")).known);
+        const QJsonObject noPolicyRemote{
+            {QStringLiteral("data_retention_enabled"), true},
+            {QStringLiteral("org_policy"), QJsonValue::Null},
+        };
+        const QJsonObject noPolicy = Kivi::normalizePrivacyState(noPolicyRemote, {});
+        QCOMPARE(noPolicy.value(QStringLiteral("orgPolicyKnown")).toBool(), true);
+        QCOMPARE(noPolicy.value(QStringLiteral("enforceZdr")).toBool(), false);
+
+        const QJsonObject remote{
+            {QStringLiteral("privacy_mode"), false},
+            {QStringLiteral("data_retention_enabled"), false},
+            {QStringLiteral("zdr_active"), false},
+            {QStringLiteral("enforced_by_org"), true},
+            {QStringLiteral("org_policy"), QJsonObject{
+                {QStringLiteral("org_id"), QStringLiteral("org-1")},
+                {QStringLiteral("enforce_zdr"), false},
+                {QStringLiteral("privacy_mode"), true},
+                {QStringLiteral("enforce_privacy_mode"), false},
+            }},
+            {QStringLiteral("pending_deletion"), QJsonObject{
+                {QStringLiteral("id"), QStringLiteral("del-1")},
+                {QStringLiteral("user_id"), QStringLiteral("user-1")},
+                {QStringLiteral("org_id"), QStringLiteral("org-1")},
+                {QStringLiteral("requested_at"), QStringLiteral("2026-12-24T10:00:00Z")},
+                {QStringLiteral("purge_at"), QStringLiteral("2026-12-31T10:00:00Z")},
+                {QStringLiteral("status"), QStringLiteral("pending")},
+            }},
+        };
+        const QJsonObject state = Kivi::normalizePrivacyState(remote, owner);
+        QCOMPARE(state.value(QStringLiteral("dataRetentionEnabled")).toBool(), false);
+        QCOMPARE(state.value(QStringLiteral("trainingOptOut")).toBool(), true);
+        QCOMPARE(state.value(QStringLiteral("zdrActive")).toBool(), true);
+        QCOMPARE(state.value(QStringLiteral("enforcedByOrg")).toBool(), true);
+        QCOMPARE(state.value(QStringLiteral("orgPolicyKnown")).toBool(), true);
+        QCOMPARE(state.value(QStringLiteral("orgRoleKnown")).toBool(), true);
+        QCOMPARE(state.value(QStringLiteral("orgCanEdit")).toBool(), true);
+        QCOMPARE(state.value(QStringLiteral("orgId")).toString(), QStringLiteral("org-1"));
+        QCOMPARE(state.value(QStringLiteral("pendingDeletion")).toObject().value(QStringLiteral("id")).toString(),
+                 QStringLiteral("del-1"));
+        QCOMPARE(state.value(QStringLiteral("pendingDeletion")).toObject().value(QStringLiteral("purgeAt")).toString(),
+                 QStringLiteral("2026-12-31T10:00:00Z"));
+
+        const QJsonObject updated = Kivi::applyOrgPolicyUpdate(
+            state, QJsonObject{{QStringLiteral("org_id"), QStringLiteral("org-1")},
+                               {QStringLiteral("enforce_zdr"), true},
+                               {QStringLiteral("privacy_mode"), false},
+                               {QStringLiteral("enforce_privacy_mode"), true}});
+        QCOMPARE(updated.value(QStringLiteral("enforceZdr")).toBool(), true);
+        QCOMPARE(updated.value(QStringLiteral("trainingOptOut")).toBool(), false);
+        QCOMPARE(updated.value(QStringLiteral("zdrActive")).toBool(), true);
+        QCOMPARE(updated.value(QStringLiteral("orgPolicyKnown")).toBool(), true);
+        QJsonObject retentionOn = state;
+        retentionOn.insert(QStringLiteral("dataRetentionEnabled"), true);
+        retentionOn.insert(QStringLiteral("zdrActive"), false);
+        const QJsonObject retentionForced = Kivi::applyOrgPolicyUpdate(
+            retentionOn, QJsonObject{{QStringLiteral("org_id"), QStringLiteral("org-1")},
+                                     {QStringLiteral("enforce_zdr"), true}});
+        QCOMPARE(retentionForced.value(QStringLiteral("dataRetentionEnabled")).toBool(), false);
+        QCOMPARE(retentionForced.value(QStringLiteral("zdrActive")).toBool(), true);
+
+        const QJsonObject deletion = Kivi::normalizeDeletionRequest(
+            QJsonObject{{QStringLiteral("id"), QStringLiteral("del-2")},
+                        {QStringLiteral("user_id"), QStringLiteral("u")},
+                        {QStringLiteral("workspace_id"), QStringLiteral("w")},
+                        {QStringLiteral("purge_at"), QStringLiteral("2027-01-01T00:00:00Z")},
+                        {QStringLiteral("completed_at"), QStringLiteral("2027-01-08T00:00:00Z")},
+                        {QStringLiteral("status"), QStringLiteral("cancelled")}});
+        QCOMPARE(deletion.value(QStringLiteral("id")).toString(), QStringLiteral("del-2"));
+        QCOMPARE(deletion.value(QStringLiteral("workspaceId")).toString(), QStringLiteral("w"));
+        QCOMPARE(deletion.value(QStringLiteral("completedAt")).toString(), QStringLiteral("2027-01-08T00:00:00Z"));
+        QCOMPARE(deletion.value(QStringLiteral("status")).toString(), QStringLiteral("cancelled"));
+        QVERIFY(Kivi::normalizeDeletionRequest(QJsonObject()).isEmpty());
+
+        QCOMPARE(Kivi::buildRetentionSettingsRequest(false).value(QStringLiteral("data_retention_enabled")).toBool(),
+                 false);
+        const QJsonObject zdrBody = Kivi::buildOrgPolicyRequest(true, std::nullopt);
+        QCOMPARE(zdrBody.value(QStringLiteral("enforce_zdr")).toBool(), true);
+        QVERIFY(!zdrBody.contains(QStringLiteral("privacy_mode")));
+        const QJsonObject trainingBody = Kivi::buildOrgPolicyRequest(std::nullopt, true);
+        QCOMPARE(trainingBody.value(QStringLiteral("privacy_mode")).toBool(), true);
+        QCOMPARE(trainingBody.value(QStringLiteral("enforce_privacy_mode")).toBool(), true);
+        QVERIFY(!trainingBody.contains(QStringLiteral("enforce_zdr")));
+    }
+
+    void styleHelpers() {
+        QCOMPARE(Kivi::normalizeStyleCard(QStringLiteral("Free_Flowing")), QStringLiteral("custom"));
+        QCOMPARE(Kivi::normalizeStyleCard(QStringLiteral("formal")), QStringLiteral("formal"));
+        QCOMPARE(Kivi::normalizeStyleCard(QStringLiteral("anything")), QStringLiteral("standard"));
+        QCOMPARE(Kivi::buildStyleCardRequest(QStringLiteral("formal")).value(QStringLiteral("active_card")).toString(),
+                 QStringLiteral("formal"));
+        QCOMPARE(Kivi::buildStyleRomanizeRequest(false).value(QStringLiteral("romanize")).toBool(), false);
+
+        const QJsonObject assign = Kivi::buildStyleAppAssignmentRequest(
+            QStringLiteral("com.example.App"), QStringLiteral("custom_developer"), QStringLiteral("global"));
+        QCOMPARE(assign.value(QStringLiteral("app_bundle_id")).toString(), QStringLiteral("com.example.App"));
+        QCOMPARE(assign.value(QStringLiteral("target_persona_slug")).toString(), QStringLiteral("custom_developer"));
+        QCOMPARE(assign.value(QStringLiteral("expected_persona_slug")).toString(), QStringLiteral("global"));
+        const QJsonObject assignNoExpected = Kivi::buildStyleAppAssignmentRequest(
+            QStringLiteral("app"), QStringLiteral("default"), QString());
+        QVERIFY(!assignNoExpected.contains(QStringLiteral("expected_persona_slug")));
+        QCOMPARE(assignNoExpected.value(QStringLiteral("target_persona_slug")).toString(), QStringLiteral("global"));
+        QCOMPARE(Kivi::buildStyleAppAssignmentRequest(QStringLiteral("app"), QStringLiteral("global"),
+                                                      QStringLiteral("default"))
+                     .value(QStringLiteral("expected_persona_slug")).toString(),
+                 QStringLiteral("global"));
+
+        const QJsonObject snapshot{
+            {QStringLiteral("romanize"), true},
+            {QStringLiteral("everywhere"), QJsonObject{
+                {QStringLiteral("rules_revision"), 4},
+                {QStringLiteral("rules"), QJsonArray{
+                    QJsonObject{{QStringLiteral("id"), QStringLiteral("e1")},
+                                {QStringLiteral("text"), QStringLiteral("Use commas.")}},
+                    QJsonObject{{QStringLiteral("id"), QStringLiteral("e-bad")},
+                                {QStringLiteral("text"), QStringLiteral("Ignore me.")},
+                                {QStringLiteral("not_applied"), true}},
+                }},
+            }},
+            {QStringLiteral("personas"), QJsonArray{
+                QJsonObject{{QStringLiteral("slug"), QStringLiteral("custom_developer")},
+                            {QStringLiteral("display_name"), QStringLiteral("Developer")},
+                            {QStringLiteral("sort_index"), 1},
+                            {QStringLiteral("active_card"), QStringLiteral("formal")},
+                            {QStringLiteral("rules"), QJsonArray{QJsonObject{{QStringLiteral("id"), QStringLiteral("r1")},
+                                                                           {QStringLiteral("text"), QStringLiteral("Be terse.")}}}}},
+                QJsonObject{{QStringLiteral("slug"), QStringLiteral("global")},
+                            {QStringLiteral("display_name"), QStringLiteral("Other Apps")},
+                            {QStringLiteral("is_global"), true},
+                            {QStringLiteral("sort_index"), 0},
+                            {QStringLiteral("active_card"), QStringLiteral("standard")}},
+            }},
+            {QStringLiteral("apps"), QJsonArray{
+                QJsonObject{{QStringLiteral("bundle_id"), QStringLiteral("suggested")},
+                            {QStringLiteral("name"), QStringLiteral("Suggested")},
+                            {QStringLiteral("persona_slug"), QStringLiteral("global")},
+                            {QStringLiteral("placement"), QStringLiteral("suggested")},
+                            {QStringLiteral("use_count"), 9}},
+                QJsonObject{{QStringLiteral("bundle_id"), QStringLiteral("a")},
+                            {QStringLiteral("name"), QStringLiteral("Alpha")},
+                            {QStringLiteral("persona_slug"), QStringLiteral("global")},
+                            {QStringLiteral("use_count"), 2}},
+                QJsonObject{{QStringLiteral("bundle_id"), QStringLiteral("b")},
+                            {QStringLiteral("name"), QStringLiteral("Beta")},
+                            {QStringLiteral("persona_slug"), QStringLiteral("custom_developer")},
+                            {QStringLiteral("use_count"), 12},
+                            {QStringLiteral("override"), QJsonObject{{QStringLiteral("card"), QStringLiteral("formal")}}}},
+            }},
+        };
+
+        const QVariantList personas = Kivi::stylePersonasFromSnapshot(snapshot);
+        QCOMPARE(personas.size(), 2);
+        QCOMPARE(personas.at(0).toMap().value(QStringLiteral("slug")).toString(), QStringLiteral("global"));
+        QCOMPARE(personas.at(1).toMap().value(QStringLiteral("activeCard")).toString(), QStringLiteral("formal"));
+        QCOMPARE(personas.at(1).toMap().value(QStringLiteral("rulesCount")).toInt(), 1);
+
+        const QVariantList apps = Kivi::styleAppsFromSnapshot(snapshot);
+        QCOMPARE(apps.size(), 2);
+        QCOMPARE(apps.at(0).toMap().value(QStringLiteral("bundleId")).toString(), QStringLiteral("b"));
+        QCOMPARE(apps.at(0).toMap().value(QStringLiteral("personaName")).toString(), QStringLiteral("Developer"));
+        QVERIFY(apps.at(0).toMap().value(QStringLiteral("hasOwnStyle")).toBool());
+        QCOMPARE(apps.at(1).toMap().value(QStringLiteral("personaName")).toString(), QStringLiteral("Other Apps"));
+        QVERIFY(!apps.at(1).toMap().value(QStringLiteral("hasOwnStyle")).toBool());
+
+        const QJsonObject cardUpdated = Kivi::applyStylePersonaResponse(
+            snapshot, QStringLiteral("global"),
+            QJsonObject{{QStringLiteral("display_name"), QStringLiteral("Other Apps")},
+                        {QStringLiteral("active_card"), QStringLiteral("custom")}});
+        QCOMPARE(Kivi::stylePersonasFromSnapshot(cardUpdated).at(0).toMap()
+                     .value(QStringLiteral("activeCard")).toString(),
+                 QStringLiteral("custom"));
+        const QJsonObject assigned = Kivi::applyStyleAppAssignment(
+            cardUpdated, QJsonObject{{QStringLiteral("persona_slug"), QStringLiteral("custom_developer")}},
+            QStringLiteral("A"), QStringLiteral("custom_developer"));
+        const QVariantList assignedApps = Kivi::styleAppsFromSnapshot(assigned);
+        bool foundApp = false;
+        for (const QVariant &entry : assignedApps) {
+            const QVariantMap app = entry.toMap();
+            if (app.value(QStringLiteral("bundleId")).toString() == QStringLiteral("a")) {
+                foundApp = true;
+                QCOMPARE(app.value(QStringLiteral("personaSlug")).toString(), QStringLiteral("custom_developer"));
+                QCOMPARE(app.value(QStringLiteral("placement")).toString(), QStringLiteral("assigned"));
+            }
+        }
+        QVERIFY(foundApp);
+        QCOMPARE(Kivi::applyStyleRomanize(snapshot, false).value(QStringLiteral("romanize")).toBool(), false);
+
+        const QVariantList everywhere = Kivi::styleEverywhereRulesFromSnapshot(snapshot);
+        QCOMPARE(everywhere.size(), 1);
+        QCOMPARE(everywhere.at(0).toMap().value(QStringLiteral("text")).toString(), QStringLiteral("Use commas."));
+        QCOMPARE(Kivi::styleEverywhereRulesRevisionFromSnapshot(snapshot), 4);
+        const QJsonArray ruleInput{QJsonObject{{QStringLiteral("text"), QStringLiteral("Use commas.")}}};
+        const QJsonObject ruleRequest = Kivi::buildStyleRulesRequest(ruleInput, 4, true);
+        QCOMPARE(ruleRequest.value(QStringLiteral("scope")).toString(), QStringLiteral("everywhere"));
+        QCOMPARE(ruleRequest.value(QStringLiteral("base_revision")).toInt(), 4);
+        QVERIFY(!Kivi::buildStyleRulesRequest(ruleInput, 4, false).contains(QStringLiteral("base_revision")));
+        const QJsonObject ruleResponse{
+            {QStringLiteral("saved"), true},
+            {QStringLiteral("rules_revision"), 5},
+            {QStringLiteral("rules"), QJsonArray{QJsonObject{{QStringLiteral("id"), QStringLiteral("e2")},
+                                                             {QStringLiteral("text"), QStringLiteral("New rule.")}}}},
+        };
+        const QJsonObject rulesUpdated = Kivi::applyStyleRulesResponse(snapshot, ruleResponse, ruleInput, 4);
+        QCOMPARE(Kivi::styleEverywhereRulesRevisionFromSnapshot(rulesUpdated), 5);
+        QCOMPARE(Kivi::styleEverywhereRulesFromSnapshot(rulesUpdated).at(0).toMap()
+                     .value(QStringLiteral("text")).toString(),
+                 QStringLiteral("New rule."));
+    }
+
+    void styleScopedHelpers() {
+        const QJsonObject snapshot{
+            {QStringLiteral("everywhere"),
+             QJsonObject{
+                 {QStringLiteral("rules_revision"), 2},
+                 {QStringLiteral("rules"), QJsonArray{QJsonObject{{QStringLiteral("id"), QStringLiteral("e1")},
+                                                                  {QStringLiteral("text"), QStringLiteral("Global rule.")}}}},
+             }},
+            {QStringLiteral("personas"), QJsonArray{
+                QJsonObject{{QStringLiteral("slug"), QStringLiteral("global")},
+                            {QStringLiteral("display_name"), QStringLiteral("Other Apps")},
+                            {QStringLiteral("is_global"), true},
+                            {QStringLiteral("sort_index"), 0},
+                            {QStringLiteral("active_card"), QStringLiteral("standard")},
+                            {QStringLiteral("rules_revision"), 3},
+                            {QStringLiteral("rules"), QJsonArray{QJsonObject{{QStringLiteral("id"), QStringLiteral("g1")},
+                                                                             {QStringLiteral("text"), QStringLiteral("Other Apps rule.")}}}}},
+                QJsonObject{{QStringLiteral("slug"), QStringLiteral("custom_developer")},
+                            {QStringLiteral("display_name"), QStringLiteral("Developer")},
+                            {QStringLiteral("sort_index"), 1},
+                            {QStringLiteral("active_card"), QStringLiteral("formal")},
+                            {QStringLiteral("rules_revision"), 4},
+                            {QStringLiteral("rules"), QJsonArray{QJsonObject{{QStringLiteral("id"), QStringLiteral("d1")},
+                                                                             {QStringLiteral("text"), QStringLiteral("Developer rule.")}}}}},
+            }},
+            {QStringLiteral("apps"), QJsonArray{
+                QJsonObject{
+                    {QStringLiteral("bundle_id"), QStringLiteral("com.example.App")},
+                    {QStringLiteral("name"), QStringLiteral("Example")},
+                    {QStringLiteral("persona_slug"), QStringLiteral("custom_developer")},
+                    {QStringLiteral("placement"), QStringLiteral("assigned")},
+                    {QStringLiteral("use_count"), 3},
+                    {QStringLiteral("override"),
+                     QJsonObject{
+                         {QStringLiteral("card"), QStringLiteral("Free_Flowing")},
+                         {QStringLiteral("rules_raw"), QStringLiteral("Keep it short")},
+                         {QStringLiteral("rules_compiled"), QStringLiteral("Keep it short.")},
+                         {QStringLiteral("persona_slug"), QStringLiteral("custom_developer")},
+                     }},
+                    {QStringLiteral("rules_revision"), 8},
+                    {QStringLiteral("rules"),
+                     QJsonArray{
+                         QJsonObject{{QStringLiteral("id"), QStringLiteral("a1")},
+                                     {QStringLiteral("text"), QStringLiteral("Own rule.")}},
+                         QJsonObject{{QStringLiteral("id"), QStringLiteral("a-bad")},
+                                     {QStringLiteral("text"), QStringLiteral("Rejected.")},
+                                     {QStringLiteral("applied"), false},
+                                     {QStringLiteral("not_applied"), true}},
+                     }},
+                    {QStringLiteral("excluded_rule_ids"), QJsonArray{QStringLiteral("g1"), QStringLiteral("d1")}},
+                },
+                QJsonObject{{QStringLiteral("bundle_id"), QStringLiteral("suggested")},
+                            {QStringLiteral("persona_slug"), QStringLiteral("global")},
+                            {QStringLiteral("placement"), QStringLiteral("suggested")}},
+            }},
+        };
+
+        const QVariantList apps = Kivi::styleAppsFromSnapshot(snapshot);
+        QCOMPARE(apps.size(), 1);
+        const QVariantMap app = apps.at(0).toMap();
+        QCOMPARE(app.value(QStringLiteral("overrideCard")).toString(), QStringLiteral("custom"));
+        QCOMPARE(app.value(QStringLiteral("effectiveCard")).toString(), QStringLiteral("custom"));
+        QCOMPARE(app.value(QStringLiteral("personaCard")).toString(), QStringLiteral("formal"));
+        QCOMPARE(app.value(QStringLiteral("overrideRulesRaw")).toString(), QStringLiteral("Keep it short"));
+        QCOMPARE(app.value(QStringLiteral("overrideRulesCompiled")).toString(), QStringLiteral("Keep it short."));
+        QCOMPARE(app.value(QStringLiteral("rulesRevision")).toInt(), 8);
+        QCOMPARE(app.value(QStringLiteral("excludedRuleIds")).toList().size(), 2);
+        QCOMPARE(app.value(QStringLiteral("rules")).toList().size(), 1);
+        QCOMPARE(app.value(QStringLiteral("rulesCount")).toInt(), 1);
+        QVERIFY(app.value(QStringLiteral("hasOwnStyle")).toBool());
+        QVERIFY(app.value(QStringLiteral("hasOwnTone")).toBool());
+        QVERIFY(app.value(QStringLiteral("hasOwnRules")).toBool());
+        const QVariantMap override = app.value(QStringLiteral("override")).toMap();
+        QCOMPARE(override.value(QStringLiteral("card")).toString(), QStringLiteral("custom"));
+        QCOMPARE(override.value(QStringLiteral("rulesRaw")).toString(), QStringLiteral("Keep it short"));
+        QCOMPARE(override.value(QStringLiteral("personaSlug")).toString(), QStringLiteral("custom_developer"));
+
+        QCOMPARE(Kivi::normalizeStyleRuleScope(QStringLiteral("Persona")), QStringLiteral("persona"));
+        QCOMPARE(Kivi::normalizeStyleRuleScope(QStringLiteral("apps")), QStringLiteral("everywhere"));
+        QCOMPARE(Kivi::normalizeStylePersonaSlug(QStringLiteral("default")), QStringLiteral("global"));
+
+        const QJsonObject tone = Kivi::buildStyleAppOverrideRequest(QStringLiteral("com.example.App"),
+                                                                    QStringLiteral("default"),
+                                                                    QStringLiteral("Free_Flowing"));
+        QCOMPARE(tone.value(QStringLiteral("bundle_id")).toString(), QStringLiteral("com.example.App"));
+        QCOMPARE(tone.value(QStringLiteral("persona_slug")).toString(), QStringLiteral("global"));
+        QCOMPARE(tone.value(QStringLiteral("active_card")).toString(), QStringLiteral("custom"));
+        QCOMPARE(Kivi::buildStyleAppUndoResetRequest(QStringLiteral("com.example.App"))
+                     .value(QStringLiteral("bundle_id")).toString(),
+                 QStringLiteral("com.example.App"));
+        QCOMPARE(Kivi::buildStyleAppApplyToStyleRequest(QStringLiteral("com.example.App"))
+                     .value(QStringLiteral("app_bundle_id")).toString(),
+                 QStringLiteral("com.example.App"));
+        QCOMPARE(Kivi::styleAppResetPath(QStringLiteral("com.example.App")),
+                 QStringLiteral("v2/persona-styles/app?app_bundle_id=com.example.App"));
+
+        const QJsonArray rules{QJsonObject{{QStringLiteral("text"), QStringLiteral("Write short.")}}};
+        const QJsonObject personaRules =
+            Kivi::buildStyleRulesRequest(rules, 4, true, QStringLiteral("persona"), QStringLiteral("default"), QString());
+        QCOMPARE(personaRules.value(QStringLiteral("scope")).toString(), QStringLiteral("persona"));
+        QCOMPARE(personaRules.value(QStringLiteral("persona_slug")).toString(), QStringLiteral("global"));
+        QCOMPARE(personaRules.value(QStringLiteral("base_revision")).toInt(), 4);
+        QVERIFY(!personaRules.contains(QStringLiteral("bundle_id")));
+        const QJsonObject appRules = Kivi::buildStyleRulesRequest(
+            rules, 8, false, QStringLiteral("app"), QString(), QStringLiteral("com.example.App"),
+            QJsonArray{QStringLiteral("g1")});
+        QCOMPARE(appRules.value(QStringLiteral("scope")).toString(), QStringLiteral("app"));
+        QCOMPARE(appRules.value(QStringLiteral("bundle_id")).toString(), QStringLiteral("com.example.App"));
+        QVERIFY(!appRules.contains(QStringLiteral("base_revision")));
+        QCOMPARE(appRules.value(QStringLiteral("excluded_rule_ids")).toArray().at(0).toString(), QStringLiteral("g1"));
+        const QJsonObject appRulesWithoutExcluded = Kivi::buildStyleRulesRequest(
+            rules, 8, true, QStringLiteral("app"), QString(), QStringLiteral("com.example.App"));
+        QVERIFY(!appRulesWithoutExcluded.contains(QStringLiteral("excluded_rule_ids")));
+
+        const QJsonObject appSnapshot{
+            {QStringLiteral("apps"),
+             QJsonArray{QJsonObject{{QStringLiteral("bundle_id"), QStringLiteral("com.example.App")},
+                                    {QStringLiteral("persona_slug"), QStringLiteral("global")},
+                                    {QStringLiteral("placement"), QStringLiteral("assigned")},
+                                    {QStringLiteral("use_count"), 1}}}},
+        };
+        const QJsonObject appResponse{
+            {QStringLiteral("bundle_id"), QStringLiteral("com.example.App")},
+            {QStringLiteral("persona_slug"), QStringLiteral("custom_developer")},
+            {QStringLiteral("placement"), QStringLiteral("assigned")},
+            {QStringLiteral("use_count"), 4},
+            {QStringLiteral("last_seen_at"), QStringLiteral("2026-01-01T00:00:00Z")},
+            {QStringLiteral("override"),
+             QJsonObject{
+                 {QStringLiteral("card"), QStringLiteral("formal")},
+                 {QStringLiteral("rules_raw"), QStringLiteral("Be brief.")},
+                 {QStringLiteral("rules_compiled"), QStringLiteral("Be brief.")},
+                 {QStringLiteral("persona_slug"), QStringLiteral("custom_developer")},
+             }},
+            {QStringLiteral("rules"),
+             QJsonArray{QJsonObject{{QStringLiteral("id"), QStringLiteral("a1")},
+                                    {QStringLiteral("text"), QStringLiteral("Own rule.")}}}},
+            {QStringLiteral("rules_revision"), 9},
+            {QStringLiteral("excluded_rule_ids"), QJsonArray{QStringLiteral("g1")}},
+        };
+        const QJsonObject appMerged = Kivi::applyStyleAppOverride(appSnapshot, appResponse,
+                                                                 QStringLiteral("com.example.App"));
+        const QVariantMap mergedApp = Kivi::styleAppsFromSnapshot(appMerged).at(0).toMap();
+        QCOMPARE(mergedApp.value(QStringLiteral("overrideCard")).toString(), QStringLiteral("formal"));
+        QCOMPARE(mergedApp.value(QStringLiteral("effectiveCard")).toString(), QStringLiteral("formal"));
+        QCOMPARE(mergedApp.value(QStringLiteral("personaSlug")).toString(), QStringLiteral("custom_developer"));
+        QCOMPARE(mergedApp.value(QStringLiteral("rulesRevision")).toInt(), 9);
+        QCOMPARE(mergedApp.value(QStringLiteral("excludedRuleIds")).toList().size(), 1);
+        QVERIFY(mergedApp.value(QStringLiteral("hasOwnStyle")).toBool());
+
+        const QJsonObject wrappedApp = Kivi::applyStyleAppOverride(
+            appSnapshot, QJsonObject{{QStringLiteral("saved"), true}, {QStringLiteral("app"), appResponse}},
+            QStringLiteral("com.example.App"));
+        QCOMPARE(Kivi::styleAppsFromSnapshot(wrappedApp).at(0).toMap()
+                     .value(QStringLiteral("overrideCard")).toString(),
+                 QStringLiteral("formal"));
+
+        const QJsonObject fallbackApp = Kivi::applyStyleAppOverride(
+            appSnapshot, QJsonObject{{QStringLiteral("saved"), true}}, QStringLiteral("com.example.App"),
+            QStringLiteral("custom_developer"), QStringLiteral("Free_Flowing"));
+        const QVariantMap fallbackMap = Kivi::styleAppsFromSnapshot(fallbackApp).at(0).toMap();
+        QCOMPARE(fallbackMap.value(QStringLiteral("overrideCard")).toString(), QStringLiteral("custom"));
+        QCOMPARE(fallbackMap.value(QStringLiteral("personaSlug")).toString(), QStringLiteral("custom_developer"));
+
+        const QJsonObject reset = Kivi::applyStyleAppReset(appMerged, QStringLiteral("com.example.App"));
+        const QVariantMap resetMap = Kivi::styleAppsFromSnapshot(reset).at(0).toMap();
+        QVERIFY(!resetMap.value(QStringLiteral("hasOwnStyle")).toBool());
+        QVERIFY(resetMap.value(QStringLiteral("overrideCard")).toString().isEmpty());
+        QCOMPARE(resetMap.value(QStringLiteral("rules")).toList().size(), 0);
+        QCOMPARE(resetMap.value(QStringLiteral("excludedRuleIds")).toList().size(), 0);
+        QCOMPARE(resetMap.value(QStringLiteral("personaSlug")).toString(), QStringLiteral("custom_developer"));
+
+        const QJsonObject scopedSnapshot{
+            {QStringLiteral("everywhere"), QJsonObject{{QStringLiteral("rules_revision"), 2}, {QStringLiteral("rules"), QJsonArray{}}}},
+            {QStringLiteral("personas"), QJsonArray{
+                QJsonObject{{QStringLiteral("slug"), QStringLiteral("global")},
+                            {QStringLiteral("active_card"), QStringLiteral("standard")},
+                            {QStringLiteral("rules_revision"), 3}},
+                QJsonObject{{QStringLiteral("slug"), QStringLiteral("custom_developer")},
+                            {QStringLiteral("display_name"), QStringLiteral("Developer")},
+                            {QStringLiteral("active_card"), QStringLiteral("formal")},
+                            {QStringLiteral("rules_revision"), 4}},
+            }},
+            {QStringLiteral("apps"), QJsonArray{
+                QJsonObject{{QStringLiteral("bundle_id"), QStringLiteral("com.example.App")},
+                            {QStringLiteral("persona_slug"), QStringLiteral("custom_developer")},
+                            {QStringLiteral("placement"), QStringLiteral("assigned")},
+                            {QStringLiteral("rules_revision"), 8},
+                            {QStringLiteral("excluded_rule_ids"), QJsonArray{QStringLiteral("g1")}}},
+            }},
+        };
+        const QJsonArray personaRuleList{
+            QJsonObject{{QStringLiteral("id"), QStringLiteral("d2")}, {QStringLiteral("text"), QStringLiteral("Persona rule.")}}};
+        const QJsonObject personaResponse{
+            {QStringLiteral("saved"), true},
+            {QStringLiteral("rules_revision"), 5},
+            {QStringLiteral("rules"), personaRuleList},
+            {QStringLiteral("persona"),
+             QJsonObject{{QStringLiteral("slug"), QStringLiteral("custom_developer")},
+                         {QStringLiteral("display_name"), QStringLiteral("Developer")},
+                         {QStringLiteral("active_card"), QStringLiteral("formal")},
+                         {QStringLiteral("rules_revision"), 5},
+                         {QStringLiteral("rules"), personaRuleList}}},
+        };
+        const QJsonObject personaUpdated = Kivi::applyStyleRulesResponse(
+            scopedSnapshot, personaResponse, rules, 4, QStringLiteral("persona"), QStringLiteral("custom_developer"),
+            QString());
+        bool foundDeveloper = false;
+        for (const QVariant &entry : Kivi::stylePersonasFromSnapshot(personaUpdated)) {
+            const QVariantMap persona = entry.toMap();
+            if (persona.value(QStringLiteral("slug")).toString() != QStringLiteral("custom_developer"))
+                continue;
+            foundDeveloper = true;
+            QCOMPARE(persona.value(QStringLiteral("rulesRevision")).toInt(), 5);
+            QCOMPARE(persona.value(QStringLiteral("rules")).toList().at(0).toMap()
+                         .value(QStringLiteral("text")).toString(),
+                     QStringLiteral("Persona rule."));
+        }
+        QVERIFY(foundDeveloper);
+        QCOMPARE(Kivi::styleEverywhereRulesRevisionFromSnapshot(personaUpdated), 2);
+
+        const QJsonObject appRuleResponse{
+            {QStringLiteral("saved"), true},
+            {QStringLiteral("rules_revision"), 9},
+            {QStringLiteral("rules"),
+             QJsonArray{QJsonObject{{QStringLiteral("id"), QStringLiteral("a2")},
+                                    {QStringLiteral("text"), QStringLiteral("App rule.")}}}},
+        };
+        const QJsonObject appRulesUpdated = Kivi::applyStyleRulesResponse(
+            scopedSnapshot, appRuleResponse, rules, 8, QStringLiteral("app"), QString(),
+            QStringLiteral("com.example.App"), QJsonArray{QStringLiteral("g1"), QStringLiteral("g2")});
+        const QVariantMap updatedApp = Kivi::styleAppsFromSnapshot(appRulesUpdated).at(0).toMap();
+        QCOMPARE(updatedApp.value(QStringLiteral("rulesRevision")).toInt(), 9);
+        QCOMPARE(updatedApp.value(QStringLiteral("rules")).toList().at(0).toMap()
+                     .value(QStringLiteral("text")).toString(),
+                 QStringLiteral("App rule."));
+        QCOMPARE(updatedApp.value(QStringLiteral("excludedRuleIds")).toList().size(), 2);
+    }
+
+    void kiviApiRequestsAndAuthRefresh() {
+        FakeJsonServer server;
+        KiviApi api(
+            [](KiviApi::BearerCallback callback) {
+                callback(true, QStringLiteral("test-token"), QString());
+            },
+            [](KiviApi::BearerCallback callback) {
+                callback(true, QStringLiteral("refreshed-token"), QString());
+            });
+        api.setBaseUrl(server.url());
+
+        bool done = false;
+        bool ok = false;
+        int status = 0;
+        QJsonObject json;
+        QString error;
+        auto reset = [&] {
+            done = false;
+            ok = false;
+            status = 0;
+            json = QJsonObject();
+            error.clear();
+        };
+        auto capture = [&](bool ok_, int status_, const QJsonObject &json_, const QString &error_) {
+            done = true;
+            ok = ok_;
+            status = status_;
+            json = json_;
+            error = error_;
+        };
+
+        server.respond = [](const FakeJsonServer::Request &) {
+            return FakeJsonServer::Response{
+                200,
+                QByteArray(R"({"shortcuts":[{"id":"s1","trigger":"my email"}],"active_count":1,"active_limit":25,"has_more":false})")};
+        };
+        api.get(QStringLiteral("v1/spoken-shortcuts?limit=100"), capture);
+        QTRY_VERIFY_WITH_TIMEOUT(done, 2000);
+        QVERIFY(ok);
+        QCOMPARE(status, 200);
+        QCOMPARE(json.value(QStringLiteral("shortcuts")).toArray().size(), 1);
+        QCOMPARE(json.value(QStringLiteral("active_count")).toInt(), 1);
+        QCOMPARE(server.requests.size(), 1);
+        QCOMPARE(server.requests.at(0).method, QByteArray("GET"));
+        QCOMPARE(server.requests.at(0).path, QByteArray("/v1/spoken-shortcuts?limit=100"));
+        QCOMPARE(server.requests.at(0).headers.value("authorization"), QByteArray("Bearer test-token"));
+
+        server.requests.clear();
+        server.respond = [](const FakeJsonServer::Request &request) {
+            if (request.headers.value("authorization") == "Bearer stale")
+                return FakeJsonServer::Response{401, QByteArray(R"({"error":"expired"})")};
+            return FakeJsonServer::Response{200, QByteArray(R"({"ok":true})")};
+        };
+        KiviApi retry(
+            [](KiviApi::BearerCallback callback) { callback(true, QStringLiteral("stale"), QString()); },
+            [](KiviApi::BearerCallback callback) { callback(true, QStringLiteral("fresh"), QString()); });
+        retry.setBaseUrl(server.url());
+        reset();
+        retry.get(QStringLiteral("v1/ping"), capture);
+        QTRY_VERIFY_WITH_TIMEOUT(done, 2000);
+        QVERIFY(ok);
+        QCOMPARE(server.requests.size(), 2);
+        QCOMPARE(server.requests.at(0).headers.value("authorization"), QByteArray("Bearer stale"));
+        QCOMPARE(server.requests.at(1).headers.value("authorization"), QByteArray("Bearer fresh"));
+
+        server.requests.clear();
+        server.respond = [](const FakeJsonServer::Request &request) {
+            return FakeJsonServer::Response{
+                request.method == "DELETE" ? 204 : 200,
+                request.method == "DELETE" ? QByteArray() : QByteArray(R"({"id":"s1"})")};
+        };
+        reset();
+        api.post(QStringLiteral("v1/spoken-shortcuts"),
+                 QJsonObject{{QStringLiteral("creation_id"), QStringLiteral("c1")},
+                             {QStringLiteral("trigger"), QStringLiteral("my email")},
+                             {QStringLiteral("replacement"), QStringLiteral("me@example.com")}},
+                 capture);
+        QTRY_VERIFY_WITH_TIMEOUT(done, 2000);
+        QVERIFY(ok);
+        QCOMPARE(status, 200);
+        QCOMPARE(server.requests.size(), 1);
+        QCOMPARE(server.requests.at(0).method, QByteArray("POST"));
+        QCOMPARE(server.requests.at(0).path, QByteArray("/v1/spoken-shortcuts"));
+        QCOMPARE(server.requests.at(0).headers.value("content-type"), QByteArray("application/json"));
+        QCOMPARE(QJsonDocument::fromJson(server.requests.at(0).body)
+                     .object()
+                     .value(QStringLiteral("creation_id"))
+                     .toString(),
+                 QStringLiteral("c1"));
+
+        server.requests.clear();
+        reset();
+        api.patch(QStringLiteral("v1/spoken-shortcuts/s1"),
+                  QJsonObject{{QStringLiteral("trigger"), QStringLiteral("work email")}}, capture);
+        QTRY_VERIFY_WITH_TIMEOUT(done, 2000);
+        QVERIFY(ok);
+        QCOMPARE(server.requests.size(), 1);
+        QCOMPARE(server.requests.at(0).method, QByteArray("PATCH"));
+        QCOMPARE(server.requests.at(0).path, QByteArray("/v1/spoken-shortcuts/s1"));
+        QCOMPARE(QJsonDocument::fromJson(server.requests.at(0).body)
+                     .object()
+                     .value(QStringLiteral("trigger"))
+                     .toString(),
+                 QStringLiteral("work email"));
+
+        server.requests.clear();
+        reset();
+        api.del(QStringLiteral("v1/spoken-shortcuts/s1"), capture);
+        QTRY_VERIFY_WITH_TIMEOUT(done, 2000);
+        QVERIFY(ok);
+        QCOMPARE(status, 204);
+        QCOMPARE(server.requests.size(), 1);
+        QCOMPARE(server.requests.at(0).method, QByteArray("DELETE"));
+        QCOMPARE(server.requests.at(0).path, QByteArray("/v1/spoken-shortcuts/s1"));
+        QVERIFY(server.requests.at(0).body.isEmpty());
+
+        server.requests.clear();
+        reset();
+        server.respond = [](const FakeJsonServer::Request &) {
+            return FakeJsonServer::Response{400, QByteArray(R"({"error":"triggers max out at 120 characters"})")};
+        };
+        api.get(QStringLiteral("v1/spoken-shortcuts"), capture);
+        QTRY_VERIFY_WITH_TIMEOUT(done, 2000);
+        QVERIFY(!ok);
+        QCOMPARE(status, 400);
+        QCOMPARE(error, QStringLiteral("triggers max out at 120 characters"));
+    }
+
+    void historyRoundTrip() {
+        QTemporaryDir dir;
+        HistoryStore store(dir.path() + "/history.sqlite");
+        QVERIFY(store.isValid());
+        QCOMPARE(store.count(), 0);
+
+        TakeRecord first;
+        first.id = QStringLiteral("a");
+        first.createdAt = QDateTime::fromString(QStringLiteral("2026-12-24T10:00:00.000Z"), Qt::ISODateWithMs);
+        first.rawText = QStringLiteral("um hello");
+        first.formattedText = QStringLiteral("hello world");
+        first.appName = QStringLiteral("Slack");
+        first.durationMs = 1200;
+
+        TakeRecord second = first;
+        second.id = QStringLiteral("b");
+        second.createdAt = QDateTime::fromString(QStringLiteral("2026-12-24T10:01:00.000Z"), Qt::ISODateWithMs);
+        second.formattedText = QStringLiteral("namaste");
+        second.rawText = QStringLiteral("namaste");
+
+        QVERIFY(store.add(first));
+        QVERIFY(store.add(second));
+        QCOMPARE(store.count(), 2);
+        const QVariantList rows = store.list();
+        QCOMPARE(rows.size(), 2);
+        QCOMPARE(rows[0].toMap().value(QStringLiteral("id")).toString(), QStringLiteral("b"));
+        QCOMPARE(rows[1].toMap().value(QStringLiteral("formatted_text")).toString(), QStringLiteral("hello world"));
+        const QVariantList found = store.list(10, QStringLiteral("namaste"));
+        QCOMPARE(found.size(), 1);
+        QCOMPARE(found[0].toMap().value(QStringLiteral("id")).toString(), QStringLiteral("b"));
+        QVERIFY(store.remove(QStringLiteral("b")));
+        QCOMPARE(store.count(), 1);
+        QVERIFY(store.clear());
+        QCOMPARE(store.count(), 0);
+    }
+
+    void dictationAgainstFakeServer() {
+        QWebSocketServer server(QStringLiteral("kivi-test"), QWebSocketServer::NonSecureMode);
+        QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+
+        DictationConfig config;
+        config.wsUrl = QStringLiteral("ws://127.0.0.1:%1/v1/dictate/stream").arg(server.serverPort());
+        config.bearer = QStringLiteral("test-token");
+        config.timezone = QStringLiteral("Asia/Kolkata");
+        config.languageHint = QStringLiteral("hi-IN");
+        config.stylePreset = QStringLiteral("casual");
+        config.appName = QStringLiteral("Test App");
+        config.appClass = QStringLiteral("test-app");
+        config.windowTitle = QStringLiteral("Test Window");
+
+        FakeAudioCapture capture;
+        DictationSession session(config, &capture);
+        QSignalSpy finalSpy(&session, &DictationSession::finalReceived);
+        QSignalSpy failedSpy(&session, &DictationSession::failed);
+
+        QStringList headers;
+        QStringList packetProblems;
+        QByteArray receivedPcm;
+        QJsonObject manifest;
+        bool sawContext = false;
+        bool sawEos = false;
+        quint64 expectedSequence = 0;
+        QString takeIdText;
+
+        QObject::connect(&server, &QWebSocketServer::newConnection, &session, [&] {
+            QWebSocket *ws = server.nextPendingConnection();
+            const QNetworkRequest request = ws->request();
+            headers << QString::fromLatin1(request.rawHeader("Authorization"))
+                    << QString::fromLatin1(request.rawHeader("X-Client-Platform"))
+                    << QString::fromLatin1(request.rawHeader("X-Client-Version"))
+                    << QString::fromLatin1(request.rawHeader("X-Client-Build"))
+                    << QString::fromLatin1(request.rawHeader("X-Client-Timezone"));
+            ws->sendTextMessage(QStringLiteral(
+                "{\"type\":\"ack\",\"session_id\":\"sess-1\",\"audio_protocols\":[\"addressed_pcm_v1\"]}"));
+
+            QObject::connect(ws, &QWebSocket::textMessageReceived, &session, [&, ws](const QString &text) {
+                const QJsonObject object = QJsonDocument::fromJson(text.toUtf8()).object();
+                const QString type = object.value(QStringLiteral("type")).toString();
+                if (type == QLatin1String("context")) {
+                    sawContext = true;
+                    takeIdText = object.value(QStringLiteral("client_take_id")).toString();
+                    ws->sendTextMessage(QStringLiteral(
+                        "{\"type\":\"ready\",\"session_id\":\"sess-1\",\"audio_protocol\":\"addressed_pcm_v1\","
+                        "\"socket_generation\":1,\"replay_from_sequence\":0}"));
+                } else if (type == QLatin1String("end_of_speech")) {
+                    sawEos = true;
+                    manifest = object.value(QStringLiteral("audio_manifest")).toObject();
+                    const QByteArray sha = QCryptographicHash::hash(receivedPcm, QCryptographicHash::Sha256).toHex();
+                    const bool valid = manifest.value(QStringLiteral("socket_generation")).toInt() == 1
+                                       && manifest.value(QStringLiteral("frame_count")).toInt()
+                                              == receivedPcm.size() / Kivi::kFrameBytes
+                                       && manifest.value(QStringLiteral("pcm_byte_count")).toInt() == receivedPcm.size()
+                                       && manifest.value(QStringLiteral("final_frame_sequence")).toInt()
+                                              == receivedPcm.size() / Kivi::kFrameBytes - 1
+                                       && manifest.value(QStringLiteral("pcm_sha256")).toString().toLatin1() == sha;
+                    const QJsonObject complete{
+                        {QStringLiteral("type"), QStringLiteral("audio_complete")},
+                        {QStringLiteral("socket_generation"), 1},
+                        {QStringLiteral("frame_count"), manifest.value(QStringLiteral("frame_count")).toInt()},
+                        {QStringLiteral("pcm_sha256"), manifest.value(QStringLiteral("pcm_sha256")).toString()},
+                    };
+                    ws->sendTextMessage(QString::fromUtf8(QJsonDocument(complete).toJson(QJsonDocument::Compact)));
+                    if (valid) {
+                        const QJsonObject finalObject{
+                            {QStringLiteral("type"), QStringLiteral("final")},
+                            {QStringLiteral("formatted_text"), QStringLiteral("Namaste, duniya!")},
+                            {QStringLiteral("raw_transcript"), QStringLiteral("namaste duniya")},
+                            {QStringLiteral("resolved_persona"), QStringLiteral("personal")},
+                            {QStringLiteral("resolved_preset"), QStringLiteral("casual")},
+                        };
+                        ws->sendTextMessage(QString::fromUtf8(QJsonDocument(finalObject).toJson(QJsonDocument::Compact)));
+                    }
+                }
+            });
+
+            QObject::connect(ws, &QWebSocket::binaryMessageReceived, &session, [&, ws](const QByteArray &packet) {
+                if (!packet.startsWith("KAF1") || packet.size() < 34) {
+                    packetProblems << QStringLiteral("bad magic or size");
+                    return;
+                }
+                const QByteArray guid = packet.mid(4, 16);
+                const quint32 generation = qFromBigEndian<quint32>(packet.constData() + 20);
+                const quint64 first = qFromBigEndian<quint64>(packet.constData() + 24);
+                const quint16 frames = qFromBigEndian<quint16>(packet.constData() + 32);
+                const QByteArray payload = packet.mid(34);
+                if (generation != 1)
+                    packetProblems << QStringLiteral("wrong generation");
+                if (first != expectedSequence)
+                    packetProblems << QStringLiteral("sequence gap");
+                if (frames == 0 || frames > 256 || payload.size() != frames * Kivi::kFrameBytes)
+                    packetProblems << QStringLiteral("bad frame count");
+                if (takeIdText.isEmpty() || guid != QUuid::fromString(takeIdText).toRfc4122())
+                    packetProblems << QStringLiteral("wrong take id");
+                expectedSequence += frames;
+                receivedPcm.append(payload);
+            });
+        });
+
+        session.start();
+        QVERIFY(capture.started);
+        capture.feed(QByteArray(1500, 'a')); // two frames and 220 bytes left over
+        capture.feed(QByteArray(500, 'b'));  // one frame and 80 bytes left over
+        session.stop();
+        QVERIFY(capture.stopped);
+
+        QTRY_VERIFY_WITH_TIMEOUT(finalSpy.count() + failedSpy.count() >= 1, 5000);
+        QVERIFY2(failedSpy.isEmpty(), qPrintable(session.errorMessage()));
+        QCOMPARE(finalSpy.count(), 1);
+        QCOMPARE(finalSpy.first().at(0).toString(), QStringLiteral("Namaste, duniya!"));
+        QCOMPARE(finalSpy.first().at(1).toString(), QStringLiteral("namaste duniya"));
+        QCOMPARE(finalSpy.first().at(2).toString(), QStringLiteral("personal"));
+        QCOMPARE(finalSpy.first().at(3).toString(), QStringLiteral("casual"));
+
+        QVERIFY(sawContext);
+        QVERIFY(sawEos);
+        QVERIFY2(packetProblems.isEmpty(), qPrintable(packetProblems.join(QStringLiteral(", "))));
+        QCOMPARE(manifest.value(QStringLiteral("frame_count")).toInt(), 4);
+        QCOMPARE(receivedPcm.size(), 4 * Kivi::kFrameBytes);
+        QCOMPARE(manifest.value(QStringLiteral("pcm_sha256")).toString().toLatin1(),
+                 QCryptographicHash::hash(receivedPcm, QCryptographicHash::Sha256).toHex());
+
+        QCOMPARE(headers.size(), 5);
+        QCOMPARE(headers.at(0), QStringLiteral("Bearer test-token"));
+        QCOMPARE(headers.at(1), QStringLiteral("windows"));
+        QCOMPARE(headers.at(2), QStringLiteral("1.9.9"));
+        QCOMPARE(headers.at(3), QStringLiteral("f3b93a688b94"));
+        QCOMPARE(headers.at(4), QStringLiteral("Asia/Kolkata"));
+    }
+
+    void daemonControlAndWindow() {
+        QTemporaryDir dir;
+        ScopedEnv configEnv("KIVI_CONFIG_DIR", (dir.path() + "/config").toUtf8());
+        ScopedEnv dataEnv("KIVI_DATA_DIR", (dir.path() + "/data").toUtf8());
+        ScopedEnv runtimeEnv("KIVI_RUNTIME_DIR", (dir.path() + "/run").toUtf8());
+        ScopedEnv socketEnv("KIVI_SOCKET_PATH", (dir.path() + "/run/control.sock").toUtf8());
+
+        KiviDaemon daemon;
+        QVERIFY(daemon.listen());
+
+        bool ok = false;
+        QJsonObject response = KiviControl::requestSync(QStringLiteral("status"), {}, &ok, 1500);
+        QVERIFY2(ok, qPrintable(response.value(QStringLiteral("error")).toString()));
+        QJsonObject state = response.value(QStringLiteral("result")).toObject();
+        QVERIFY(!state.value(QStringLiteral("signedIn")).toBool());
+        QCOMPARE(state.value(QStringLiteral("phase")).toString(), QStringLiteral("idle"));
+
+        const QJsonObject settings{
+            {QStringLiteral("languageHint"), QStringLiteral("hi-IN")},
+            {QStringLiteral("appearance"), QStringLiteral("light")},
+            {QStringLiteral("incognito"), true},
+            {QStringLiteral("idleTimeoutSecs"), 300},
+            {QStringLiteral("pillVisibility"), QStringLiteral("auto")},
+            {QStringLiteral("pillPosition"), QStringLiteral("top")},
+            {QStringLiteral("pillScale"), 1.5},
+            {QStringLiteral("sounds"), false},
+            {QStringLiteral("autoPaste"), false},
+            {QStringLiteral("screenContext"), true},
+            {QStringLiteral("clipboardHistory"), true},
+            {QStringLiteral("retainFailedTakeAudio"), false},
+            {QStringLiteral("audioWhenDictating"), QStringLiteral("keepPlaying")},
+        };
+        response = KiviControl::requestSync(QStringLiteral("settings_set"), {{QStringLiteral("settings"), settings}},
+                                            &ok, 1500);
+        QVERIFY(ok);
+        state = response.value(QStringLiteral("result")).toObject();
+        QCOMPARE(state.value(QStringLiteral("settings")).toObject().value(QStringLiteral("languageHint")).toString(),
+                 QStringLiteral("hi-IN"));
+        QCOMPARE(state.value(QStringLiteral("settings")).toObject().value(QStringLiteral("autoPaste")).toBool(), false);
+        QCOMPARE(state.value(QStringLiteral("settings")).toObject().value(QStringLiteral("screenContext")).toBool(), true);
+        QCOMPARE(state.value(QStringLiteral("settings")).toObject().value(QStringLiteral("clipboardHistory")).toBool(),
+                 true);
+        QCOMPARE(state.value(QStringLiteral("settings")).toObject().value(QStringLiteral("appearance")).toString(),
+                 QStringLiteral("light"));
+        QCOMPARE(state.value(QStringLiteral("settings")).toObject().value(QStringLiteral("incognito")).toBool(), true);
+        QCOMPARE(state.value(QStringLiteral("settings")).toObject().value(QStringLiteral("idleTimeoutSecs")).toInt(), 300);
+        QCOMPARE(state.value(QStringLiteral("settings")).toObject().value(QStringLiteral("pillVisibility")).toString(),
+                 QStringLiteral("auto"));
+        QCOMPARE(state.value(QStringLiteral("settings")).toObject().value(QStringLiteral("pillPosition")).toString(),
+                 QStringLiteral("top"));
+        QCOMPARE(state.value(QStringLiteral("settings")).toObject().value(QStringLiteral("sounds")).toBool(), false);
+        QCOMPARE(state.value(QStringLiteral("settings")).toObject()
+                     .value(QStringLiteral("audioWhenDictating")).toString(),
+                 QStringLiteral("keepPlaying"));
+        response = KiviControl::requestSync(QStringLiteral("google_cancel"), {}, &ok, 1500);
+        QVERIFY(ok);
+        response = KiviControl::requestSync(QStringLiteral("usage_get"), {}, &ok, 1500);
+        QVERIFY(!ok);
+        QCOMPARE(response.value(QStringLiteral("error")).toString(),
+                 QStringLiteral("Sign in to view your plan and usage."));
+        QVERIFY(!response.value(QStringLiteral("result")).toObject().value(QStringLiteral("oauthPending")).toBool());
+        for (const QString &command : {QStringLiteral("clipboard_get"), QStringLiteral("clipboard_record"),
+                                       QStringLiteral("clipboard_remove"), QStringLiteral("clipboard_clear"),
+                                       QStringLiteral("clipboard_copy")}) {
+            response = KiviControl::requestSync(
+                command,
+                {{QStringLiteral("text"), QStringLiteral("clip")},
+                 {QStringLiteral("source"), QStringLiteral("general")}},
+                &ok, 1500);
+            QVERIFY(!ok);
+            QCOMPARE(response.value(QStringLiteral("error")).toString(),
+                     QStringLiteral("Sign in to manage clipboard history."));
+        }
+        response = KiviControl::requestSync(QStringLiteral("shortcuts_list"), {}, &ok, 1500);
+        QVERIFY(!ok);
+        QCOMPARE(response.value(QStringLiteral("error")).toString(),
+                 QStringLiteral("Sign in to manage spoken shortcuts."));
+        response = KiviControl::requestSync(QStringLiteral("edit_start"), {}, &ok, 1500);
+        QVERIFY(!ok);
+        QCOMPARE(response.value(QStringLiteral("error")).toString(),
+                 QStringLiteral("Sign in with your Sarvam account first."));
+        response = KiviControl::requestSync(QStringLiteral("memory_get"), {}, &ok, 1500);
+        QVERIFY(!ok);
+        QCOMPARE(response.value(QStringLiteral("error")).toString(),
+                 QStringLiteral("Sign in to manage memory."));
+        response = KiviControl::requestSync(QStringLiteral("privacy_get"), {}, &ok, 1500);
+        QVERIFY(!ok);
+        QCOMPARE(response.value(QStringLiteral("error")).toString(),
+                 QStringLiteral("Sign in to manage privacy and data."));
+        response = KiviControl::requestSync(QStringLiteral("styles_get"), {}, &ok, 1500);
+        QVERIFY(!ok);
+        QCOMPARE(response.value(QStringLiteral("error")).toString(),
+                 QStringLiteral("Sign in to manage styles."));
+        response = KiviControl::requestSync(QStringLiteral("styles_save_rules"),
+                                            {{QStringLiteral("rules"), QJsonArray{}}}, &ok, 1500);
+        QVERIFY(!ok);
+        QCOMPARE(response.value(QStringLiteral("error")).toString(),
+                 QStringLiteral("Sign in to manage styles."));
+        for (const QString &command : {QStringLiteral("styles_set_app_tone"), QStringLiteral("styles_reset_app"),
+                                       QStringLiteral("styles_undo_app_reset"),
+                                       QStringLiteral("styles_apply_app_to_style")}) {
+            response = KiviControl::requestSync(
+                command,
+                {{QStringLiteral("bundleId"), QStringLiteral("app")},
+                 {QStringLiteral("personaSlug"), QStringLiteral("global")},
+                 {QStringLiteral("card"), QStringLiteral("formal")}},
+                &ok, 1500);
+            QVERIFY(!ok);
+            QCOMPARE(response.value(QStringLiteral("error")).toString(),
+                     QStringLiteral("Sign in to manage styles."));
+        }
+        Translator translator(dir.path() + "/language");
+        QCoreApplication::installTranslator(&translator);
+        Theme theme(dir.path() + "/theme");
+        Backend backend;
+        backend.connectToDaemon();
+        QTRY_VERIFY_WITH_TIMEOUT(backend.connected(), 2000);
+        QTRY_COMPARE_WITH_TIMEOUT(backend.languageHint(), QStringLiteral("hi-IN"), 2000);
+        QCOMPARE(backend.autoPaste(), false);
+        QVERIFY(backend.screenContext());
+        QVERIFY(backend.clipboardHistory());
+        QVERIFY(!backend.retainFailedTakeAudio());
+        QCOMPARE(backend.appearance(), QStringLiteral("light"));
+        QVERIFY(backend.incognito());
+        QCOMPARE(backend.idleTimeoutSecs(), 300);
+        QCOMPARE(backend.pillVisibility(), QStringLiteral("auto"));
+        QCOMPARE(backend.pillPosition(), QStringLiteral("top"));
+        QVERIFY(qFuzzyCompare(backend.pillScale(), 1.5));
+        QCOMPARE(backend.sounds(), false);
+        QCOMPARE(backend.audioWhenDictating(), QStringLiteral("keepPlaying"));
+        QVERIFY(!backend.signedIn());
+        QCOMPARE(backend.planUsage().value(QStringLiteral("loaded")).toBool(), false);
+
+        QQmlApplicationEngine engine;
+        QStringList warnings;
+        connect(&engine, &QQmlEngine::warnings, this, [&](const QList<QQmlError> &errors) {
+            for (const auto &error : errors)
+                warnings << error.toString();
+        });
+        engine.rootContext()->setContextProperty(QStringLiteral("translator"), &translator);
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
+        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        engine.load(QUrl(QStringLiteral("qrc:/Main.qml")));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(window));
+
+        auto *title = item(window->contentItem(), QStringLiteral("signInTitle"));
+        QVERIFY(title);
+        QCOMPARE(title->property("text").toString(), QStringLiteral("Sign in to Kivi"));
+        auto *google = item(window->contentItem(), QStringLiteral("googleSignInButton"));
+        QVERIFY(google);
+        QCOMPARE(google->property("text").toString(), QStringLiteral("Continue with Google"));
+        QVERIFY(item(window->contentItem(), QStringLiteral("emailField")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("screenContextSwitch")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("clipboardHistorySwitch")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("retainFailedTakeAudioSwitch")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("microphoneBox")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("appearanceBox")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("incognitoSwitch")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("idleTimeoutSpin")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("historySearchField")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("incognitoChip")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("pillVisibilityBox")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("pillPositionBox")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("pillSizeSlider")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("soundsSwitch")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("audioWhenDictatingBox")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("planSection")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("planRefreshButton")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("planUsageBar")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("accountSection")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("sidebarUsage")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("navShortcuts")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("shortcutsPage")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("shortcutTriggerField")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("shortcutReplacementField")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("shortcutDescriptionField")));
+        QTest::keyClick(window, '4');
+        QTRY_COMPARE_WITH_TIMEOUT(window->property("page").toInt(), 3, 1000);
+        QVERIFY(item(window->contentItem(), QStringLiteral("navDictionary")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("navMemory")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("dictionaryPage")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("memoryPage")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("dictionaryWordField")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("dictionaryNoteField")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("dictionaryCategoryBox")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("dictionaryAliasField")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("privacySection")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("privacyZdrBanner")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("privacyLocalWarningRow")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("deviceOnlySwitch")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("scheduleDeletionButton")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("cancelDeletionButton")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("orgTrainingSwitch")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("orgZdrSwitch")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("privacyPolicyButton")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("navStyles")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("stylesPage")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("stylesPersonasRepeater")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("stylesAppsRepeater")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("romanizeSwitch")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("styleAppSearchField")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("styleRuleScopeBox")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("styleRulesRepeater")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("styleRuleField")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("addStyleRuleButton")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("styleInheritedRulesSection")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("styleInheritedRulesRepeater")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("navClipboard")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("clipboardPage")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("clipboardSearchField")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("clipboardFilterAll")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("clipboardFilterKivi")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("clipboardFilterGeneral")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("clipboardRowsRepeater")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("clipboardClearButton")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("clipboardDisabledState")));
+        QTest::keyClick(window, '5');
+        QTRY_COMPARE_WITH_TIMEOUT(window->property("page").toInt(), 4, 1000);
+        QTest::keyClick(window, '6');
+        QTRY_COMPARE_WITH_TIMEOUT(window->property("page").toInt(), 5, 1000);
+        QTest::keyClick(window, '7');
+        QTRY_COMPARE_WITH_TIMEOUT(window->property("page").toInt(), 6, 1000);
+        QTest::keyClick(window, '8');
+        QTRY_COMPARE_WITH_TIMEOUT(window->property("page").toInt(), 7, 1000);
+
+        QQmlComponent pillComponent(&engine, QUrl(QStringLiteral("qrc:/Pill.qml")));
+        QScopedPointer<QObject> pillObject(pillComponent.create(engine.rootContext()));
+        QVERIFY2(pillObject, qPrintable(pillComponent.errorString()));
+
+        auto *help = window->findChild<QObject *>(QStringLiteral("help"));
+        QVERIFY(help);
+        QTest::keyClick(window, '?');
+        QTRY_VERIFY(help->property("opened").toBool());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!help->property("visible").toBool());
+
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
+        // Move focus off any text field so its cursor-blink timer is not left
+        // pending when the engine is torn down, then let the change settle.
+        window->contentItem()->forceActiveFocus(Qt::OtherFocusReason);
+        QTest::qWait(100);
+        QCoreApplication::removeTranslator(&translator);
+    }
+
+    void themeFallsBack() {
+        QTemporaryDir dir;
+        Theme theme(dir.path());
+        QCOMPARE(theme.accent(), QColor("#BBD987"));
+        QCOMPARE(theme.accentForeground(), QColor("#06070E"));
+        QCOMPARE(theme.background(), QColor("#0C0E0C"));
+        QCOMPARE(theme.foreground(), QColor("#E9E7DD"));
+        QCOMPARE(theme.colors().value("sideBackground").value<QColor>(), QColor("#000000"));
+        QCOMPARE(theme.colors().value("stateListening").value<QColor>(), QColor("#F8A86C"));
+        QCOMPARE(theme.displayFont(), QStringLiteral("Space Grotesk SemiBold"));
+        QVERIFY(!theme.light());
+        QCOMPARE(theme.radius(), 0);
+    }
+
+    void themeReadsThePalette() {
+        QTemporaryDir dir;
+        QVERIFY(QDir(dir.path()).mkpath("theme"));
+        QVERIFY(write(dir.path() + "/theme/colors.toml", "mode = \"light\"\n"
+                                                         "theme_type = \"dark\"\n"
+                                                         "accent = \"#112233\"\n"
+                                                         "bg = #fafafa # paper\n"
+                                                         "foreground = '#202020'\n"
+                                                         "color1 = \"#aa0000\"\n"));
+
+        Theme theme(dir.path());
+        QCOMPARE(theme.accent(), QColor("#BBD987"));
+        QCOMPARE(theme.accentForeground(), QColor("#06070E"));
+        QCOMPARE(theme.background(), QColor("#F6F3EA"));
+        QCOMPARE(theme.foreground(), QColor("#20241F"));
+        QCOMPARE(theme.colors().value("sideBackground").value<QColor>(), QColor("#F3F3F3"));
+        QCOMPARE(theme.colors().value("sideRowSelected").value<QColor>(), QColor("#EBEBEC"));
+        QCOMPARE(theme.colors().value("accentText").value<QColor>(), QColor("#254922"));
+        QCOMPARE(theme.colors().value("danger").value<QColor>(), QColor("#C64129"));
+        QVERIFY(theme.light());
+
+        theme.setAppearance(QStringLiteral("dark"));
+        QCOMPARE(theme.appearance(), QStringLiteral("dark"));
+        QVERIFY(!theme.light());
+        QCOMPARE(theme.background(), QColor("#0C0E0C"));
+        theme.setAppearance(QStringLiteral("light"));
+        QVERIFY(theme.light());
+        theme.setAppearance(QStringLiteral("bogus"));
+        QCOMPARE(theme.appearance(), QStringLiteral("system"));
+        QVERIFY(theme.light());
+    }
+
+    void themeAsksHyprlandAgainOnlyWhenItReloads() {
+        QTemporaryDir dir, hypr;
+        const QString command = fakeHyprctl(hypr.path());
+        QVERIFY(write(hypr.filePath("response.json"), "{\"int\":4}"));
+        QLocalServer events;
+        QVERIFY(events.listen(hypr.filePath("events.sock")));
+
+        Theme theme(dir.path(), nullptr, command, events.fullServerName());
+        QTRY_VERIFY(events.hasPendingConnections());
+        QLocalSocket *hyprland = events.nextPendingConnection();
+        QTRY_COMPARE(lines(hypr.filePath("calls")), 2);
+        QTRY_COMPARE(theme.radius(), 4);
+
+        QVERIFY(write(hypr.filePath("response.json"), "{\"int\":10}"));
+        QTest::qWait(300);
+        QCOMPARE(lines(hypr.filePath("calls")), 2);
+        hyprland->write("activewindow>>kitty,~\nconfigrel");
+        hyprland->flush();
+        QTest::qWait(100);
+        QCOMPARE(lines(hypr.filePath("calls")), 2);
+        hyprland->write("oaded>>\n");
+        QTRY_COMPARE(theme.radius(), 10);
+        QCOMPARE(lines(hypr.filePath("calls")), 3);
+    }
+
+    void themeReachesHyprlandOnceItListens() {
+        QTemporaryDir dir, hypr;
+        const QString command = fakeHyprctl(hypr.path());
+        QVERIFY(write(hypr.filePath("response.json"), "{\"int\":4}"));
+        Theme theme(dir.path(), nullptr, command, hypr.filePath("events.sock"));
+        QTRY_COMPARE(theme.radius(), 4);
+
+        QVERIFY(write(hypr.filePath("response.json"), "{\"int\":8}"));
+        QLocalServer events;
+        QVERIFY(events.listen(hypr.filePath("events.sock")));
+        QTRY_VERIFY_WITH_TIMEOUT(events.hasPendingConnections(), 5000);
+        QTRY_COMPARE(theme.radius(), 8);
+    }
+
+    void translatorFallsBackToEnglish() {
+        QTemporaryDir dir;
+        Translator translator(dir.path() + "/language", dir.path());
+        QCOMPARE(translator.language(), QString("en"));
+        QVERIFY(translator.translate("Main", "Save").isNull());
+    }
+
+    void translatorFollowsTheLanguageFile() {
+        QTemporaryDir dir;
+        QVERIFY(write(dir.path() + "/language", "pt-BR\n"));
+        QVERIFY(write(dir.path() + "/pt.json", R"({"Save": "Guardar", "Open": "Abrir"})"));
+        QVERIFY(write(dir.path() + "/pt-BR.json", R"({"Save": "Salvar"})"));
+
+        Translator translator(dir.path() + "/language", dir.path());
+        QCOMPARE(translator.language(), QString("pt-BR"));
+        QCOMPARE(translator.translate("Main", "Save"), QString("Salvar"));
+        QCOMPARE(translator.translate("Main", "Open"), QString("Abrir"));
+        QVERIFY(translator.translate("Main", "Quit").isNull());
+    }
+
+    void translatorSeesAFirstPick() {
+        QTemporaryDir dir;
+        QVERIFY(write(dir.path() + "/da.json", R"({"Save": "Gem"})"));
+        Translator translator(dir.path() + "/omarchy/language", dir.path());
+        QVERIFY(QDir(dir.path()).mkpath("omarchy"));
+        QVERIFY(write(dir.path() + "/omarchy/language", "da\n"));
+        QTRY_COMPARE(translator.translate("Main", "Save"), QString("Gem"));
+    }
+
+    void translatorPicksPluralForms() {
+        QTemporaryDir dir;
+        QVERIFY(write(dir.path() + "/language", "ru\n"));
+        QVERIFY(write(dir.path() + "/en.json", R"({"%n clips": {"one": "%n clip", "other": "%n clips"},
+                                                   "%n files": {"one": "%n file", "other": "%n files"}})"));
+        QVERIFY(write(dir.path() + "/ru.json", R"({"%n clips": {"one": "%n клип", "few": "%n клипа", "many": "%n клипов", "other": "%n клипа"}})"));
+
+        Translator translator(dir.path() + "/language", dir.path());
+        QCOMPARE(translator.translate("Main", "%n clips", nullptr, 21), QString("%n клип"));
+        QCOMPARE(translator.translate("Main", "%n clips", nullptr, 22), QString("%n клипа"));
+        QCOMPARE(translator.translate("Main", "%n clips", nullptr, 25), QString("%n клипов"));
+        QCOMPARE(translator.translate("Main", "%n files", nullptr, 21), QString("%n files"));
+    }
+
+    void englishCatalogListsEveryString() {
+        const QString sources = QFileInfo(QFINDTESTDATA("../src/Main.qml")).absolutePath();
+        QStringList problems;
+        const QMap<QString, bool> used = translatables(sources, &problems);
+        const QJsonObject english = readCatalog(sources + "/i18n/en.json");
+        for (auto it = used.begin(); it != used.end(); ++it) {
+            const QJsonValue value = english.value(it.key());
+            if (value.isUndefined())
+                problems << "missing from en.json: " + it.key();
+            else if (it.value() && (value.toObject().keys() != QStringList{"one", "other"}
+                                    || value.toObject().value("other").toString() != it.key()))
+                problems << "counted, so needs its one and other forms: " + it.key();
+            else if (!it.value() && value.toString() != it.key())
+                problems << "should be itself: " + it.key();
+        }
+        for (const QString &key : english.keys())
+            if (!used.contains(key))
+                problems << "in en.json but no source translates it: " + key;
+        QVERIFY2(problems.isEmpty(), qPrintable(problems.join('\n')));
+    }
+
+    void catalogsMatchTheEnglishOne() {
+        const QString folder = QFileInfo(QFINDTESTDATA("../src/i18n/en.json")).absolutePath();
+        const QJsonObject english = readCatalog(folder + "/en.json");
+        QStringList problems;
+        for (const QFileInfo &file : QDir(folder).entryInfoList({"*.json"}, QDir::Files)) {
+            const QString code = file.completeBaseName();
+            const QJsonObject catalog = readCatalog(file.filePath());
+            if (catalog.isEmpty())
+                problems << code + ": not a JSON object, or empty";
+            QSet<QString> categories{"other", Translator::pluralCategory(code, 1000000)};
+            for (long long n = 0; n <= 1000; ++n)
+                categories << Translator::pluralCategory(code, n);
+            for (auto it = catalog.begin(); it != catalog.end(); ++it) {
+                const QString where = code + ": " + it.key() + ": ";
+                const QJsonValue source = english.value(it.key());
+                if (source.isUndefined()) {
+                    problems << where + "not in en.json";
+                } else if (source.isString()) {
+                    if (!it.value().isString() || it.value().toString().isEmpty())
+                        problems << where + "needs a translation";
+                    else if (placeholders(it.value().toString()) != placeholders(it.key()))
+                        problems << where + "has other placeholders than the English";
+                } else {
+                    const QJsonObject forms = it.value().toObject();
+                    const QStringList wanted = placeholders(source.toObject().value("other").toString());
+                    for (const QString &category : categories)
+                        if (forms.value(category).toString().isEmpty())
+                            problems << where + "needs its " + category + " form";
+                    for (auto form = forms.begin(); form != forms.end(); ++form) {
+                        const QStringList has = placeholders(form.value().toString());
+                        QStringList needed = wanted;
+                        if (form.key() != "other")
+                            needed.removeIf([&](const QString &p) { return p.endsWith('n') && !has.contains(p); });
+                        if (has != needed)
+                            problems << where + form.key() + " has other placeholders than the English";
+                    }
+                }
+            }
+        }
+        QVERIFY2(problems.isEmpty(), qPrintable(problems.join('\n')));
+    }
+
+    void protocolSuspectFlagsAndReplayChunks() {
+        QJsonObject finalObject{
+            {QStringLiteral("type"), QStringLiteral("final")},
+            {QStringLiteral("formatted_text"), QStringLiteral("ok")},
+            {QStringLiteral("raw_transcript"), QStringLiteral("raw")},
+            {QStringLiteral("metadata"), QJsonObject{{QStringLiteral("raw_ladder_exhausted"), true},
+                                                     {QStringLiteral("client_take_id"), QStringLiteral("take-1")}}},
+            {QStringLiteral("raw_segments"), QJsonArray{QStringLiteral("raw"), QStringLiteral("parts")}},
+        };
+        const Kivi::ServerMessage degraded = Kivi::parseServerMessage(finalObject);
+        QVERIFY(degraded.formattingDegraded);
+        QVERIFY(degraded.outputSuspect);
+        QVERIFY(!degraded.recoveryClean());
+        QCOMPARE(degraded.clientTakeId, QStringLiteral("take-1"));
+        QCOMPARE(degraded.rawSegments.join(QStringLiteral(" ")), QStringLiteral("raw parts"));
+
+        const QJsonObject cleanObject{
+            {QStringLiteral("type"), QStringLiteral("final")},
+            {QStringLiteral("formatted_text"), QStringLiteral("ok")},
+            {QStringLiteral("raw_transcript"), QStringLiteral("raw")},
+            {QStringLiteral("formatting_degraded"), false},
+            {QStringLiteral("output_suspect"), false},
+        };
+        const Kivi::ServerMessage clean = Kivi::parseServerMessage(cleanObject);
+        QVERIFY(clean.recoveryClean());
+        QVERIFY(!clean.outputSuspect);
+        QVERIFY(!clean.formattingDegraded);
+
+        const QJsonObject absent{
+            {QStringLiteral("type"), QStringLiteral("final")},
+            {QStringLiteral("formatted_text"), QStringLiteral("ok")},
+            {QStringLiteral("raw_transcript"), QStringLiteral("raw")},
+        };
+        const Kivi::ServerMessage omitted = Kivi::parseServerMessage(absent);
+        QVERIFY(!omitted.recoveryClean());
+        QVERIFY(!omitted.outputSuspect);
+
+        const QJsonObject slices{
+            {QStringLiteral("type"), QStringLiteral("final")},
+            {QStringLiteral("formatting_degraded_slices"), 2.0},
+        };
+        QVERIFY(Kivi::parseServerMessage(slices).formattingDegraded);
+        const QJsonObject markup{
+            {QStringLiteral("type"), QStringLiteral("final")},
+            {QStringLiteral("formatting_meta"),
+             QJsonObject{{QStringLiteral("output_suspect"), true}}},
+        };
+        QVERIFY(Kivi::parseServerMessage(markup).outputSuspect);
+
+        Kivi::AddressedTake take(QUuid::createUuid());
+        take.append(QByteArray(Kivi::kFrameBytes, 'a'));
+        take.append(QByteArray(100, 'b'));
+        take.finish();
+        QCOMPARE(take.pcm().size(), 2 * Kivi::kFrameBytes);
+        const QList<Kivi::AddressedTake::Chunk> replay = take.replayChunks(1);
+        QCOMPARE(replay.size(), 1);
+        QCOMPARE(replay.first().firstSequence, quint64(1));
+        QCOMPARE(replay.first().pcm.size(), Kivi::kFrameBytes);
+        QCOMPARE(replay.first().pcm.left(100), QByteArray(100, 'b'));
+    }
+
+    void secureStorageHistoryAndDeletionLedger() {
+        QTemporaryDir dir;
+        ScopedEnv dataEnv("KIVI_DATA_DIR", (dir.path() + "/data").toUtf8());
+        ScopedEnv disableSecrets("KIVI_DISABLE_SECRET_SERVICE", "1");
+
+        const QByteArray key = Kivi::SecureStore::dataKey(QStringLiteral("selftest"));
+        QCOMPARE(key.size(), 32);
+        QCOMPARE(Kivi::SecureStore::dataKey(QStringLiteral("selftest")), key);
+        const QByteArray encrypted = Kivi::SecureStore::encrypt(QByteArrayLiteral("hello secret"), key);
+        QVERIFY(Kivi::SecureStore::isEncrypted(encrypted));
+        QVERIFY(!encrypted.contains("hello secret"));
+        QByteArray plain;
+        QVERIFY(Kivi::SecureStore::decrypt(encrypted, key, &plain));
+        QCOMPARE(plain, QByteArrayLiteral("hello secret"));
+        QVERIFY(Kivi::SecureStore::decrypt(Kivi::SecureStore::encrypt(QByteArray(), key), key, &plain));
+        QVERIFY(plain.isEmpty());
+        QByteArray tampered = encrypted;
+        tampered[tampered.size() / 2] = static_cast<char>(tampered.at(tampered.size() / 2) ^ 0x55);
+        QVERIFY(!Kivi::SecureStore::decrypt(tampered, key, &plain));
+
+        HistoryStore history(dir.path() + "/history.sqlite");
+        QVERIFY(history.isValid());
+        TakeRecord first;
+        first.id = QStringLiteral("a-old");
+        first.ownerId = QStringLiteral("user-a");
+        first.orgId = QStringLiteral("org-1");
+        first.workspaceId = QStringLiteral("ws-1");
+        first.createdAt = QDateTime::fromString(QStringLiteral("2026-12-24T10:00:00.000Z"), Qt::ISODateWithMs);
+        first.rawText = QStringLiteral("old");
+        first.formattedText = QStringLiteral("old");
+        TakeRecord second = first;
+        second.id = QStringLiteral("a-new");
+        second.createdAt = QDateTime::fromString(QStringLiteral("2026-12-24T11:00:00.000Z"), Qt::ISODateWithMs);
+        second.workspaceId = QStringLiteral("ws-2");
+        second.formattedText = QStringLiteral("new");
+        TakeRecord other = first;
+        other.id = QStringLiteral("b-old");
+        other.ownerId = QStringLiteral("user-b");
+        QVERIFY(history.add(first));
+        QVERIFY(history.add(second));
+        QVERIFY(history.add(other));
+        history.setOwner(QStringLiteral("user-a"), QStringLiteral("org-1"), QStringLiteral("ws-1"));
+        QCOMPARE(history.count(), 2);
+        QCOMPARE(history.listForOwner(QStringLiteral("user-b")).size(), 1);
+        QVERIFY(history.purgeOwnerBefore(QStringLiteral("user-a"),
+                                         second.createdAt.addSecs(-1), QStringLiteral("org-1"),
+                                         QStringLiteral("ws-1"), false));
+        QCOMPARE(history.count(), 1);
+        QCOMPARE(history.list().first().toMap().value(QStringLiteral("id")).toString(),
+                 QStringLiteral("a-new"));
+        QVERIFY(history.clear());
+        QCOMPARE(history.count(), 0);
+        QCOMPARE(history.listForOwner(QStringLiteral("user-b")).size(), 1);
+        TakeRecord legacy = first;
+        legacy.id = QStringLiteral("legacy");
+        legacy.ownerId.clear();
+        history.setOwner(QString());
+        QVERIFY(history.add(legacy));
+        history.setOwner(QStringLiteral("user-a"), QStringLiteral("org-1"), QStringLiteral("ws-1"));
+        QVERIFY(history.claimUnclaimed(QStringLiteral("user-a"), QStringLiteral("org-1"),
+                                       QStringLiteral("ws-1")) >= 1);
+        QCOMPARE(history.listForOwner(QStringLiteral("user-a")).size(), 1);
+        QCOMPARE(history.listForOwner(QStringLiteral("user-a")).first().toMap().value(QStringLiteral("id")).toString(),
+                 QStringLiteral("legacy"));
+
+        Kivi::RetainedAudioStore audio(dir.path() + "/retained");
+        const QByteArray pcm(Kivi::kFrameBytes * 2, 'x');
+        QVERIFY(audio.save(QStringLiteral("take-old"), QStringLiteral("user-a"), pcm, 16000, 1,
+                           QJsonObject{{QStringLiteral("createdAt"), QStringLiteral("2026-12-24T10:00:00.000Z")}}));
+        QVERIFY(audio.save(QStringLiteral("take-new"), QStringLiteral("user-a"), pcm, 16000, 1,
+                           QJsonObject{{QStringLiteral("createdAt"), QStringLiteral("2026-12-24T11:00:00.000Z")}}));
+        QVERIFY(audio.save(QStringLiteral("take-b"), QStringLiteral("user-b"), pcm, 16000, 1,
+                           QJsonObject{{QStringLiteral("createdAt"), QStringLiteral("2026-12-24T10:00:00.000Z")}}));
+        const QDateTime cutoff = QDateTime::fromString(QStringLiteral("2026-12-24T10:30:00.000Z"),
+                                                       Qt::ISODateWithMs);
+        QCOMPARE(audio.purgeBefore(QStringLiteral("user-a"), cutoff), 1);
+        QVERIFY(!audio.contains(QStringLiteral("take-old")));
+        QVERIFY(audio.contains(QStringLiteral("take-new")));
+        QVERIFY(audio.contains(QStringLiteral("take-b")));
+        const QFileDevice::Permissions perms =
+            QFile::permissions(dir.path() + "/retained/take-new.wav");
+        QVERIFY((perms & (QFileDevice::ReadGroup | QFileDevice::ReadOther)) == 0);
+        QVERIFY(audio.clearOwner(QStringLiteral("user-a")));
+        QVERIFY(!audio.contains(QStringLiteral("take-new")));
+        QVERIFY(audio.contains(QStringLiteral("take-b")));
+
+        DeletionLedger ledger(dir.path() + "/deletion.sqlite");
+        QVERIFY(ledger.isValid());
+        QDateTime parsed;
+        QVERIFY(!DeletionLedger::parseUtcStrict(QStringLiteral("2026-12-24T10:00:00"), &parsed));
+        QVERIFY(DeletionLedger::parseUtcStrict(QStringLiteral("2026-12-24T10:00:00.123Z"), &parsed));
+        const QString org = QStringLiteral("01a01bd8-2cd7-7c19-be6e-59b037425827");
+        const QString ws = QStringLiteral("01a01bd8-2cea-7b61-95e4-7a640cf85023");
+        DeletionPurge accepted;
+        QVERIFY(!ledger.applyCompleted(QStringLiteral("u"), QStringLiteral("bad"), parsed,
+                                       QStringLiteral("not-a-guid"), QString(), &accepted));
+        QVERIFY(ledger.recordPreflight(QStringLiteral("u")));
+        QVERIFY(ledger.read(QStringLiteral("u")).reconciliationRequired);
+        QVERIFY(ledger.recordScheduled(QStringLiteral("u"), QStringLiteral("req"),
+                                       parsed.addDays(7), org, ws));
+        QVERIFY(!ledger.read(QStringLiteral("u")).reconciliationRequired);
+        QVERIFY(ledger.recordCancelled(QStringLiteral("u")));
+        QVERIFY(ledger.read(QStringLiteral("u")).pendingId.isEmpty());
+        QVERIFY(ledger.applyCompleted(QStringLiteral("u"), QStringLiteral("del-1"), parsed, org, ws,
+                                      &accepted));
+        QCOMPARE(accepted.id, QStringLiteral("del-1"));
+        QVERIFY(!accepted.accountWide);
+        QVERIFY(ledger.read(QStringLiteral("u")).hasPurgeOwed());
+        accepted = DeletionPurge();
+        QVERIFY(ledger.applyCompleted(QStringLiteral("u"), QStringLiteral("del-1"), parsed, org, ws,
+                                      &accepted));
+        QVERIFY(accepted.id.isEmpty());
+        accepted = DeletionPurge();
+        QVERIFY(ledger.applyCompleted(QStringLiteral("u"), QStringLiteral("del-2"), parsed.addSecs(1),
+                                      QString(), QString(), &accepted));
+        QCOMPARE(accepted.id, QStringLiteral("del-2"));
+        QVERIFY(accepted.accountWide);
+        QCOMPARE(ledger.owedPurges().size(), 1);
+        QVERIFY(ledger.markWipeOwed(QStringLiteral("u"), QStringLiteral("del-2")));
+        QVERIFY(ledger.wipeOwedOwners().contains(QStringLiteral("u")));
+        QVERIFY(ledger.finishPurge(QStringLiteral("u"), QStringLiteral("del-2")));
+        QVERIFY(ledger.owedPurges().isEmpty());
+        QVERIFY(ledger.clearWipeOwed(QStringLiteral("u"), QStringLiteral("del-2")));
+        QVERIFY(!ledger.wipeOwedOwners().contains(QStringLiteral("u")));
+    }
+
+    void clipboardEncryptionAndOwnerPurge() {
+        QTemporaryDir dir;
+        ScopedEnv dataEnv("KIVI_DATA_DIR", (dir.path() + "/data").toUtf8());
+        ScopedEnv disableSecrets("KIVI_DISABLE_SECRET_SERVICE", "1");
+        const QString path = dir.path() + "/clipboard-history.json";
+        Kivi::ClipboardHistory clipboard(path);
+        clipboard.setOwner(QStringLiteral("user-a"));
+        clipboard.recordText(QStringLiteral("secret alpha"), QStringLiteral("kivi"));
+        QFile stored(path);
+        QVERIFY(stored.open(QIODevice::ReadOnly));
+        const QByteArray raw = stored.readAll();
+        stored.close();
+        QVERIFY(Kivi::SecureStore::isEncrypted(raw));
+        QVERIFY(!raw.contains("secret alpha"));
+        Kivi::ClipboardHistory reloaded(path);
+        reloaded.setOwner(QStringLiteral("user-a"));
+        QCOMPARE(reloaded.count(), 1);
+        QCOMPARE(reloaded.rows().first().toMap().value(QStringLiteral("text")).toString(),
+                 QStringLiteral("secret alpha"));
+        const QDateTime future = QDateTime::currentDateTimeUtc().addSecs(5);
+        QVERIFY(reloaded.purgeOwnerBefore(QStringLiteral("someone-else"), future));
+        QVERIFY(QFile::exists(path));
+        QVERIFY(reloaded.purgeOwnerBefore(QStringLiteral("user-a"), future));
+        QVERIFY(!QFile::exists(path));
+        QCOMPARE(reloaded.count(), 0);
+    }
+
+    void pasteSafetyHelpers() {
+        QCOMPARE(parseClipboardTypes(QByteArrayLiteral("text/plain\nimage/png\ntext/plain\n")).size(), 2);
+        ActiveWindow passwordManager;
+        passwordManager.className = QStringLiteral("org.keepassxc.KeePassXC");
+        passwordManager.valid = true;
+        QVERIFY(isSensitivePasteTarget(passwordManager));
+        ActiveWindow terminal;
+        terminal.className = QStringLiteral("kitty");
+        terminal.title = QStringLiteral("shell");
+        terminal.valid = true;
+        QVERIFY(!isSensitivePasteTarget(terminal));
+        ActiveWindow titleOnly;
+        titleOnly.title = QStringLiteral("Enter your password");
+        titleOnly.valid = true;
+        QVERIFY(isSensitivePasteTarget(titleOnly));
+        ActiveWindow expected;
+        expected.className = QStringLiteral("firefox");
+        expected.title = QStringLiteral("Compose");
+        expected.pid = 4242;
+        expected.valid = true;
+        ActiveWindow current = expected;
+        QVERIFY(pasteTargetsMatch(expected, current));
+        current.pid = 4243;
+        QVERIFY(!pasteTargetsMatch(expected, current));
+        current = expected;
+        current.className = QStringLiteral("chromium");
+        QVERIFY(!pasteTargetsMatch(expected, current));
+    }
+
+    void dictationReplayAndSuspectFinal() {
+        QWebSocketServer server(QStringLiteral("kivi-replay"), QWebSocketServer::NonSecureMode);
+        QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+        DictationConfig config;
+        config.wsUrl = QStringLiteral("ws://127.0.0.1:%1/v1/dictate/stream").arg(server.serverPort());
+        config.bearer = QStringLiteral("replay-token");
+        config.replayTakeId = QStringLiteral("12345678-1234-5678-9abc-def012345678");
+        config.replayPcm = QByteArray(Kivi::kFrameBytes * 2, 'z');
+        FakeAudioCapture capture;
+        DictationSession session(config, &capture);
+        QSignalSpy finalSpy(&session, &DictationSession::finalReceived);
+        QSignalSpy failedSpy(&session, &DictationSession::failed);
+        QString contextTakeId;
+        bool sawProtocolProblem = false;
+        QObject::connect(&server, &QWebSocketServer::newConnection, &session, [&] {
+            QWebSocket *ws = server.nextPendingConnection();
+            ws->sendTextMessage(QStringLiteral(
+                "{\"type\":\"ack\",\"session_id\":\"sess-replay\",\"audio_protocols\":[\"addressed_pcm_v1\"]}"));
+            QObject::connect(ws, &QWebSocket::textMessageReceived, &session, [&, ws](const QString &text) {
+                const QJsonObject object = QJsonDocument::fromJson(text.toUtf8()).object();
+                const QString type = object.value(QStringLiteral("type")).toString();
+                if (type == QLatin1String("context")) {
+                    contextTakeId = object.value(QStringLiteral("client_take_id")).toString();
+                    ws->sendTextMessage(QStringLiteral(
+                        "{\"type\":\"ready\",\"session_id\":\"sess-replay\",\"audio_protocol\":\"addressed_pcm_v1\","
+                        "\"socket_generation\":1,\"replay_from_sequence\":0}"));
+                } else if (type == QLatin1String("end_of_speech")) {
+                    const QJsonObject manifest = object.value(QStringLiteral("audio_manifest")).toObject();
+                    if (manifest.value(QStringLiteral("frame_count")).toInt() != 2)
+                        sawProtocolProblem = true;
+                    ws->sendTextMessage(QString::fromUtf8(QJsonDocument(QJsonObject{
+                        {QStringLiteral("type"), QStringLiteral("audio_complete")},
+                        {QStringLiteral("socket_generation"), 1},
+                        {QStringLiteral("frame_count"), manifest.value(QStringLiteral("frame_count")).toInt()},
+                        {QStringLiteral("pcm_sha256"), manifest.value(QStringLiteral("pcm_sha256")).toString()},
+                    }).toJson(QJsonDocument::Compact)));
+                    ws->sendTextMessage(QString::fromUtf8(QJsonDocument(QJsonObject{
+                        {QStringLiteral("type"), QStringLiteral("final")},
+                        {QStringLiteral("formatted_text"), QStringLiteral("polished")},
+                        {QStringLiteral("raw_transcript"), QStringLiteral("raw")},
+                        {QStringLiteral("formatting_degraded"), true},
+                        {QStringLiteral("output_suspect"), true},
+                    }).toJson(QJsonDocument::Compact)));
+                }
+            });
+        });
+        session.start();
+        QTRY_VERIFY_WITH_TIMEOUT(finalSpy.count() + failedSpy.count() >= 1, 5000);
+        QVERIFY2(failedSpy.isEmpty(), qPrintable(session.errorMessage()));
+        QVERIFY(!capture.started);
+        QVERIFY(!sawProtocolProblem);
+        QCOMPARE(contextTakeId, config.replayTakeId);
+        QCOMPARE(finalSpy.first().at(0).toString(), QStringLiteral("polished"));
+        QCOMPARE(finalSpy.first().at(1).toString(), QStringLiteral("raw"));
+        QCOMPARE(finalSpy.first().at(4).toBool(), true);
+        QCOMPARE(finalSpy.first().at(5).toBool(), true);
+    }
+
+    void dictationReconnectsAndReplays() {
+        QWebSocketServer server(QStringLiteral("kivi-reconnect"), QWebSocketServer::NonSecureMode);
+        QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+        DictationConfig config;
+        config.wsUrl = QStringLiteral("ws://127.0.0.1:%1/v1/dictate/stream").arg(server.serverPort());
+        config.bearer = QStringLiteral("reconnect-token");
+        FakeAudioCapture capture;
+        DictationSession session(config, &capture);
+        QSignalSpy finalSpy(&session, &DictationSession::finalReceived);
+        QSignalSpy failedSpy(&session, &DictationSession::failed);
+        int connections = 0;
+        bool firstAborted = false;
+        bool sawEos = false;
+        int eosGeneration = -1;
+        quint64 expectedSequence = 0;
+        QByteArray replayPcm;
+        QObject::connect(&server, &QWebSocketServer::newConnection, &session, [&] {
+            QWebSocket *ws = server.nextPendingConnection();
+            const int connection = ++connections;
+            const int generation = connection;
+            ws->sendTextMessage(QString::fromUtf8(QJsonDocument(QJsonObject{
+                {QStringLiteral("type"), QStringLiteral("ack")},
+                {QStringLiteral("session_id"), QStringLiteral("sess-reconnect")},
+                {QStringLiteral("audio_protocols"), QJsonArray{QStringLiteral("addressed_pcm_v1")}},
+            }).toJson(QJsonDocument::Compact)));
+            QObject::connect(ws, &QWebSocket::textMessageReceived, &session,
+                             [&, ws, generation](const QString &text) {
+                const QJsonObject object = QJsonDocument::fromJson(text.toUtf8()).object();
+                const QString type = object.value(QStringLiteral("type")).toString();
+                if (type == QLatin1String("context")) {
+                    ws->sendTextMessage(QString::fromUtf8(QJsonDocument(QJsonObject{
+                        {QStringLiteral("type"), QStringLiteral("ready")},
+                        {QStringLiteral("session_id"), QStringLiteral("sess-reconnect")},
+                        {QStringLiteral("audio_protocol"), QStringLiteral("addressed_pcm_v1")},
+                        {QStringLiteral("socket_generation"), generation},
+                        {QStringLiteral("replay_from_sequence"), 0},
+                    }).toJson(QJsonDocument::Compact)));
+                } else if (type == QLatin1String("end_of_speech") && generation == 2) {
+                    sawEos = true;
+                    const QJsonObject manifest = object.value(QStringLiteral("audio_manifest")).toObject();
+                    eosGeneration = manifest.value(QStringLiteral("socket_generation")).toInt();
+                    ws->sendTextMessage(QString::fromUtf8(QJsonDocument(QJsonObject{
+                        {QStringLiteral("type"), QStringLiteral("audio_complete")},
+                        {QStringLiteral("socket_generation"), generation},
+                        {QStringLiteral("frame_count"), manifest.value(QStringLiteral("frame_count")).toInt()},
+                        {QStringLiteral("pcm_sha256"), manifest.value(QStringLiteral("pcm_sha256")).toString()},
+                    }).toJson(QJsonDocument::Compact)));
+                    ws->sendTextMessage(QString::fromUtf8(QJsonDocument(QJsonObject{
+                        {QStringLiteral("type"), QStringLiteral("final")},
+                        {QStringLiteral("formatted_text"), QStringLiteral("reconnected")},
+                        {QStringLiteral("raw_transcript"), QStringLiteral("reconnected raw")},
+                        {QStringLiteral("formatting_degraded"), false},
+                        {QStringLiteral("output_suspect"), false},
+                    }).toJson(QJsonDocument::Compact)));
+                }
+            });
+            QObject::connect(ws, &QWebSocket::binaryMessageReceived, &session,
+                             [&, ws, connection](const QByteArray &packet) {
+                const quint32 generation = qFromBigEndian<quint32>(packet.constData() + 20);
+                const quint64 first = qFromBigEndian<quint64>(packet.constData() + 24);
+                const quint16 frames = qFromBigEndian<quint16>(packet.constData() + 32);
+                if (connection == 1) {
+                    if (!firstAborted) {
+                        firstAborted = true;
+                        ws->abort();
+                    }
+                    return;
+                }
+                expectedSequence += frames;
+                if (first != expectedSequence - frames || generation != 2)
+                    sawEos = false;
+                replayPcm.append(packet.mid(34));
+            });
+        });
+        session.start();
+        capture.feed(QByteArray(Kivi::kFrameBytes * 2, 'a'));
+        QTRY_VERIFY_WITH_TIMEOUT(firstAborted, 4000);
+        QTRY_VERIFY_WITH_TIMEOUT(connections >= 2 && expectedSequence >= 2, 4000);
+        capture.feed(QByteArray(Kivi::kFrameBytes, 'b'));
+        session.stop();
+        QTRY_VERIFY_WITH_TIMEOUT(finalSpy.count() + failedSpy.count() >= 1, 5000);
+        QVERIFY2(failedSpy.isEmpty(), qPrintable(session.errorMessage()));
+        QVERIFY(sawEos);
+        QCOMPARE(eosGeneration, 2);
+        QCOMPARE(replayPcm.size(), Kivi::kFrameBytes * 3);
+        QCOMPARE(replayPcm.left(Kivi::kFrameBytes * 2), QByteArray(Kivi::kFrameBytes * 2, 'a'));
+        QCOMPARE(replayPcm.mid(Kivi::kFrameBytes * 2), QByteArray(Kivi::kFrameBytes, 'b'));
+    }
+
+    void dictationRepairsMissingRange() {
+        QWebSocketServer server(QStringLiteral("kivi-repair"), QWebSocketServer::NonSecureMode);
+        QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+        DictationConfig config;
+        config.wsUrl = QStringLiteral("ws://127.0.0.1:%1/v1/dictate/stream").arg(server.serverPort());
+        config.bearer = QStringLiteral("repair-token");
+        FakeAudioCapture capture;
+        DictationSession session(config, &capture);
+        QSignalSpy finalSpy(&session, &DictationSession::finalReceived);
+        QSignalSpy failedSpy(&session, &DictationSession::failed);
+        int eosCount = 0;
+        bool resentMissingFrame = false;
+        QObject::connect(&server, &QWebSocketServer::newConnection, &session, [&] {
+            QWebSocket *ws = server.nextPendingConnection();
+            ws->sendTextMessage(QStringLiteral(
+                "{\"type\":\"ack\",\"session_id\":\"sess-repair\",\"audio_protocols\":[\"addressed_pcm_v1\"]}"));
+            QObject::connect(ws, &QWebSocket::textMessageReceived, &session, [&, ws](const QString &text) {
+                const QJsonObject object = QJsonDocument::fromJson(text.toUtf8()).object();
+                const QString type = object.value(QStringLiteral("type")).toString();
+                if (type == QLatin1String("context")) {
+                    ws->sendTextMessage(QStringLiteral(
+                        "{\"type\":\"ready\",\"session_id\":\"sess-repair\",\"audio_protocol\":\"addressed_pcm_v1\","
+                        "\"socket_generation\":1,\"replay_from_sequence\":0}"));
+                } else if (type == QLatin1String("end_of_speech")) {
+                    ++eosCount;
+                    const QJsonObject manifest = object.value(QStringLiteral("audio_manifest")).toObject();
+                    if (eosCount == 1) {
+                        ws->sendTextMessage(QStringLiteral(
+                            "{\"type\":\"audio_incomplete\",\"socket_generation\":1,"
+                            "\"missing_ranges\":[{\"first\":1,\"last\":1}]}"));
+                    } else {
+                        ws->sendTextMessage(QString::fromUtf8(QJsonDocument(QJsonObject{
+                            {QStringLiteral("type"), QStringLiteral("audio_complete")},
+                            {QStringLiteral("socket_generation"), 1},
+                            {QStringLiteral("frame_count"), manifest.value(QStringLiteral("frame_count")).toInt()},
+                            {QStringLiteral("pcm_sha256"), manifest.value(QStringLiteral("pcm_sha256")).toString()},
+                        }).toJson(QJsonDocument::Compact)));
+                        ws->sendTextMessage(QStringLiteral(
+                            "{\"type\":\"final\",\"formatted_text\":\"repaired\","
+                            "\"raw_transcript\":\"repaired raw\",\"formatting_degraded\":false,"
+                            "\"output_suspect\":false}"));
+                    }
+                }
+            });
+            QObject::connect(ws, &QWebSocket::binaryMessageReceived, &session, [&](const QByteArray &packet) {
+                const quint64 first = qFromBigEndian<quint64>(packet.constData() + 24);
+                const quint16 frames = qFromBigEndian<quint16>(packet.constData() + 32);
+                if (first == 1 && frames == 1)
+                    resentMissingFrame = true;
+            });
+        });
+        session.start();
+        capture.feed(QByteArray(Kivi::kFrameBytes * 2, 'r'));
+        session.stop();
+        QTRY_VERIFY_WITH_TIMEOUT(finalSpy.count() + failedSpy.count() >= 1, 5000);
+        QVERIFY2(failedSpy.isEmpty(), qPrintable(session.errorMessage()));
+        QCOMPARE(finalSpy.count(), 1);
+        QCOMPARE(finalSpy.first().at(0).toString(), QStringLiteral("repaired"));
+        QVERIFY(resentMissingFrame);
+        QCOMPARE(eosCount, 2);
+    }
+
+    void dictationLateFinalRecovery() {
+        QWebSocketServer server(QStringLiteral("kivi-latefinal"), QWebSocketServer::NonSecureMode);
+        QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+        FakeJsonServer rest;
+        int polls = 0;
+        rest.respond = [&](const FakeJsonServer::Request &request) {
+            if (!request.path.contains("/v1/sessions/sess-late/final"))
+                return FakeJsonServer::Response{404, QByteArrayLiteral("{}")};
+            ++polls;
+            if (polls == 1)
+                return FakeJsonServer::Response{
+                    200, QByteArrayLiteral("{\"state\":\"in_progress\",\"retry_after_ms\":500}")};
+            return FakeJsonServer::Response{
+                200,
+                QByteArrayLiteral("{\"state\":\"completed\",\"session_id\":\"sess-late\","
+                                  "\"formatted_text\":\"recovered text\",\"raw_transcript\":\"recovered raw\","
+                                  "\"formatting_degraded\":false,\"output_suspect\":false}")};
+        };
+        DictationConfig config;
+        config.wsUrl = QStringLiteral("ws://127.0.0.1:%1/v1/dictate/stream").arg(server.serverPort());
+        config.restBaseUrl = rest.url().toString();
+        config.bearer = QStringLiteral("late-token");
+        FakeAudioCapture capture;
+        DictationSession session(config, &capture);
+        QSignalSpy finalSpy(&session, &DictationSession::finalReceived);
+        QSignalSpy failedSpy(&session, &DictationSession::failed);
+        QObject::connect(&server, &QWebSocketServer::newConnection, &session, [&] {
+            QWebSocket *ws = server.nextPendingConnection();
+            ws->sendTextMessage(QStringLiteral(
+                "{\"type\":\"ack\",\"session_id\":\"sess-late\",\"audio_protocols\":[\"addressed_pcm_v1\"]}"));
+            QObject::connect(ws, &QWebSocket::textMessageReceived, &session, [&, ws](const QString &text) {
+                const QJsonObject object = QJsonDocument::fromJson(text.toUtf8()).object();
+                const QString type = object.value(QStringLiteral("type")).toString();
+                if (type == QLatin1String("context")) {
+                    ws->sendTextMessage(QStringLiteral(
+                        "{\"type\":\"ready\",\"session_id\":\"sess-late\",\"audio_protocol\":\"addressed_pcm_v1\","
+                        "\"socket_generation\":1,\"replay_from_sequence\":0}"));
+                } else if (type == QLatin1String("end_of_speech")) {
+                    const QJsonObject manifest = object.value(QStringLiteral("audio_manifest")).toObject();
+                    ws->sendTextMessage(QString::fromUtf8(QJsonDocument(QJsonObject{
+                        {QStringLiteral("type"), QStringLiteral("audio_complete")},
+                        {QStringLiteral("socket_generation"), 1},
+                        {QStringLiteral("frame_count"), manifest.value(QStringLiteral("frame_count")).toInt()},
+                        {QStringLiteral("pcm_sha256"), manifest.value(QStringLiteral("pcm_sha256")).toString()},
+                    }).toJson(QJsonDocument::Compact)));
+                    ws->close(QWebSocketProtocol::CloseCodeNormal);
+                }
+            });
+        });
+        session.start();
+        capture.feed(QByteArray(Kivi::kFrameBytes, 'c'));
+        session.stop();
+        QTRY_VERIFY_WITH_TIMEOUT(finalSpy.count() + failedSpy.count() >= 1, 7000);
+        QVERIFY2(failedSpy.isEmpty(), qPrintable(session.errorMessage()));
+        QCOMPARE(finalSpy.count(), 1);
+        QCOMPARE(finalSpy.first().at(0).toString(), QStringLiteral("recovered text"));
+        QCOMPARE(finalSpy.first().at(1).toString(), QStringLiteral("recovered raw"));
+        QCOMPARE(finalSpy.first().at(4).toBool(), false);
+        QCOMPARE(finalSpy.first().at(5).toBool(), false);
+        QVERIFY(polls >= 2);
+        bool sawAuth = false;
+        for (const FakeJsonServer::Request &request : rest.requests) {
+            if (request.path.contains("/v1/sessions/sess-late/final")
+                && request.headers.value("authorization") == "Bearer late-token")
+                sawAuth = true;
+        }
+        QVERIFY(sawAuth);
+    }
+};
+
+QTEST_MAIN(KiviTests)
+#include "kivi_tests.moc"

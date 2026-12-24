@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Kivi
+Comment=Voice dictation with your Sarvam account
+Exec=kivi
+TryExec=kivi
+Icon=kivi
+Terminal=false
+Categories=Utility;
+Keywords=dictation;voice;speech;transcription;
+StartupWMClass=kivi

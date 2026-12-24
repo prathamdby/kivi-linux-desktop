@@ -1,0 +1,54 @@
+#!/bin/bash
+
+# omarchy:summary=Install and configure Kivi dictation
+# omarchy:examples=omarchy default dictation kivi
+
+set -e
+
+if omarchy-cmd-missing kivi; then
+  echo "Kivi is not installed. Install the kivi package first." >&2
+  exit 1
+fi
+
+# Omarchy's default menu only lists backends shipped with the omarchy package.
+# Add a user extension row so Kivi appears under Setup > Defaults > Dictation.
+extension="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/extensions/omarchy-menu.jsonc"
+row='  "setup.default.dictation.kivi": {"icon":"","label":"Kivi","checked":"[[ \"$(omarchy-default-dictation)\" == \"kivi\" ]]","action":"omarchy-default-dictation kivi"},'
+if [[ ! -s $extension ]]; then
+  mkdir -p "${extension%/*}"
+  printf '{\n%s\n}\n' "$row" > "$extension"
+elif ! grep -q '^[[:space:]]*"setup\.default\.dictation\.kivi"' "$extension"; then
+  tmp=$(mktemp "$extension.XXXXXX")
+  trap 'rm -f "$tmp"' EXIT
+  ROW="$row" awk '
+    { lines[NR] = $0 }
+    END {
+      close_at = 0
+      for (i = NR; i >= 1; i--) {
+        if (lines[i] ~ /^[[:space:]]*}[[:space:]]*$/) { close_at = i; break }
+      }
+      if (close_at == 0) {
+        print "omarchy-menu.jsonc has no closing brace" > "/dev/stderr"
+        exit 1
+      }
+      prev = 0
+      for (i = close_at - 1; i >= 1; i--) {
+        if (lines[i] ~ /^[[:space:]]*$/ || lines[i] ~ /^[[:space:]]*\/\//) continue
+        prev = i
+        break
+      }
+      for (i = 1; i < close_at; i++) {
+        if (i == prev && lines[i] !~ /[{,][[:space:]]*$/) lines[i] = lines[i] ","
+        print lines[i]
+      }
+      print ENVIRON["ROW"]
+      for (i = close_at; i <= NR; i++) print lines[i]
+    }
+  ' "$extension" > "$tmp"
+  mv -f "$tmp" "$extension"
+  trap - EXIT
+fi
+
+omarchy-dictation-use kivi
+omarchy-restart-hyprctl
+omarchy-notification-send -g  "Kivi Dictation Ready" "Open Kivi to sign in to Sarvam, then dictate with Alt+Space or hold Right Alt." -t 10000
