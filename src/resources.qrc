@@ -2,6 +2,7 @@
     <qresource prefix="/">
         <file alias="Main.qml">Main.qml</file>
         <file alias="Keycap.qml">Keycap.qml</file>
+        <file alias="PrimaryButton.qml">PrimaryButton.qml</file>
         <file alias="RecordWave.qml">RecordWave.qml</file>
         <file alias="brand/kivi-app-icon.png">../share/brand/kivi-app-icon-256.png</file>
         <file alias="brand/google.png">../share/brand/google.png</file>

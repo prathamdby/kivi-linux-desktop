@@ -21,7 +21,7 @@ Kivi is an unofficial native Linux voice-dictation app built with C++ and Qt Qui
 
 ## Screenshots
 
-Screenshots use a fictional demo account and demo data; no real account information is included.
+Screenshots use the dark appearance and a fictional demo account and demo data; no real account information is included.
 
 | | |
 |---|---|
