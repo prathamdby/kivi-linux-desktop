@@ -6,7 +6,7 @@ Kivi is an unofficial native Linux voice-dictation app built with C++ and Qt Qui
 
 ## Features
 
-- **Dictation.** Toggle recording with Alt+Space or hold Right Alt. The Record page shows the live transcript and covers the language hint, style preset, microphone, idle timeout, and auto-paste. Press Escape to cancel.
+- **Dictation.** Toggle recording with Alt+Space or hold Right Alt. The Record page shows the live transcript. Settings cover the language hint, style preset, microphone, idle timeout, and auto-paste. Press Escape to cancel.
 - **Hey Kivi edit.** Select text in another app and press Super+Alt+E. Kivi edits the selection from a spoken instruction and skips passwords and sensitive fields.
 - **Pill and sounds.** The floating pill can stay visible, appear only while talking, or stay hidden. Pin it to the top or bottom of the active screen and adjust its size. Optional tones mark start, stop, completion, errors, and blocked actions.
 - **Audio when dictating.** Choose whether background music and video keep playing, lower volume, mute, pause MPRIS players, or run through the bass-heavy muffle filter.
@@ -15,7 +15,7 @@ Kivi is an unofficial native Linux voice-dictation app built with C++ and Qt Qui
 - **Memory.** Review what Kivi remembers from your corrections and dictionary. Forget or restore entries and toggle learning from corrections.
 - **Spoken shortcuts.** Say a trigger and Kivi types the replacement. Shortcuts sync with your Sarvam account and have an account-defined active limit.
 - **Styles.** Set writing styles per app, choose original script or roman letters, and add up to six custom rules. Styles sync with your Sarvam account.
-- **Privacy & data.** Incognito stops saving new data and turns off when Kivi restarts. Zero data retention and device-only memory controls limit what stays on the PC. Schedule deletion of dictation data from Sarvam's servers in 7 days.
+- **Privacy & data.** Incognito stops saving new data and turns off when Kivi restarts. Zero data retention and device-only memory keep new history and learned memory on this PC instead of on the server. Schedule deletion of dictation data from Sarvam's servers in 7 days.
 - **Plan and usage.** Shows your plan, weekly or monthly word usage, words remaining, reset date, plan benefits, and any active license. Usage also appears in the sidebar account area and refreshes after dictations and on demand.
 - **Omarchy and Hyprland integration.** Kivi follows the Omarchy theme and light or dark appearance, uses Hyprland for active-window detection and pill placement, and ships a dictation provider adapter for Omarchy.
 

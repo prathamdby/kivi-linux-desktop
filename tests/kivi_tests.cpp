@@ -734,6 +734,22 @@ private slots:
         QCOMPARE(granted.licenceText(), QStringLiteral("Active until 10 Jan 2027"));
         QCOMPARE(granted.licenceNote(), QStringLiteral("This license is on Acme. Switch to it to use Pro."));
 
+        const QJsonObject personalGrant{
+            {QStringLiteral("plan"), QStringLiteral("pro")},
+            {QStringLiteral("grant_applies_to_session"), false},
+            {QStringLiteral("grant"), QJsonObject{{QStringLiteral("expires_at"), QStringLiteral("2027-01-10T10:00:00Z")}}}};
+        const Kivi::PlanUsage personal = Kivi::applyEntitlement(Kivi::parseUsage(weekly), personalGrant);
+        QVERIFY(personal.hasGrant);
+        QCOMPARE(personal.licenceNote(), QStringLiteral("This license is on your personal account. Switch to it to use Pro."));
+
+        const QJsonObject disabled{{QStringLiteral("disabled"), true}};
+        QCOMPARE(Kivi::parseUsage(disabled).resetLine(),
+                 QStringLiteral("This account is turned off. Contact Sarvam support to turn it back on."));
+        const QJsonObject orgDisabled{{QStringLiteral("allowed"), false},
+                                      {QStringLiteral("reason"), QStringLiteral("org_disabled")}};
+        QCOMPARE(Kivi::parseUsage(orgDisabled).resetLine(),
+                 QStringLiteral("This account is turned off. Contact Sarvam support to turn it back on."));
+
         const QJsonObject blocked{{QStringLiteral("allowed"), false},
                                   {QStringLiteral("reason"), QStringLiteral("weekly_word_limit_exceeded")},
                                   {QStringLiteral("weekly_word_limit"), 1000},

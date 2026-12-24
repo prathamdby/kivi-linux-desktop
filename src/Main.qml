@@ -5196,7 +5196,7 @@ ApplicationWindow {
             Repeater {
                 model: [
                     { keys: "Space", action: qsTr("Start or stop dictation") },
-                    { keys: "1 through 8", action: qsTr("Record, history, settings, shortcuts, dictionary, memory, styles, clipboard") },
+                    { keys: "1-8", action: qsTr("Record, history, settings, shortcuts, dictionary, memory, styles, clipboard") },
                     { keys: "Esc", action: qsTr("Cancel dictation") },
                     { keys: "Alt+Space", action: qsTr("Toggle dictation in any app") },
                     { keys: "Right Alt", action: qsTr("Hold to talk in any app") },
