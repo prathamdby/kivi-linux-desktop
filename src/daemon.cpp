@@ -2571,9 +2571,6 @@ void KiviDaemon::beginSession(const QString &bearer) {
         if (focus == Kivi::SensitiveFocus::Sensitive) {
             voiceTarget.sensitive = true;
             voiceEligible = false;
-        } else if (focus == Kivi::SensitiveFocus::Unknown) {
-            voiceTarget.sensitiveUnverified = true;
-            voiceEligible = false;
         }
     }
     m_voiceSendEligible = voiceEligible && !m_voiceSendTrigger.isEmpty();

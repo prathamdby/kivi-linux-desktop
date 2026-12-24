@@ -402,7 +402,7 @@
   "Your dictation data was deleted, but Kivi couldn't remove all of it from this PC. Kivi will retry at the next start or sign-in.": "Dine dikteringsdata blev slettet, men Kivi kunne ikke fjerne dem alle fra denne pc. Kivi prøver igen ved næste start eller login.",
   "Your failed recordings couldn't all be removed from this PC. Kivi will retry at the next start.": "Dine fejlede optagelser kunne ikke alle fjernes fra denne pc. Kivi prøver igen ved næste start.",
   "Voice send": "Stemmeafsendelse",
-  "Say the trigger word at the end of a dictation to paste the text without the trigger. Requires auto-paste and an accessible focused field.": "Sig triggerordet til slut i en diktering for at indsætte teksten uden triggerordet. Kræver automatisk indsæt og et tilgængeligt fokuseret felt.",
+  "Say the trigger word at the end of a dictation to paste the text without the trigger. Requires auto-paste.": "Sig triggerordet til slut i en diktering for at indsætte teksten uden triggerordet. Kræver automatisk indsæt.",
   "Trigger word": "Triggerord",
   "Word or short phrase that ends a dictation": "Ord eller kort sætning, der afslutter en diktering",
   "send": "send",

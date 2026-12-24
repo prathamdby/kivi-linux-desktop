@@ -967,9 +967,6 @@ private slots:
         target.sensitive = true;
         QVERIFY(!Kivi::voiceSendEligible(settings, target, context));
         target.sensitive = false;
-        target.sensitiveUnverified = true;
-        QVERIFY(!Kivi::voiceSendEligible(settings, target, context));
-        target.sensitiveUnverified = false;
         target.terminal = true;
         QVERIFY(Kivi::voiceSendEligible(settings, target, context));
         context.editMode = true;
@@ -3916,14 +3913,22 @@ private slots:
         clearWtype();
         QVERIFY(write(clipboardFile, "previous"));
         result = pasteToActiveApp(QStringLiteral("secret"), true, target, false, options);
-        QVERIFY(!result.ok);
-        QCOMPARE(result.code, QStringLiteral("sensitive_unverified"));
-        QVERIFY(!QFile::exists(wtypeLog));
+        QVERIFY(result.ok);
+        QVERIFY(result.pasted);
+        QVERIFY(result.submitted);
+        QCOMPARE(result.code, QStringLiteral("pasted"));
         QCOMPARE(readText(clipboardFile), QStringLiteral("previous"));
+        wtypeLines = readText(wtypeLog).split('\n', Qt::SkipEmptyParts);
+        QCOMPARE(wtypeLines.size(), 2);
+        QCOMPARE(wtypeLines.at(1), QStringLiteral("-k Return"));
+        clearWtype();
         result = pasteToActiveApp(QString(), true, target, false, options);
-        QVERIFY(!result.ok);
-        QCOMPARE(result.code, QStringLiteral("sensitive_unverified"));
-        QVERIFY(!QFile::exists(wtypeLog));
+        QVERIFY(result.ok);
+        QVERIFY(result.submitted);
+        QCOMPARE(result.code, QStringLiteral("sent"));
+        wtypeLines = readText(wtypeLog).split('\n', Qt::SkipEmptyParts);
+        QCOMPARE(wtypeLines.size(), 1);
+        QCOMPARE(wtypeLines.first(), QStringLiteral("-k Return"));
         atspi.mock.setFocused(true);
 
         clearWtype();

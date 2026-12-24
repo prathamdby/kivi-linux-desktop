@@ -66,8 +66,7 @@ struct PasteResult {
     bool restored = false;
     bool payloadOnClipboard = false;
     // pasted, copied, sent, target_changed, target_unverified, sensitive_target,
-    // sensitive_unverified, terminal_target, clipboard_failed, empty,
-    // paste_failed, return_failed
+    // terminal_target, clipboard_failed, empty, paste_failed, return_failed
     QString code;
     QString message;
     QString destination;

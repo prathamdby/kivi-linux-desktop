@@ -24,7 +24,6 @@ struct VoiceSendTarget {
     bool hasClass = false;
     bool self = false;
     bool sensitive = false;
-    bool sensitiveUnverified = false;
     bool terminal = false;
 };
 

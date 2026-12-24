@@ -123,7 +123,7 @@ bool voiceSendEligible(const VoiceSendSettings &settings, const VoiceSendTarget 
         return false;
     if (!target.valid || !target.hasAddress || !target.hasPid || !target.hasTitle || !target.hasClass)
         return false;
-    if (target.self || target.sensitive || target.sensitiveUnverified)
+    if (target.self || target.sensitive)
         return false;
     if (context.editMode || context.retry || context.unsafe)
         return false;
