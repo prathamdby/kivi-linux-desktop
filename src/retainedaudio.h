@@ -79,10 +79,12 @@ public:
     // saved with the signed-out owner). Returns false if any deletion failed.
     bool clearOwner(const QString &ownerId);
 
-    // Deletes this owner's takes created strictly before `beforeUtc`. Returns
-    // the number removed, or -1 when one or more files could not be deleted
-    // (lastError explains which failure; remaining files stay enumerable).
-    int purgeBefore(const QString &ownerId, const QDateTime &beforeUtc);
+    // Deletes this owner's takes created strictly before `beforeUtc`, narrowed
+    // to an org or workspace when one is given. Returns the number removed, or
+    // -1 when one or more files could not be deleted (lastError explains which
+    // failure; remaining files stay enumerable).
+    int purgeBefore(const QString &ownerId, const QDateTime &beforeUtc, const QString &orgId = {},
+                    const QString &workspaceId = {});
 
     // Deletes every identifiable take in the store (turning retention off).
     bool clearAll();
