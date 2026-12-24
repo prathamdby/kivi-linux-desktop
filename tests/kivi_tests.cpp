@@ -3809,10 +3809,14 @@ private slots:
         app.service.finalFor = nullptr;
         app.service.sawContext = false;
         QVERIFY(app.call("take_retry", {{"id", takeId}}));
-        if (fromRecording)
+        if (fromRecording) {
             QTRY_VERIFY_WITH_TIMEOUT(app.service.sawContext, 4000);
-        else
+            app.service.client->sendTextMessage(
+                QStringLiteral(R"({"type":"interim","segment_idx":0,"text":"Deleted words"})"));
+            QTRY_COMPARE_WITH_TIMEOUT(app.state().value("partial").toString(), QStringLiteral("Deleted words"), 4000);
+        } else {
             QTRY_COMPARE_WITH_TIMEOUT(app.sarvam.count("/v1/format-preview"), 1, 4000);
+        }
         privacy = compactJson(
             {{"latest_completed_deletion",
               QJsonObject{{"id", "receipt-4"},
@@ -3822,9 +3826,44 @@ private slots:
         QVERIFY(app.call("privacy_get"));
         QVERIFY(!app.state().value("retrying").toBool());
         QCOMPARE(app.state().value("phase").toString(), QStringLiteral("idle"));
+        QCOMPARE(app.state().value("partial").toString(), QString());
         QTest::qWait(2000);
         QVERIFY2(app.history().isEmpty(), "the retry put the deleted take back in history");
         QCOMPARE(app.state().value("lastText").toString(), QString());
+        QCOMPARE(app.state().value("lastTakeId").toString(), QString());
+    }
+
+    void completedDeletionKeepsNewerDictation_data() {
+        QTest::addColumn<bool>("incognito");
+        QTest::newRow("saved") << false;
+        QTest::newRow("incognito") << true;
+    }
+
+    void completedDeletionKeepsNewerDictation() {
+        QFETCH(bool, incognito);
+        DaemonHarness app;
+        QVERIFY(writeDemoSession(app.dir.path() + "/data"));
+        QByteArray privacy = "{}";
+        app.sarvam.respond = [&](const FakeSarvam::Request &request) {
+            if (request.path == "/v1/privacy-settings")
+                return FakeSarvam::Response{200, privacy};
+            return FakeSarvam::Response();
+        };
+        app.service.finalFor = [](const QJsonObject &) { return finalMessage("Newer words"); };
+        QVERIFY(app.start());
+        QVERIFY(app.quietSettings(false));
+        QVERIFY(app.call("settings_set", {{"settings", QJsonObject{{"incognito", incognito}}}}));
+        QVERIFY(app.dictate());
+        const QString takeId = app.state().value("lastTakeId").toString();
+        privacy = compactJson(
+            {{"latest_completed_deletion",
+              QJsonObject{{"id", "receipt-7"},
+                          {"user_id", "user-1"},
+                          {"completed_at", QDateTime::currentDateTimeUtc().addSecs(-60).toString(Qt::ISODateWithMs)},
+                          {"status", "completed"}}}});
+        QVERIFY(app.call("privacy_get"));
+        QCOMPARE(app.state().value("lastText").toString(), QStringLiteral("Newer words"));
+        QCOMPARE(app.state().value("lastTakeId").toString(), takeId);
     }
 
     void completedDeletionKeepsDictationInProgress() {

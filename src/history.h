@@ -48,6 +48,7 @@ public:
     QVariantList list(int limit = 100, const QString &query = {}) const;
     QVariantList listForOwner(const QString &ownerId, int limit = 100) const;
     bool remove(const QString &id);
+    bool contains(const QString &id) const;
     // Clears rows for the current owner and compacts the database.
     bool clear();
     bool clearAll();

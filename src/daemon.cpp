@@ -786,18 +786,20 @@ bool KiviDaemon::purgeCompletedDeletion(const DeletionPurge &purge) {
 }
 
 void KiviDaemon::dropDeletedTakeState(const DeletionPurge &purge) {
-    if (!m_retryCurrentId.isEmpty() && !(m_retainedAudio && m_retainedAudio->contains(m_retryCurrentId))) {
-        bool inHistory = false;
-        for (const QVariant &row : m_history->listForOwner(purge.owner, 500))
-            inHistory = inHistory || row.toMap().value(QStringLiteral("id")).toString() == m_retryCurrentId;
-        if (!inHistory)
-            abandonRetry();
-    }
+    const auto kept = [this](const QString &takeId) {
+        return m_history->contains(takeId) || (m_retainedAudio && m_retainedAudio->contains(takeId));
+    };
+    if (!m_retryCurrentId.isEmpty() && !kept(m_retryCurrentId))
+        abandonRetry();
     if (!purge.accountWide && (purge.orgId != m_auth->orgId() || purge.workspaceId != m_auth->workspaceId()))
         return;
-    m_lastText.clear();
-    m_lastRaw.clear();
-    if (!m_session && !m_starting && !m_editPending) {
+    const bool textCovered = !m_lastTextAt.isValid() || m_lastTextAt < purge.beforeUtc;
+    if (textCovered) {
+        m_lastText.clear();
+        m_lastRaw.clear();
+    }
+    if (!m_session && !m_starting && !m_editPending && (textCovered || m_lastTakeRetryable)
+        && !kept(m_currentTakeId)) {
         m_currentTakeId.clear();
         m_lastTakeStatus.clear();
         m_lastTakeRetryable = false;
@@ -1821,6 +1823,8 @@ void KiviDaemon::handleRequest(QLocalSocket *socket, const QJsonObject &request)
         m_retryAll = false;
         m_retryApiActive = false;
         m_retryCurrentId.clear();
+        m_retryMeta = QJsonObject();
+        m_retryPcm.clear();
         if (m_session && m_session->isActive())
             m_session->cancel(QStringLiteral("sign_out"));
         m_phase = QStringLiteral("idle");
@@ -2773,6 +2777,7 @@ void KiviDaemon::abandonRetry() {
     m_retryCurrentId.clear();
     m_retryMeta = QJsonObject();
     m_retryPcm.clear();
+    m_partial.clear();
     m_phase = QStringLiteral("idle");
     syncPlayback();
     broadcastState();
@@ -2898,6 +2903,7 @@ void KiviDaemon::handleFinal(const QString &formatted, const QString &raw, const
             warning += QStringLiteral(" ") + tr("Click Retry to finish.");
         m_lastText = rawText;
         m_lastRaw = rawText;
+        m_lastTextAt = recordForTake(QStringLiteral("rawOnly")).createdAt;
         m_outputWarning = warning;
         m_lastTakeStatus = QStringLiteral("rawOnly");
         m_lastTakeRetryable = retained;
@@ -2957,6 +2963,7 @@ void KiviDaemon::handleFinal(const QString &formatted, const QString &raw, const
     }
     m_lastText = finalText;
     m_lastRaw = raw;
+    m_lastTextAt = record.createdAt;
     m_partial.clear();
     m_error.clear();
     m_phase = QStringLiteral("idle");
@@ -3062,6 +3069,7 @@ void KiviDaemon::handleEditInstruction(const QString &instruction) {
                     record.stylePreset = m_settings.stylePreset;
                     record.durationMs = duration;
                     record.error.clear();
+                    m_lastTextAt = record.createdAt;
                     if (!m_settings.incognito && !record.id.isEmpty())
                         m_history->add(record);
                     broadcastState();
@@ -3322,6 +3330,7 @@ void KiviDaemon::retryRawText(const QString &takeId, const QString &rawText, con
                             completeRetryHistory(record);
                             m_lastText = formatted;
                             m_lastRaw = rawText;
+                            m_lastTextAt = record.createdAt;
                             m_error.clear();
                             const ActiveWindow target = activeWindow();
                             const bool self =

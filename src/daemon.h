@@ -166,6 +166,7 @@ private:
     QString m_partial;
     QString m_lastText;
     QString m_lastRaw;
+    QDateTime m_lastTextAt;
     QString m_error;
     QString m_outputWarning;
     QString m_lastTakeStatus;
