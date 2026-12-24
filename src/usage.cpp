@@ -216,7 +216,7 @@ QString PlanUsage::resetLine() const {
     const QString resetDay = weekly ? QStringLiteral("Monday") : date;
     switch (blockOf(*this)) {
     case Block::Disabled:
-        return QStringLiteral("This account is turned off. Write to us and we'll help.");
+        return QStringLiteral("This account is turned off. Contact Sarvam support to turn it back on.");
     case Block::MonthAudio:
         if (!date.isEmpty())
             return QStringLiteral("You've used this month's recording time. It resets on %1.").arg(date);
@@ -312,10 +312,10 @@ QString PlanUsage::licenceNote() const {
     if (!hasGrant || grantAppliesToSession)
         return {};
     if (!grantOrgName.trimmed().isEmpty()) {
-        return QStringLiteral("This licence is on %1 — switch to it to use Pro")
+        return QStringLiteral("This license is on %1. Switch to it to use Pro.")
             .arg(grantOrgName.trimmed());
     }
-    return QStringLiteral("This licence is on your personal account — switch to it to use Pro");
+    return QStringLiteral("This license is on your personal account. Switch to it to use Pro.");
 }
 
 } // namespace Kivi

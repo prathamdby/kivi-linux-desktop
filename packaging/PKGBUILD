@@ -34,15 +34,15 @@ depends=(
   'xdg-utils'
 )
 optdepends=(
-  'pipewire-pulse: PulseAudio-compatible server for parec/pactl (Omarchy default)'
-  'pulseaudio: alternative PulseAudio server for parec/pactl (conflicts with pipewire-pulse)'
+  'pipewire-pulse: PulseAudio-compatible server for parec and pactl (Omarchy default)'
+  'pulseaudio: alternative PulseAudio server for parec and pactl, conflicts with pipewire-pulse'
   'at-spi2-core: screen and selection context from the accessibility tree'
   'glib2: gio fallback for opening the sign-in URL'
 )
 makedepends=('cmake' 'gcc' 'make')
 checkdepends=('dbus')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-# TODO: replace with the real checksum once the upstream v0.1.0 tag exists.
+# Replace with the real checksum once the upstream v0.1.0 tag exists.
 sha256sums=('SKIP')
 
 build() {

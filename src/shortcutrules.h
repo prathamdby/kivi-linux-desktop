@@ -100,7 +100,7 @@ struct ShortcutValidationResult {
 };
 
 // Validates create/edit payloads in the reference's order:
-//   1. blank trigger   -> "say what you'd speak — the trigger can't be empty"
+//   1. blank trigger   -> "Say what you'd speak. The trigger can't be empty."
 //   2. blank replacement -> "add the text the trigger should expand to"
 //   3. trigger > 120 scalars   -> "triggers max out at 120 characters"
 //   4. replacement > 16000 scalars -> "replacements max out at 16,000 characters"

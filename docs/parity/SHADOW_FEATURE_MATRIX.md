@@ -1,6 +1,6 @@
-# Windows Kivi vs Linux Kivi — Shadow Feature Matrix
+# Windows Kivi and Linux Kivi feature matrix
 
-Scope: every Windows Kivi UI surface and user-facing capability in the decompilation under `/tmp/kivi-full`, shadowed against the current Linux app in `/home/prathamd/Projects/kivi`. Windows binaries were not run; no repo files were modified. UI styling/layout differences are not scored unless they change capability, behavior, correctness, or convenience.
+Scope: every Windows Kivi UI screen and user-facing capability in the decompilation under `/tmp/kivi-full`, shadowed against the current Linux app in `/home/prathamd/Projects/kivi`. Windows binaries were not run; no repo files were modified. UI styling/layout differences are not scored unless they change capability, behavior, correctness, or convenience.
 
 ## Evidence and status key
 
@@ -10,7 +10,7 @@ Scope: every Windows Kivi UI surface and user-facing capability in the decompila
 - `L` = `/home/prathamd/Projects/kivi/<path>` (current Linux repository)
 - `RI` = `/tmp/kivi-full/resources/INDEX.md`
 
-Status: **Implemented** = parity for the user-visible behavior; **Partial** = surface/flow exists but misses material behavior or edge handling; **Different-by-design** = platform-appropriate divergence with no required feature loss (or a hidden/non-shipped Windows surface); **Missing** = no Linux implementation; **Blocked** = could not be verified from available evidence (none used below).
+Status: **Implemented** = parity for the user-visible behavior; **Partial** = screen or flow exists but misses material behavior or edge handling; **Different-by-design** = platform-appropriate divergence with no required feature loss (or a hidden or non-shipped Windows screen); **Missing** = no Linux implementation; **Blocked** = could not be verified from available evidence (none used below).
 
 Severity: **P0** = data loss, privacy/security breach, or blocks a core task for a normal user; **P1** = major shipped flow materially absent/degraded with a workaround; **P2** = substantial convenience/edge workflow missing; **P3** = polish, documentation, or minor parity.
 
@@ -25,7 +25,7 @@ Severity: **P0** = data loss, privacy/security breach, or blocks a core task for
 
 ## 1. Shell, navigation, tray, hotkeys
 
-| ID | Surface / capability | Windows evidence | Linux evidence | Status | Concrete user-visible disparity | Severity |
+| ID | Area / capability | Windows evidence | Linux evidence | Status | Concrete user-visible disparity | Severity |
 |---|---|---|---|---|---|---|
 | A1 | Launch, startup window, startup-failure handling | `A:28-88`, `A:155-171`, `A:333-354`; `W:Kivi.App.Views/StartupWindow.cs`, `W:Kivi.App.Views.Auth/SplashWindow.cs` | `L:src/main.cpp:237-296`; `L:src/Main.qml:582-587`; `L:src/control.cpp:25-49` | Partial | Linux shows "Starting the Kivi service…" and stays blank if the daemon never connects; no startup-failure/quit/send-report dialog, no splash for slow session restore. | P2 |
 | A2 | Main window shell and service connection | `A:69-88`, `A:155-171`; `W:Kivi.App/MainWindow.xaml.cs` | `L:src/main.cpp:237-296`; `L:src/Main.qml:6-30`; `L:src/backend.cpp:47-141` | Implemented | Core shell and live daemon state work; styling/geometry differ intentionally. | P3 |
@@ -46,9 +46,9 @@ Severity: **P0** = data loss, privacy/security breach, or blocks a core task for
 
 ---
 
-## 2. Record / Home
+## 2. Record and Home
 
-| ID | Surface / capability | Windows evidence | Linux evidence | Status | Concrete user-visible disparity | Severity |
+| ID | Area / capability | Windows evidence | Linux evidence | Status | Concrete user-visible disparity | Severity |
 |---|---|---|---|---|---|---|
 | B1 | Record page: start/stop/cancel dictation, phase, errors | `A:193-210`; `W:Kivi.App.Views.Pages/RecordPage.xaml(.cs)` | `L:src/Main.qml:850-1014`; `L:src/backend.cpp:323-337` | Implemented | Core start/stop/cancel and error display work; Linux layout differs. | P3 |
 | B2 | Live partial transcript and mic level/wave | `A:193-210`, `C:472-478`; `W:Kivi.App.Drawing/OrbRenderer.cs` | `L:src/Main.qml:934-1060`; `L:src/RecordWave.qml`; `L:src/Pill.qml` | Implemented | Linux has live transcript, error text, and a wave visualizer in the Record page and pill. | P3 |
@@ -57,7 +57,7 @@ Severity: **P0** = data loss, privacy/security breach, or blocks a core task for
 | B5 | Failed-take retry and retained audio recovery | `A:193-210`, `A:407-416`; `C:444-452` (1 GiB/100 takes, unresolved never evicted); `W:Kivi.App.Views.Pages/RecordPage.xaml.cs:833,1213-1238` (Retry/Retry all) | Missing: `L:src/retainedaudio.cpp` / `retainedaudio.h` exist but are not referenced by daemon or QML; `L:src/daemon.cpp:2204-2234` only records a failed history row | Missing | A failed take's audio is discarded on Linux; no Retry/Clear, no Retry all, no recovery after network error. This is irreversible loss of the recording. | P0 |
 | B6 | Offline state, retry hint, usage-limit callout | `A:193-210` (`Offline`, `LimitCallout`, `LimitText`), `A:407-416` | Missing: `L:src/Main.qml:910-932` only shows backend.error; `L:src/daemon.cpp:2204-2234` records error | Missing | No offline banner or queued-take guidance, and no proactive quota/limit warning; users only learn after a take fails. | P1 |
 | B7 | Stats card (words today, time saved, top app, all-time) and image share | `A:193-210` (`RecordStats`, `RecordShare`) | Missing | Missing | No daily/all-time stats or share image on Linux. | P3 |
-| B8 | "Your space" cards (Voice edit, Dictionary, Styles) | `A:193-210` (`RecordSpaceBuilder`) | Missing | Missing | Home does not surface or deep-link to Dictionary, Styles, or Voice edit; discovery depends on the sidebar. | P2 |
+| B8 | "Your space" cards (Voice edit, Dictionary, Styles) | `A:193-210` (`RecordSpaceBuilder`) | Missing | Missing | Home does not link to Dictionary, Styles, or Voice edit; discovery depends on the sidebar. | P2 |
 | B9 | Voice edit of selected text (external selection) | `A:193-210`, `A:333-354`, `A:393-404`; `C:94-113` (`text_edit`, selection) | `L:src/daemon.cpp:1899-2005` (capture selected text, sensitive-field block, config.formattingEnabled false), `L:src/daemon.cpp:2112-2202` (`v1/edit`), `L:src/Main.qml:4616` | Implemented | Selection editing, sensitive-field refusal, paste target check, and history record exist; uses clipboard fallback when AT-SPI selection is unavailable. | P2 |
 | B10 | Hey Kivi ask/generate, no-selection requests, follow-up conversation, clarification, box edit | `A:370-404` (onboarding practice and conversation), `A:393-404` (transcript box, conversation, clarification); `C:94-113` (Hey Kivi envelope, logical session ledger) | Missing: `L:src/daemon.cpp:1907-1916` requires a non-empty selection; `L:src/daemon.cpp:2112-2202` sends only one `text_edit` request; no conversation UI in `Main.qml` | Missing | Linux "Hey Kivi" is edit-selection only. It cannot generate content from an empty cursor, continue a multi-turn conversation, answer clarifications, or edit a floating transcript box. | P1 |
 | B11 | Incognito/status indication while recording | `A:327-332`, `A:407-416` | `L:src/Main.qml:519-542`, `L:src/Main.qml:1452-1486`; `L:src/daemon.cpp:68-70` | Partial | Incognito chip and switch exist and takes still paste; Linux does not dim the shell, but that is stylistic. Incognito resets on daemon restart, as documented. | P3 |
@@ -66,7 +66,7 @@ Severity: **P0** = data loss, privacy/security breach, or blocks a core task for
 
 ## 3. History
 
-| ID | Surface / capability | Windows evidence | Linux evidence | Status | Concrete user-visible disparity | Severity |
+| ID | Area / capability | Windows evidence | Linux evidence | Status | Concrete user-visible disparity | Severity |
 |---|---|---|---|---|---|---|
 | C1 | History list, search, refresh, delete, clear | `A:211-225`; `W:Kivi.App.Views.Pages/HistoryPage.xaml(.cs)` | `L:src/Main.qml:1019-1187`; `L:src/history.cpp:60-124`; `L:src/daemon.cpp:1141-1155` | Partial | Linux has substring SQL search only, latest 200 rows, per-item delete and clear-all; works, but search is not token/diacritic-aware and there is no page-level loading/retry state beyond empty/no-match. | P3 |
 | C2 | Filters: app, type (dictation/voice edit/Hey Kivi), date/custom range | `A:211-225` (`AppsPill`, `TypesPill`, `DatePill`, `HistoryMenus`) | Missing | Missing | Users cannot narrow history by app, take type, or date range. | P2 |
@@ -83,7 +83,7 @@ Severity: **P0** = data loss, privacy/security breach, or blocks a core task for
 
 ## 4. Clipboard
 
-| ID | Surface / capability | Windows evidence | Linux evidence | Status | Concrete user-visible disparity | Severity |
+| ID | Area / capability | Windows evidence | Linux evidence | Status | Concrete user-visible disparity | Severity |
 |---|---|---|---|---|---|---|
 | D1 | Persistent clipboard history, capacity 100, sources kivi/general/clubbed, max lengths | `A:226-232`; `W:Kivi.App.Services/ClipboardHistoryService.cs:23,219,287,381-417` | `L:src/clipboard.h:14-83`; `L:src/clipboard.cpp:83-210` | Implemented | Core history, 100-item cap, clubbing within 10 minutes, and general/kivi sources match. Kivi text limit differs (see D7). | P3 |
 | D2 | System clipboard monitor capture | `A:226-232`; `C:392-411` (WM_CLIPBOARDUPDATE listener) | `L:src/daemon.cpp:303-342` (`wl-paste --watch`), `L:src/main.cpp:83-101` (`--clipboard-capture`) | Implemented | Works when `wl-clipboard` is installed and signed in; only text is captured. Linux exposes capture failure text. | P3 |
@@ -98,9 +98,9 @@ Severity: **P0** = data loss, privacy/security breach, or blocks a core task for
 
 ---
 
-## 5. Styles / Personas (v1/v2, scoped rules, app overrides, script/language)
+## 5. Styles, personas, scoped rules, and app overrides
 
-| ID | Surface / capability | Windows evidence | Linux evidence | Status | Concrete user-visible disparity | Severity |
+| ID | Area / capability | Windows evidence | Linux evidence | Status | Concrete user-visible disparity | Severity |
 |---|---|---|---|---|---|---|
 | E1 | Styles v2/v3 route and snapshot, `styles_v3_page` flag/fallback | `A:233-250`; `C:220-245`; `W:Kivi.App.Services.StylesV3/StylesV3Host.cs:101,160-167` | `L:src/daemon.cpp:624` (`v2/persona-styles` only); `L:src/styles.cpp` | Partial | Linux always uses v2; no v3 routing, no flag latch, and no handling of v3-only `rules_dropped`/`notApplied` feedback. Works while v2 remains served. | P2 |
 | E2 | Legacy Personas v1 fallback UI | `A:251-258`; `C:114-138` (v1 personas, format-preferences, cosmetic styles) | Missing (v2 always) | Different-by-design | No v1 fallback on Linux; not required while the v2 endpoint is available. | P3 |
@@ -118,9 +118,9 @@ Severity: **P0** = data loss, privacy/security breach, or blocks a core task for
 
 ---
 
-## 6. Memory / Dictionary
+## 6. Memory and Dictionary
 
-| ID | Surface / capability | Windows evidence | Linux evidence | Status | Concrete user-visible disparity | Severity |
+| ID | Area / capability | Windows evidence | Linux evidence | Status | Concrete user-visible disparity | Severity |
 |---|---|---|---|---|---|---|
 | F1 | Dictionary CRUD: word, description, category, wrong forms/aliases, delete | `A:259-272`; `C:139-162` | `L:src/Main.qml:2629-3160`; `L:src/memory.cpp:153-181`; `L:src/daemon.cpp:1495-1615` | Implemented | Add/edit/delete, category selection, alias add/remove, usage count, and shared marker work. | P3 |
 | F2 | Dictionary search, category filters, sort (recent/A-Z/frequent/taught/learned) | `A:259-272`; `C:139-162` (`dictionary_metadata`) | Missing: no search field, category filters, or sort control in `L:src/Main.qml:2629-3160` | Missing | On a large dictionary users must scroll the entire list; cannot filter by category or sort by usage. | P2 |
@@ -134,25 +134,25 @@ Severity: **P0** = data loss, privacy/security breach, or blocks a core task for
 
 ---
 
-## 7. Spoken Shortcuts
+## 7. Spoken shortcuts
 
-| ID | Surface / capability | Windows evidence | Linux evidence | Status | Concrete user-visible disparity | Severity |
+| ID | Area / capability | Windows evidence | Linux evidence | Status | Concrete user-visible disparity | Severity |
 |---|---|---|---|---|---|---|
 | G1 | List, create, edit, delete shortcuts; trigger/replacement/description | `A:273-284`; `C:186-198` | `L:src/Main.qml:2200-2628`; `L:src/daemon.cpp:1378-1494` | Implemented | CRUD works against `v1/spoken-shortcuts` with edit form and confirmation delete. | P3 |
 | G2 | Active limit enforcement and count | `A:273-284`, `C:186-198` (`active_limit`) | `L:src/Main.qml:2510-2518`; `L:src/daemon.cpp:1096-1099` | Implemented | Shows "N of M shortcuts used", disables add at limit, and explains the limit. | P3 |
 | G3 | Search, sort, pagination/load-more | `A:273-284` (`Search shortcuts`, `MatchCount`, load more) | Missing: `L:src/daemon.cpp:1110` fetches only `limit=100`; no search field in `L:src/Main.qml:2200-2628` | Missing | More than 100 shortcuts are not reachable, and users cannot search or count matches. | P2 |
-| G4 | Client-side validation: duplicate trigger, one-word/no-letters warnings, overlap, 16,000 counter | `A:273-284`; `C:383-391` (`ShortcutWarnings`) | Partial: `L:src/daemon.cpp:50-60` checks empty/length only; server errors pass through | Partial | No duplicate/one-word/overlap warnings before save, no live character counter; conflicts only surface as server errors. | P2 |
+| G4 | Client-side validation: duplicate trigger, one-word/no-letters warnings, overlap, 16,000 counter | `A:273-284`; `C:383-391` (`ShortcutWarnings`) | Partial: `L:src/daemon.cpp:50-60` checks empty/length only; server errors pass through | Partial | No duplicate/one-word/overlap warnings before save, no live character counter; conflicts only appear as server errors. | P2 |
 | G5 | Undo delete | `A:273-284` (`Ctrl+Z` undo delete) | Missing | Missing | Deleting a shortcut is permanent immediately; no undo toast/action. | P3 |
 | G6 | First-run empty state, sample shortcut, help | `A:273-284` | Partial: generic "No spoken shortcuts yet" in `L:src/Main.qml:2530-2548`; no sample/help | Partial | No example sign-off or help frames; less guidance for first-time users. | P3 |
 | G7 | Offline cache / stale-data notice | `A:273-284` (`ShortcutsModelCache`, stale notice) | Partial: errors/reload only (`L:src/Main.qml:2339-2368`); no local cache | Partial | Without network the list is empty/error rather than showing the last loaded shortcuts. | P3 |
 
 ---
 
-## 8. Analytics, Shared Terms, Leaderboard (hidden Windows pages)
+## 8. Hidden Windows analytics, shared terms, and leaderboard
 
-| ID | Surface / capability | Windows evidence | Linux evidence | Status | Concrete user-visible disparity | Severity |
+| ID | Area / capability | Windows evidence | Linux evidence | Status | Concrete user-visible disparity | Severity |
 |---|---|---|---|---|---|---|
-| H1 | Local Analytics page (30-day rollup, pace, top apps) | `A:311-321`; `A:94-118` (hidden, not launch-accessible); `W:Kivi.App.Views.Pages/AnalyticsPage.xaml` | `L:src/analytics.h:14-132`, `L:src/analytics.cpp` (pure helpers; no UI or daemon command) | Different-by-design | Hidden on Windows and not reachable there either; Linux has the rollup helpers but no page. No user-visible loss from a shipped surface. | P3 |
+| H1 | Local Analytics page (30-day rollup, pace, top apps) | `A:311-321`; `A:94-118` (hidden, not launch-accessible); `W:Kivi.App.Views.Pages/AnalyticsPage.xaml` | `L:src/analytics.h:14-132`, `L:src/analytics.cpp` (pure helpers; no UI or daemon command) | Different-by-design | Hidden on Windows and not reachable there either; Linux has the rollup helpers but no page. No user-visible loss from a shipped screen. | P3 |
 | H2 | Client telemetry/analytics event pipeline | `A:436-443`; `C:412-430` (PostHog, spool/outbox, `v1/telemetry/client_events`) | Missing (no telemetry/PostHog/spool code in `L:src`) | Missing | No product/operational telemetry is sent from Linux. Not user-facing; a privacy benefit, but a product-measurement parity gap. | P3 |
 | H3 | Shared Terms page | `A:322-326` (hidden; sample data in `PageData.SharedTerms`; no live store); `W:Kivi.App.Views.Pages/SharedTermsPage.xaml` | Missing page; team terms appear read-only in Dictionary/Memory via scope (`L:src/memory.cpp:102-121`) | Different-by-design | Hidden and sample-only on Windows, so not a mandatory shipped feature. Linux lacks only the prototype page, not the live read-only team-term behavior. | P3 |
 | H4 | Leaderboard page | `A:322-326` (hidden; sample data in `PageData`; no live endpoint) | Missing | Different-by-design | Hidden and mock-only on Windows; no live contract to port. | P3 |
@@ -162,7 +162,7 @@ Severity: **P0** = data loss, privacy/security breach, or blocks a core task for
 
 ## 9. Settings
 
-| ID | Surface / capability | Windows evidence | Linux evidence | Status | Concrete user-visible disparity | Severity |
+| ID | Area / capability | Windows evidence | Linux evidence | Status | Concrete user-visible disparity | Severity |
 |---|---|---|---|---|---|---|
 | I1 | General: Appearance (System/Light/Dark), Language, Style preset | `A:285-310` (General pane); `A:453-457` | `L:src/Main.qml:1238-1370`; `L:src/settings.h:8-35`; `L:src/daemon.cpp:141-155` | Implemented | All three settings exist and persist; Linux groups them under General. | P3 |
 | I2 | Idle/inactivity timeout | `A:285-310` (`Inactivity timeout`, 3 min default/custom) | `L:src/Main.qml:1510-1540`; `L:src/settings.h:26` (180 s default) | Implemented | Equivalent control; Linux label is "Idle timeout" and range 30-1800 s. | P3 |
@@ -184,7 +184,7 @@ Severity: **P0** = data loss, privacy/security breach, or blocks a core task for
 
 ## 10. Onboarding, authentication, account
 
-| ID | Surface / capability | Windows evidence | Linux evidence | Status | Concrete user-visible disparity | Severity |
+| ID | Area / capability | Windows evidence | Linux evidence | Status | Concrete user-visible disparity | Severity |
 |---|---|---|---|---|---|---|
 | J1 | First-run onboarding host: welcome, signed-in, permissions, lessons, practice, "Go" | `A:370-392`; `W:Kivi.App.Views.Onboarding/OnboardingExperience.cs`, `OnboardingJourney.cs` | Missing (no onboarding code; sign-in leads directly to Record in `L:src/Main.qml:596-1018`) | Missing | New users get no walkthrough of hotkeys, hold vs tap, permissions, or first-take practice; the help overlay is the only discovery aid. | P2 |
 | J2 | Onboarding language, role, styles/script, Hey Kivi examples | `A:370-392` (`OnboardingLanguage`, `OnboardingRole`, `OnboardingStyles`) | Missing | Missing | Language/script choice, role-based personalization, and style setup at first run are absent. | P3 |
@@ -193,7 +193,7 @@ Severity: **P0** = data loss, privacy/security breach, or blocks a core task for
 | J5 | Forgot password / reset / recovery code | `A:360-369` (`Forgot password`, `RecoveryCode`, `RecoveryNewPassword`) | Missing: no recovery endpoint or UI in `L:src/auth.cpp`/`Main.qml` | Missing | Users who forget their password cannot recover from the Linux app. | P1 |
 | J6 | Email verification, resend code and 30 s cooldown | `A:360-369` (`Verification`, `ResendCooldown`) | Partial: `L:src/Main.qml:731-753` OTP field; `L:src/daemon.cpp:1172-1218`; no resend action once `otpSent` | Partial | If the code is lost, the UI hides "Send code" and offers no resend; no cooldown/countdown. | P2 |
 | J7 | Google linking/merge with existing email account | `A:360-369` (`Linking`, `UpdateLinkingHint`) | Partial: `L:src/auth.cpp:510-530` refuses when Google returns an existing-account condition and tells user to use password; no link flow | Partial | No in-app account-linking flow; users must sign in with password instead. | P2 |
-| J8 | Session restore, expiry, splash, "session expired" | `A:360-369`, `A:155-171` | `L:src/auth.cpp:175-190` loads saved token without expiry UI; `L:src/daemon.cpp:2204-2234` surfaces `UNAUTHORIZED` as an error | Partial | Expired sessions silently fall back to sign-in/error; no dedicated "session expired" prompt or splash. | P2 |
+| J8 | Session restore, expiry, splash, "session expired" | `A:360-369`, `A:155-171` | `L:src/auth.cpp:175-190` loads saved token without expiry UI; `L:src/daemon.cpp:2204-2234` shows `UNAUTHORIZED` as an error | Partial | Expired sessions silently fall back to sign-in/error; no dedicated "session expired" prompt or splash. | P2 |
 | J9 | Partner campaign/licence offer, banner, licence notice | `A:360-369` (`PartnerOfferBanner`), `A:333-354` (`LicenceNotice`) | Missing | Missing | No partner offer or licence activation banner; campaign endpoints are absent from Linux. | P3 |
 | J10 | Sign-out confirmation and shell re-lock | `A:285-310`, `A:327-332` | `L:src/Main.qml:2170-2192` (direct Sign out), `L:src/daemon.cpp:1275-1295` | Partial | Linux signs out immediately without confirmation; it does return to the sign-in screen. | P3 |
 | J11 | Auth validation, password requirements, error mapping, support email | `A:360-369` | Partial: basic errors in `L:src/auth.cpp:37-60`, `L:src/Main.qml:812-842`; no password requirements/support mail | Partial | Linux does not validate password rules, explain recovery, or offer a support email with trace details. | P2 |
@@ -203,7 +203,7 @@ Severity: **P0** = data loss, privacy/security breach, or blocks a core task for
 
 ## 11. Privacy, deletion, retention, account boundary
 
-| ID | Surface / capability | Windows evidence | Linux evidence | Status | Concrete user-visible disparity | Severity |
+| ID | Area / capability | Windows evidence | Linux evidence | Status | Concrete user-visible disparity | Severity |
 |---|---|---|---|---|---|---|
 | K1 | Incognito mode (Settings + persistent chip, resets on quit) | `A:407-416`, `A:327-332` | `L:src/daemon.cpp:68-70,148-149,2088`; `L:src/Main.qml:519-542,1452-1486` | Implemented | Takes still paste, history/memory/clipboard/context are gated, state resets at daemon start. | P3 |
 | K2 | Device-only memory / ZDR toggle and banner | `A:407-416`; `C:163-185` | `L:src/Main.qml:1889-1962`; `L:src/privacy.cpp:82-116`; `L:src/daemon.cpp:517-545` | Implemented | Banner and `data_retention_enabled` save work; switch disabled under org-enforced ZDR. | P3 |
@@ -221,7 +221,7 @@ Severity: **P0** = data loss, privacy/security breach, or blocks a core task for
 
 ## 12. Failed-take retry and recovery
 
-| ID | Surface / capability | Windows evidence | Linux evidence | Status | Concrete user-visible disparity | Severity |
+| ID | Area / capability | Windows evidence | Linux evidence | Status | Concrete user-visible disparity | Severity |
 |---|---|---|---|---|---|---|
 | L1 | `RetainedAudioStore` implementation (quota, unresolved retention, corrupt index handling, owner purge) | `A:407-416`; `C:444-452`; `W:Kivi.Platform.Audio/RetainedAudioStore.cs` | `L:src/retainedaudio.h:14-130`, `L:src/retainedaudio.cpp:112-916` (standalone; not included in daemon state or commands) | Partial | Component exists and compiles, but no caller records failed audio, so the user-visible retention feature does not exist. | P2 |
 | L2 | Retry UI: per-take Retry/Clear, Retry all, progress, recovered/failed result | `A:193-210`, `A:211-225`, `A:355-359` | Missing | Missing | No Retry button on failed Record/History rows and no Retry all; failed dictations cannot be recovered. | P0 |
@@ -233,7 +233,7 @@ Severity: **P0** = data loss, privacy/security breach, or blocks a core task for
 
 ## 13. Updates, help, reports, logs, diagnostics
 
-| ID | Surface / capability | Windows evidence | Linux evidence | Status | Concrete user-visible disparity | Severity |
+| ID | Area / capability | Windows evidence | Linux evidence | Status | Concrete user-visible disparity | Severity |
 |---|---|---|---|---|---|---|
 | M1 | Automatic update check and install | `A:444-448`; `W:Kivi.App.Services/UpdateService.cs:80-86` (Velopack, 4 h recheck) | Missing; package-managed via `L:packaging/PKGBUILD` | Different-by-design | Linux updates via the system package manager; there is no in-app update check/download. Acceptable for Arch/Omarchy, but users get no "update ready" notice. | P3 |
 | M2 | Update UI: sidebar card/mini, progress, restart-after-take, What's new, failure copy | `A:285-310`, `A:333-354`, `A:444-448` | Missing | Missing | No update status, What's new dialog, or restart-after-take behavior. | P3 |
@@ -244,13 +244,13 @@ Severity: **P0** = data loss, privacy/security breach, or blocks a core task for
 | M7 | About/social/privacy links | `A:285-310` | Partial: privacy link in Settings (`L:src/Main.qml:2127-2136`); no About page/social links | Partial | Privacy policy is reachable; no About, X/Instagram, or version/build info page. | P3 |
 | M8 | Startup failure report and "already running" notice | `A:28-88`, `A:333-354` | Missing | Missing | Linux startup failures are silent/blank; no notice window or send-report action. | P3 |
 | M9 | Diagnostics/logs location and export | `A:285-310` (`Diagnostics` dev section), `A:407-416` | Missing (no log bundle/export code) | Missing | No diagnostics view or exportable logs for support. | P3 |
-| M10 | CLI `--help`, `--version`, `--status` | `A:32-45` (Windows CLI handling) | `L:src/main.cpp:61-80,109-120,195-230` | Different-by-design | Linux has a useful CLI surface; commands differ by platform. | P3 |
+| M10 | CLI `--help`, `--version`, `--status` | `A:32-45` (Windows CLI handling) | `L:src/main.cpp:61-80,109-120,195-230` | Different-by-design | Linux has a useful CLI; commands differ by platform. | P3 |
 
 ---
 
 ## 14. Platform integrations
 
-| ID | Surface / capability | Windows evidence | Linux evidence | Status | Concrete user-visible disparity | Severity |
+| ID | Area / capability | Windows evidence | Linux evidence | Status | Concrete user-visible disparity | Severity |
 |---|---|---|---|---|---|---|
 | N1 | Tray host, icon, popover, tray actions | `A:355-359`; `C:489-500`; `W:Kivi.Platform.Tray/TrayPopover.xaml` | Missing | Missing | No tray icon/popover, no recent takes/retry/clipboard toggle/settings/quit from the desktop panel. | P2 |
 | N2 | Clipboard monitor | `C:392-411` (`SystemClipboardMonitor`) | `L:src/daemon.cpp:303-342` (`wl-paste --watch`), `L:src/main.cpp:83-101` | Implemented | Text clipboard capture works via `wl-clipboard`; no image/rich capture, which is not required for text history. | P3 |
@@ -270,25 +270,25 @@ Severity: **P0** = data loss, privacy/security breach, or blocks a core task for
 
 ---
 
-## 15. Prioritized top 15 concrete gaps and fixes
+## 15. Prioritized gaps and fixes
 
 Ordered by user impact. All paths are in `/home/prathamd/Projects/kivi`.
 
-1. **P0 — Wire retained failed takes and Retry/Retry all (B5, C5, I11, L1-L2).** `RetainedAudioStore` exists but is dead code; failed audio is discarded in `DictationSession::fail`/`KiviDaemon::handleFailure`. Wire capture chunks into the store on failure, add `take_retry`/`take_retry_all` daemon commands that replay retained PCM or reformat saved raw text, expose per-row Retry/Clear and Retry all in History/Record, add the Privacy & data "Retry failed dictations" toggle with 1 GiB/100-take limits and purge-on-disable, and surface recovered/failed counts. Files: `src/retainedaudio.*`, `src/daemon.cpp`, `src/history.*`, `src/settings.*`, `src/Main.qml`.
-2. **P0 — Persist and recover in-flight takes across connection loss (L4).** `DictationSession::onSocketError/onDisconnected` immediately fails (`src/dictation.cpp:342-361`). Add reconnect with a bounded audio replay ring and resume/final recovery, or at minimum retain the PCM and route to Retry; show "reconnecting/next take" status instead of losing the take.
-3. **P1 — Add account creation and password recovery (J4-J5).** `AuthClient` only calls Kratos `self-service/login/api`; add `self-service/registration/api` and recovery flows plus UI ("Create account", "Forgot password", recovery code/new password) and validation messages. Files: `src/auth.cpp`, `src/daemon.cpp`, `src/Main.qml`.
-4. **P1 — Make the floating pill useful, not click-through-only (N11, I6, A6).** `Pill.qml` has no input and is opened with `WindowTransparentForInput`/`KeyboardInteractivityNone`. Add a non-click-through interactive transcript box (copy, retry, open History, open Kivi) or at least click-to-toggle/copy/retry and orb menus; add tooltips/move support where compatible with Wayland layer-shell.
-5. **P1 — Preserve the user's clipboard when pasting (N3).** `pasteToActiveApp` only snapshots/restores text; dictating over an image/rich clipboard destroys it and leaves Kivi text behind. Snapshot all `wl-paste --list-types` formats (or avoid overwriting while auto-paste runs), restore after the paste window, verify the active target, and warn when restoration is uncertain. Files: `src/platform.cpp`, `src/daemon.cpp`.
-6. **P1 — Complete local purge after deletion and account changes (K5, K8).** `applyPrivacyRemote` clears History and Memory only. On completed deletion and sign-out/account switch, purge the owner's clipboard history, style cache, retained audio, and any cached draft; report partial local failures. Files: `src/daemon.cpp`, `src/clipboard.cpp`, `src/styles.cpp`, `src/retainedaudio.*`.
-7. **P1 — Show plan, usage, and limits before a take fails (B6, I12).** Add `GET v1/usage` and `v1/billing/entitlement` calls, a Settings Plan & billing pane, a Record/home usage line, and offline/quota callouts; disable or warn near limits. Files: `src/api.cpp`, `src/daemon.cpp`, `src/backend.*`, `src/Main.qml`.
-8. **P1 — Add the Settings Shortcuts pane with real chord setup and global cancel/edit bindings (A9-A11, I5, N10).** Provide Kivi/Hey Kivi/cancel/paste-last rows, capture/validation, and write or validate Hyprland bindings; at minimum install Super+Alt+E and a cancel binding via the Omarchy adapter and document conflict behavior.
-9. **P1 — Implement full Hey Kivi beyond selection editing (B10).** Allow an empty-cursor ask/generate request, multi-turn follow-up with session ledger, clarification prompts, and transcript-box editing; reuse `v1/edit` envelope fields from `C:94-113`. Files: `src/edit.h`, `src/daemon.cpp`, `src/Main.qml`.
-10. **P1 — Restore clipboard and style purge plus richer clipboard parity (D5-D7, N1).** Add the system tray (or Omarchy bar plugin) with clipboard toggle, recent takes, retry, settings, quit; add paste-last hotkey/ring; raise Kivi-source clipboard cap to 100,000 and keep text history independently for paste-last.
-11. **P2 — Add first-run onboarding (J1-J2).** A compact flow covering permissions, hold-vs-tap hotkeys, language/script, first take, edit shortcut, and styles; skip-able and re-openable from Settings/Help, replacing the current direct jump to sign-in/Record.
-12. **P2 — Finish History workflows (C2-C8).** Add app/type/date filters, paging, load-error retry, take detail sheet (original/final, conversation), copy original/download, undo delete, report-mistake, and row keyboard navigation/context menus.
-13. **P2 — Add About/Help/Report/logs (A6, M3, M5-M9).** Implement a help menu with How-to, Report a problem (log bundle + mail fallback), contact email copy, About (version, privacy/social), diagnostics export, and startup-failure reporting; wire the existing `v1/reports` endpoints if available.
-14. **P2 — Restore Dictionary/Memory discovery features (F2, F4-F5).** Add search, category filters, and sort (metadata already parsed), account name/org bootstrap, and Wispr Flow import (`v1/data-imports`, SQLite reader) plus a starter state.
-15. **P2 — Finish Styles and Shortcuts authoring parity (E8-E9, G3-G4).** Add an app picker/add-move-remove flow (`v2/persona-styles/apps/place` already in core), app icons, rule compile feedback/suggested rules, and Shortcuts search, pagination, duplicate/one-word warnings, and character counter. Then add microphone test/permission guidance (I8/N7) and settings search/reset (I4).
+1. **P0: Wire retained failed takes and retry actions (B5, C5, I11, L1-L2).** `RetainedAudioStore` exists but is dead code; failed audio is discarded in `DictationSession::fail`/`KiviDaemon::handleFailure`. Wire capture chunks into the store on failure, add `take_retry`/`take_retry_all` daemon commands that replay retained PCM or reformat saved raw text, expose per-row Retry and Clear and Retry all in History and Record, add the Privacy & data "Retry failed dictations" toggle with 1 GiB and 100-take limits and purge-on-disable, and show recovered and failed counts. Files: `src/retainedaudio.*`, `src/daemon.cpp`, `src/history.*`, `src/settings.*`, `src/Main.qml`.
+2. **P0: Persist and recover in-flight takes across connection loss (L4).** `DictationSession::onSocketError/onDisconnected` immediately fails (`src/dictation.cpp:342-361`). Add reconnect with a bounded audio replay ring and resume/final recovery, or at minimum retain the PCM and route to Retry; show "reconnecting/next take" status instead of losing the take.
+3. **P1: Add account creation and password recovery (J4-J5).** `AuthClient` only calls Kratos `self-service/login/api`; add `self-service/registration/api` and recovery flows plus UI ("Create account", "Forgot password", recovery code/new password) and validation messages. Files: `src/auth.cpp`, `src/daemon.cpp`, `src/Main.qml`.
+4. **P1: Make the floating pill interactive (N11, I6, A6).** `Pill.qml` has no input and is opened with `WindowTransparentForInput`/`KeyboardInteractivityNone`. Add a non-click-through interactive transcript box (copy, retry, open History, open Kivi) or at least click-to-toggle/copy/retry and orb menus; add tooltips/move support where compatible with Wayland layer-shell.
+5. **P1: Preserve the user's clipboard when pasting (N3).** `pasteToActiveApp` only snapshots/restores text; dictating over an image/rich clipboard destroys it and leaves Kivi text behind. Snapshot all `wl-paste --list-types` formats (or avoid overwriting while auto-paste runs), restore after the paste window, verify the active target, and warn when restoration is uncertain. Files: `src/platform.cpp`, `src/daemon.cpp`.
+6. **P1: Complete local purge after deletion and account changes (K5, K8).** `applyPrivacyRemote` clears History and Memory only. On completed deletion and sign-out/account switch, purge the owner's clipboard history, style cache, retained audio, and any cached draft; report partial local failures. Files: `src/daemon.cpp`, `src/clipboard.cpp`, `src/styles.cpp`, `src/retainedaudio.*`.
+7. **P1: Show plan, usage, and limits before a take fails (B6, I12).** Add `GET v1/usage` and `v1/billing/entitlement` calls, a Settings Plan & billing pane, a Record/home usage line, and offline/quota callouts; disable or warn near limits. Files: `src/api.cpp`, `src/daemon.cpp`, `src/backend.*`, `src/Main.qml`.
+8. **P1: Add the Settings Shortcuts pane with real chord setup and global cancel and edit bindings (A9-A11, I5, N10).** Provide Kivi/Hey Kivi/cancel/paste-last rows, capture/validation, and write or validate Hyprland bindings; at minimum install Super+Alt+E and a cancel binding via the Omarchy adapter and document conflict behavior.
+9. **P1: Implement full Hey Kivi beyond selection editing (B10).** Allow an empty-cursor ask/generate request, multi-turn follow-up with session ledger, clarification prompts, and transcript-box editing; reuse `v1/edit` envelope fields from `C:94-113`. Files: `src/edit.h`, `src/daemon.cpp`, `src/Main.qml`.
+10. **P1: Restore clipboard and style purge plus richer clipboard parity (D5-D7, N1).** Add the system tray (or Omarchy bar plugin) with clipboard toggle, recent takes, retry, settings, quit; add paste-last hotkey/ring; raise Kivi-source clipboard cap to 100,000 and keep text history independently for paste-last.
+11. **P2: Add first-run onboarding (J1-J2).** A compact flow covering permissions, hold-vs-tap hotkeys, language/script, first take, edit shortcut, and styles; skip-able and re-openable from Settings/Help, replacing the current direct jump to sign-in/Record.
+12. **P2: Finish History workflows (C2-C8).** Add app/type/date filters, paging, load-error retry, take detail sheet (original/final, conversation), copy original/download, undo delete, report-mistake, and row keyboard navigation/context menus.
+13. **P2: Add About, Help, Report, and logs (A6, M3, M5-M9).** Implement a help menu with How-to, Report a problem (log bundle + mail fallback), contact email copy, About (version, privacy/social), diagnostics export, and startup-failure reporting; wire the existing `v1/reports` endpoints if available.
+14. **P2: Restore Dictionary and Memory discovery features (F2, F4-F5).** Add search, category filters, and sort (metadata already parsed), account name/org bootstrap, and Wispr Flow import (`v1/data-imports`, SQLite reader) plus a starter state.
+15. **P2: Finish Styles and Shortcuts authoring parity (E8-E9, G3-G4).** Add an app picker/add-move-remove flow (`v2/persona-styles/apps/place` already in core), app icons, rule compile feedback/suggested rules, and Shortcuts search, pagination, duplicate/one-word warnings, and character counter. Then add microphone test/permission guidance (I8/N7) and settings search/reset (I4).
 
 ---
 
@@ -299,5 +299,5 @@ Ordered by user impact. All paths are in `/home/prathamd/Projects/kivi`.
 - **Theme following Omarchy and Hyprland rounding (A13):** intentionally platform-native; only high-contrast/reduced-motion are optional polish.
 - **Global talk hotkeys via Hyprland (A8, N9):** platform-appropriate; keep as external configuration as long as installer/docs and validation cover the promised chords (A9-A10 remain the actionable part).
 - **Sidebar exposing Settings/Clipboard directly (A3, D10):** improvement, not a disparity.
-- **CLI `--help`/`--status`/`--dictation` surface (M10):** useful Linux-native administration; no Windows parity required.
+- **CLI `--help`, `--status`, and `--dictation` commands (M10):** useful Linux-native administration; no Windows parity required.
 - **Obsolete destructive `/tmp` artifacts or Windows-only automation (UIA, DPAPI, WinHTTP, Velopack, Win32 SendInput):** correctly replaced by AT-SPI2/DBus, `wl-clipboard`, `wtype`, PipeWire `parec`, and pacman; only the user-visible behaviors called out above need work.

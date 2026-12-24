@@ -57,7 +57,7 @@ QString clipboardSuppressionKey(const QString &text) {
 
 QString validateShortcut(const QString &trigger, const QString &replacement, const QString &description) {
     if (trigger.trimmed().isEmpty())
-        return QStringLiteral("say what you'd speak — the trigger can't be empty");
+        return QStringLiteral("Say what you'd speak. The trigger can't be empty.");
     if (replacement.trimmed().isEmpty())
         return QStringLiteral("add the text the trigger should expand to");
     if (scalarCount(trigger) > 120)
@@ -736,7 +736,7 @@ bool KiviDaemon::purgeCompletedDeletion(const DeletionPurge &purge) {
         if (m_deletion->owedPurges().isEmpty())
             m_privacyLocalWarning.clear();
     } else {
-        m_privacyLocalWarning = tr("Your dictation data was deleted, but Kivi couldn't remove all of it from this PC — it will retry at the next start or sign-in.");
+        m_privacyLocalWarning = tr("Your dictation data was deleted, but Kivi couldn't remove all of it from this PC. Kivi will retry at the next start or sign-in.");
     }
     broadcastHistory();
     broadcastClipboard();
@@ -1089,7 +1089,7 @@ void KiviDaemon::saveStyleAppAssignment(const QString &bundleId, const QString &
                    if (!ok) {
                         if (status == 409 || error.contains(QStringLiteral("app_assignment_changed"))) {
                             const QString conflict =
-                                tr("This app's style changed on another device. Refreshed; try again.");
+                                tr("This app's style changed on another device, so Kivi refreshed it. Try again.");
                             m_stylesError = conflict;
                             broadcastStyles();
                             if (client)
@@ -1132,7 +1132,7 @@ void KiviDaemon::saveStyleAppTone(const QString &bundleId, const QString &person
                        if (status == 409 || error.contains(QStringLiteral("app_assignment_changed"))
                            || error.contains(QStringLiteral("rules_changed"))) {
                            const QString conflict =
-                               tr("This app's style changed on another device. Refreshed; try again.");
+                               tr("This app's style changed on another device, so Kivi refreshed it. Try again.");
                            m_stylesError = conflict;
                            broadcastStyles();
                            if (client)
@@ -1193,7 +1193,7 @@ void KiviDaemon::saveStyleAppReset(const QString &bundleId, QLocalSocket *socket
                    if (!ok) {
                        if (status == 409 || error.contains(QStringLiteral("app_assignment_changed"))) {
                            const QString conflict =
-                               tr("This app's style changed on another device. Refreshed; try again.");
+                               tr("This app's style changed on another device, so Kivi refreshed it. Try again.");
                            m_stylesError = conflict;
                            broadcastStyles();
                            if (client)
@@ -1232,7 +1232,7 @@ void KiviDaemon::saveStyleAppUndoReset(const QString &bundleId, QLocalSocket *so
                     if (!ok) {
                         const bool expired = status == 410 || error.contains(QStringLiteral("undo_expired"))
                                              || error.contains(QStringLiteral("expired"));
-                        const QString message = expired ? tr("This reset can't be undone any more.")
+                        const QString message = expired ? tr("This reset can no longer be undone.")
                                                         : (error.isEmpty()
                                                                ? tr("Kivi could not undo this reset.")
                                                                : error);
@@ -1291,7 +1291,7 @@ void KiviDaemon::saveStyleAppApplyToStyle(const QString &bundleId, QLocalSocket 
                     if (!ok) {
                         if (status == 409 || error.contains(QStringLiteral("app_assignment_changed"))) {
                             const QString conflict =
-                                tr("This app's style changed on another device. Refreshed; try again.");
+                                tr("This app's style changed on another device, so Kivi refreshed it. Try again.");
                             m_stylesError = conflict;
                             broadcastStyles();
                             if (client)
@@ -1340,8 +1340,8 @@ void KiviDaemon::saveStyleRules(const QJsonArray &rules, int baseRevision, bool 
                                && !error.contains(QStringLiteral("rules_changed"));
                            const QString conflict =
                                assignment
-                                   ? tr("This app's style changed on another device. Refreshed; try again.")
-                                   : tr("These rules changed on another device. They were refreshed; try again.");
+                                   ? tr("This app's style changed on another device, so Kivi refreshed it. Try again.")
+                                   : tr("These rules changed on another device, so Kivi refreshed them. Try again.");
                            m_stylesError = conflict;
                            const bool hasRules = response.value(QStringLiteral("rules")).isArray()
                                                  && response.contains(QStringLiteral("rules_revision"));
@@ -2678,7 +2678,7 @@ void KiviDaemon::handleFinal(const QString &formatted, const QString &raw, const
         ++m_editGeneration;
         m_editBaseText.clear();
         m_partial.clear();
-        m_outputWarning = tr("Kiv couldn't safely finish your edit — nothing was pasted. Try again.");
+        m_outputWarning = tr("Kivi couldn't safely finish your edit. Nothing was pasted. Try again.");
         m_error = m_outputWarning;
         m_lastTakeStatus = QStringLiteral("rawOnly");
         m_lastTakeRetryable = false;
@@ -2698,11 +2698,11 @@ void KiviDaemon::handleFinal(const QString &formatted, const QString &raw, const
             rawText = formatted;
         QString warning;
         if (formattingDegraded)
-            warning = tr("Kiv couldn't finish polishing this take — raw text kept in Kivi.");
+            warning = tr("Kivi couldn't finish polishing this take. Raw text kept in Kivi.");
         else
-            warning = tr("Kiv couldn't safely finish this take — raw text kept in Kivi.");
+            warning = tr("Kivi couldn't safely finish this take. Raw text kept in Kivi.");
         if (rawText.trimmed().isEmpty())
-            warning = tr("Kiv couldn't safely finish your transcript.");
+            warning = tr("Kivi couldn't safely finish your transcript.");
         bool retained = isRetry && m_retainedAudio && m_retainedAudio->contains(m_currentTakeId);
         if (!isRetry && !m_settings.incognito && m_settings.retainFailedTakeAudio && m_retainedAudio
             && !m_currentTakeId.isEmpty()) {
@@ -3099,7 +3099,7 @@ void KiviDaemon::retryRawText(const QString &takeId, const QString &rawText, con
                         const bool clean = !formatted.trimmed().isEmpty() && degraded.isBool()
                                            && !degraded.toBool() && suspect.isBool() && !suspect.toBool();
                         if (!clean) {
-                            failure = tr("Kiv couldn't safely finish this take — raw text kept in Kivi.");
+                            failure = tr("Kivi couldn't safely finish this take. Raw text kept in Kivi.");
                         } else {
                             TakeRecord record;
                             record.id = takeId;

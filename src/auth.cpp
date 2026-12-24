@@ -601,7 +601,7 @@ void AuthClient::handleGoogleCallback(int generation, const QString &code, const
         if (error.compare(QStringLiteral("access_denied"), Qt::CaseInsensitive) == 0)
             finishGoogle(generation, false, QString());
         else
-            failGoogle(generation, QStringLiteral("Couldn't complete Google sign-in. Please try again."));
+            failGoogle(generation, QStringLiteral("Couldn't complete Google sign-in. Try again."));
         return;
     }
     if (code.isEmpty()) {
@@ -657,7 +657,7 @@ void AuthClient::signInWithGoogle(Callback callback) {
     m_googleTimeout = new QTimer(this);
     m_googleTimeout->setSingleShot(true);
     connect(m_googleTimeout, &QTimer::timeout, this, [this, generation] {
-        failGoogle(generation, QStringLiteral("Google sign-in didn't finish in your browser. Please try again."));
+        failGoogle(generation, QStringLiteral("Google sign-in didn't finish in your browser. Try again."));
     });
     m_googleTimeout->start(10 * 60 * 1000);
 

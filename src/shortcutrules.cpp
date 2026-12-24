@@ -164,7 +164,7 @@ ShortcutValidationResult validateShortcut(const QString &trigger,
                                           const QString &description) {
     if (trigger.trimmed().isEmpty()) {
         return {ShortcutValidationKind::TriggerBlank,
-                QStringLiteral("say what you'd speak — the trigger can't be empty")};
+                QStringLiteral("Say what you'd speak. The trigger can't be empty.")};
     }
     if (replacement.trimmed().isEmpty()) {
         return {ShortcutValidationKind::ReplacementBlank,

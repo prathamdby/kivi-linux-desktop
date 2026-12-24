@@ -10,14 +10,14 @@ body:
     id: version
     attributes:
       label: Version
-      description: Output of `kivi --version` and the current commit if building from source
+      description: Output of `kivi --version` and the current commit when building from source.
     validations:
       required: true
   - type: input
     id: environment
     attributes:
       label: Environment
-      description: Distribution, kernel, Qt version, Hyprland/Omarchy version, and display setup
+      description: Distribution, kernel, Qt version, Hyprland or Omarchy version, and display setup.
     validations:
       required: true
   - type: textarea

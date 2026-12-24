@@ -13,16 +13,16 @@ body:
     id: proposal
     attributes:
       label: Proposed behavior
-      description: Describe the user-visible result you would like.
+      description: Describe the user-visible result you want.
     validations:
       required: true
   - type: textarea
     id: alternatives
     attributes:
       label: Alternatives considered
-      description: Any workarounds or other approaches.
+      description: List any workarounds or other approaches.
   - type: textarea
     id: context
     attributes:
       label: Additional context
-      description: Screenshots, links, or notes. Do not include personal data.
+      description: Add screenshots, links, or notes. Do not include personal data.

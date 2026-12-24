@@ -10,5 +10,5 @@ Describe the user-visible change and why it is needed.
 
 ## Notes
 
-Anything reviewers should know about migrations, platform behavior, or
-intentional omissions.
+Migrations, platform behavior, and intentional omissions reviewers should
+know about.

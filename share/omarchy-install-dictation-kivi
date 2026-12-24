@@ -51,4 +51,4 @@ fi
 
 omarchy-dictation-use kivi
 omarchy-restart-hyprctl
-omarchy-notification-send -g  "Kivi Dictation Ready" "Open Kivi to sign in to Sarvam, then dictate with Alt+Space or hold Right Alt." -t 10000
+omarchy-notification-send -g  "Kivi dictation ready" "Open Kivi to sign in to Sarvam, then dictate with Alt+Space or hold Right Alt." -t 10000

@@ -1,15 +1,15 @@
-# Kivi Windows — Exhaustive Master Decompilation Layout
+# Kivi Windows decompilation layout
 
 Generated from the completed artifacts under `/tmp/kivi-full` and the untouched binaries under `/tmp/kivi-re`. No Windows executable was run, no build/test suite was run, and `/home/prathamd/Projects/kivi` was not modified.
 
 This file is the top-level navigator. Detailed evidence lives in:
 
-- `/tmp/kivi-full/app/INDEX.md` — decompiled `Kivi.App.dll` (WPF UI, copy, navigation, surfaces, assets, flags)
-- `/tmp/kivi-full/core/INDEX.md` — decompiled `Kivi.Core.dll` + `Kivi.Platform.dll` (REST/WS, storage, hotkeys, audio, paste, automation)
-- `/tmp/kivi-full/resources/INDEX.md` — payload, embedded resources, installer resources, localization satellites, proprietary-asset flags
-- `/tmp/kivi-full/resources/MANIFEST-extracted.tsv`, `/tmp/kivi-full/resources/MANIFEST-payload.tsv` — machine-readable inventories
-- `/tmp/kivi-full/app/COPY_INVENTORY.tsv`, `/tmp/kivi-full/app/COPY_CONSTANTS.tsv` — searchable copy/constants
-- `/tmp/kivi-full/rea/` — REA evidence bundles and BAML analyses
+- `/tmp/kivi-full/app/INDEX.md`: decompiled `Kivi.App.dll` (WPF UI, copy, navigation, screens, assets, flags)
+- `/tmp/kivi-full/core/INDEX.md`: decompiled `Kivi.Core.dll` and `Kivi.Platform.dll` (REST and WebSocket, storage, hotkeys, audio, paste, automation)
+- `/tmp/kivi-full/resources/INDEX.md`: payload, embedded resources, installer resources, localization satellites, proprietary-asset flags
+- `/tmp/kivi-full/resources/MANIFEST-extracted.tsv` and `/tmp/kivi-full/resources/MANIFEST-payload.tsv`: machine-readable inventories
+- `/tmp/kivi-full/app/COPY_INVENTORY.tsv` and `/tmp/kivi-full/app/COPY_CONSTANTS.tsv`: searchable copy and constants
+- `/tmp/kivi-full/rea/`: REA evidence bundles and BAML analyses
 
 ---
 
@@ -223,8 +223,8 @@ and generated Collection-expression helpers
    - `### 3.2 Declared rail groups (ViewModels/AppNavigation.cs:39-57)`
    - `### 3.3 Settings pane aliases (ViewModels/SettingsModel.cs:93-100)`
 4. `## 4. Global keyboard map`
-5. `## 5. Surface catalog`
-   - `### 5.1 Top-level windows / hosted surfaces`
+5. `## 5. Screen catalog`
+   - `### 5.1 Top-level windows / hosted screens`
    - `### 5.2 Page classes (all UserControls)`
 6. `## 6. Page-by-page UI and behavior`
    - `### 6.1 Record (Home)`
@@ -237,7 +237,7 @@ and generated Collection-expression helpers
    - `### 6.8 Settings`
    - `### 6.9 Hidden Analytics page`
    - `### 6.10 Hidden Leaderboard / Shared terms / Stub`
-   - `### 6.11 Sidebar and account surfaces`
+   - `### 6.11 Sidebar and account screens`
    - `### 6.12 Shell overlays and dialogs`
    - `### 6.13 Tray`
    - `### 6.14 Authentication`
@@ -257,7 +257,7 @@ and generated Collection-expression helpers
 9. `## 9. Feature flags, kill switches, environment gates`
 10. `## 10. Assets, resources, and fonts`
 11. `## 11. Things not in this assembly / not decompilable from Kivi.App.dll`
-12. `## 12. Quick file-to-surface map`
+12. `## 12. Quick file-to-screen map`
 - `### Verification note`
 
 ### 4.2 `/tmp/kivi-full/core/INDEX.md` (510 lines)
@@ -325,11 +325,11 @@ and generated Collection-expression helpers
 
 ---
 
-## 5. Application surfaces: all windows, pages, dialogs, overlays, panes
+## 5. Application screens: all windows, pages, dialogs, overlays, panes
 
-### 5.1 Top-level windows and hosted surfaces
+### 5.1 Top-level windows and hosted screens
 
-| Surface | File / type | Trigger / role |
+| Screen | File / type | Trigger / role |
 |---|---|---|
 | Startup window | `Kivi.App.Views/StartupWindow.cs` | Initialization; failure UI with quit/send report |
 | Splash | `Kivi.App.Views.Auth/SplashWindow.cs` | Slow restore >250 ms; hidden on sign-in launch |
@@ -373,16 +373,16 @@ Groups: **Kivi** (`General`, `Shortcuts`, `The orb`, `Microphone`, `Permissions`
 
 ### 5.4 Dialogs, menus, sheets, popups, notices
 
-- `Kivi.App.Views.Shell/HowToDialog.cs`, `HowToView.cs`, `HowToScript.cs` — How to use Kivi (`Dictate`, `Voice edit`, `Hey Kivi` tabs)
-- `Kivi.App.Views.Shell/HelpMenu.cs`, `HelpMenuContent.cs`, `HelpMenuRow.cs`, `HelpCheck.cs`, `HelpProblemBlock.cs` — help menu and problem blocks
-- `Kivi.App.Views.Shell/AccountMenu.cs`, `AccountCard.cs`, `AccountUsagePresentation.cs`, `MenuRow.cs` — account/usage menu
-- `Kivi.App.Views.Shell/ShortcutsSheet.cs` — keyboard shortcuts sheet
-- `Kivi.App.Views.Shell/ReportDialog.cs`, `ReportDialogView.cs`, `HistoryReportSender.cs` — problem/history report dialogs
-- `Kivi.App.Views.Shell/MistakeReportDialogView.cs` — mistake report dialog
-- `Kivi.App.Views.Shell/WhatsNewDialog.cs` — what's-new dialog
-- `Kivi.App.Views.Shell/ProfilePicker.cs` — profile image picker
-- `Kivi.App.Views.Shell/KiviNoticeWindow.cs`, `LicenceNotice.cs` — notices
-- `Kivi.App.Views.Shell/PermissionStrip.cs`, `ConnectivityBanner.cs` — banners
+- `Kivi.App.Views.Shell/HowToDialog.cs`, `HowToView.cs`, `HowToScript.cs`: How to use Kivi (`Dictate`, `Voice edit`, `Hey Kivi` tabs)
+- `Kivi.App.Views.Shell/HelpMenu.cs`, `HelpMenuContent.cs`, `HelpMenuRow.cs`, `HelpCheck.cs`, `HelpProblemBlock.cs`: help menu and problem blocks
+- `Kivi.App.Views.Shell/AccountMenu.cs`, `AccountCard.cs`, `AccountUsagePresentation.cs`, `MenuRow.cs`: account and usage menu
+- `Kivi.App.Views.Shell/ShortcutsSheet.cs`: keyboard shortcuts sheet
+- `Kivi.App.Views.Shell/ReportDialog.cs`, `ReportDialogView.cs`, `HistoryReportSender.cs`: problem and history report dialogs
+- `Kivi.App.Views.Shell/MistakeReportDialogView.cs`: mistake report dialog
+- `Kivi.App.Views.Shell/WhatsNewDialog.cs`: what's-new dialog
+- `Kivi.App.Views.Shell/ProfilePicker.cs`: profile image picker
+- `Kivi.App.Views.Shell/KiviNoticeWindow.cs`, `LicenceNotice.cs`: notices
+- `Kivi.App.Views.Shell/PermissionStrip.cs`, `ConnectivityBanner.cs`: banners
 - `Kivi.App.Views.Pages/DictMenuItem.cs`, `RecordShareSheet.cs`, `SettingsStorageHealthNotice.cs`; `Kivi.App.Views.Pages.Dictionary/DictImportDialog.cs`
 - `Kivi.App.Controls.Kit/KitDialogLayer.cs`, `KitDialogLayout.cs`, `KitDialogStage.cs`, `KitMenuLayer.cs`, `KitMenuPill.cs`, `KitToastLayer`, `KitHints`, `KitSearchCapsule`, `KitSegmented`, `KitSwitch`
 - `Kivi.App.Controls.History/HistoryMenuItem.cs`, `HistoryMenus.cs`
@@ -486,7 +486,7 @@ Styles v3 routing is enabled by `styles_v3_page` / `StylesPlatformRouting.Enable
 
 ### 6.3 WebSocket dictation protocol (`/v1/dictate/stream`)
 
-- Connect: optional proxy route, `KeepAliveInterval=0`, 8 KiB receive buffer; headers as above; HTTP 401/403 → `UNAUTHORIZED`/“sign-in needed”; 12 s connect timeout.
+- Connect: optional proxy route, `KeepAliveInterval=0`, 8 KiB receive buffer; headers as above; HTTP 401 or 403 maps to `UNAUTHORIZED` or "sign-in needed"; 12 s connect timeout.
 - Handshake: server `ack` (may include `session_id`, privacy fields, `audio_protocols[]`); client sends `context` text frame (`type:"context"`, `transcription_mode` default `"codemix"`, `formatting_enabled` true, `session_id`, `auto_persona_resolution`, `client_capabilities.spoken_shortcuts_v1`, `supports_formatting_progress`, `incognito`, …).
 - End of speech: `type:"end_of_speech"` plus optional `trace_id`, app style preset, language hint, focused field/app metadata, screen nodes, context fields (`general_app_style_preset`, persona assignments, format prefs, `custom_rules_mode`, rules/script).
 - Audio: legacy raw PCM binary chunks; addressed `addressed_pcm_v1` uses `KAF1` big-endian packets (magic `KAF1`, sequence/timing metadata; see `core/INDEX.md` §3.2). Client sends `audio_ack`/`audio_incomplete` handling with sequence ranges.
@@ -496,7 +496,7 @@ Styles v3 routing is enabled by `styles_v3_page` / `StylesPlatformRouting.Enable
 
 ---
 
-## 7. Embedded resources and assets — complete categories
+## 7. Embedded resources and assets
 
 ### 7.1 Resource counts by assembly
 
@@ -511,12 +511,12 @@ Styles v3 routing is enabled by `styles_v3_page` / `StylesPlatformRouting.Enable
 
 Extracted tree paths (all verified):
 
-- `resources/extracted/Kivi.App/` — 150 files: `app.xaml`, `mainwindow.xaml`, `kivi.ico`, `Kivi.App.WhatsNew.json`, `Kivi.App.Assets.Mermaid.mermaid.min.js`, plus `assets/` (87), `fonts/` (25), `themes/` (10), `controls/` (2), `views/` (21).
-- `resources/extracted/Kivi.Core/` — 1 file.
-- `resources/extracted/Kivi.Platform/` — 8 files: 7 `Kivi.Platform.Cues.Earcons.*.wav` + `tray/traypopover.xaml`.
-- `resources/extracted/Installer/` — 14 files: `Kivi.setup.exe`, `app.xaml`, `mainwindow.xaml`, `assets/icon.png`, `assets/kivi-laptop.png`, 8 fonts under `assets/fonts/` (`kalice-regular.otf`, `matter-medium.otf`, `matter-regular.otf`, `matter-semibold.otf`, `petrona-semibold.ttf`, `spacegrotesk-{bold,medium,regular,semibold}.ttf`).
-- `resources/extracted/FrameworkSatellites/<lang>/` — 221 files across `cs`, `de`, `es`, `fr`, `it`, `ja`, `ko`, and other locales (framework `*.resources.dll` satellite containers).
-- `resources/extracted/_raw-containers/` — 3 raw containers.
+- `resources/extracted/Kivi.App/`: 150 files: `app.xaml`, `mainwindow.xaml`, `kivi.ico`, `Kivi.App.WhatsNew.json`, `Kivi.App.Assets.Mermaid.mermaid.min.js`, plus `assets/` (87), `fonts/` (25), `themes/` (10), `controls/` (2), `views/` (21).
+- `resources/extracted/Kivi.Core/`: 1 file.
+- `resources/extracted/Kivi.Platform/`: 8 files: 7 `Kivi.Platform.Cues.Earcons.*.wav` and `tray/traypopover.xaml`.
+- `resources/extracted/Installer/`: 14 files: `Kivi.setup.exe`, `app.xaml`, `mainwindow.xaml`, `assets/icon.png`, `assets/kivi-laptop.png`, 8 fonts under `assets/fonts/` (`kalice-regular.otf`, `matter-medium.otf`, `matter-regular.otf`, `matter-semibold.otf`, `petrona-semibold.ttf`, `spacegrotesk-{bold,medium,regular,semibold}.ttf`).
+- `resources/extracted/FrameworkSatellites/<lang>/`: 221 files across `cs`, `de`, `es`, `fr`, `it`, `ja`, `ko`, and other locales (framework `*.resources.dll` satellite containers).
+- `resources/extracted/_raw-containers/`: 3 raw containers.
 
 ### 7.2 App embedded categories
 
@@ -580,26 +580,26 @@ Payload breakdown (`resources/INDEX.md`): 543 files, 243,808,787 bytes. Categori
 
 All paths verified under `/tmp/kivi-full/rea/`:
 
-**Assembly identity (PE metadata, types, references, signatures):**
+Assembly identity covers PE metadata, types, references, and signatures:
 
 - `/tmp/kivi-full/rea/Kivi.App-identity.json` (full evidence; summary `Kivi.App-identity-summary.json`; evidence ID `ev_920a202472bc5ba6496300de7899549645f2aa070b6c8211569ce4f4c0b3799e`)
 - `/tmp/kivi-full/rea/Kivi.Core-identity.json` + `Kivi.Core-identity-summary.json` (`ev_d5968ddf36a9cb08d...`)
 - `/tmp/kivi-full/rea/Kivi.Platform-identity.json` + `Kivi.Platform-identity-summary.json` (`ev_60a8e4da5df3de043...`)
 
-**Managed feature inventory (methods, call sites, features):**
+The managed feature inventory covers methods, call sites, and features:
 
 - `/tmp/kivi-full/rea/Kivi.App-features.json` + `Kivi.App-features-summary.json` (`ev_f63023ada6c0e9f78ccd3cbc7a8d554aba2710169a28724251e4ea6e0b56fc0c`; parent evidence `ev_30fe0aa2a6bae4507ab193b1f0d85b29b651a6f6509b7a68de6d5ceb91d413fa`; 100/100 examined; limitations include 40 metadata issues)
 - `/tmp/kivi-full/rea/Kivi.Core-features.json` + `Kivi.Core-features-summary.json` (`ev_dd4087be82491bebff25cbb3e64baa1ffb4ec58f8918c0a85ac44fe25713badc`)
 - `/tmp/kivi-full/rea/Kivi.Platform-features.json` + `Kivi.Platform-features-summary.json` (`ev_78ee1754a04b8830d63d51e60f929d6bad71e157cf3e5f3940f56935ab0c8b65`)
 
-**Resource containers:**
+Resource containers:
 
 - `/tmp/kivi-full/rea/Kivi.App.g.resources.json` + `Kivi.App.g.resources-summary.json` (`ev_e0b7301c6b3727303b72ce48a809f15367face64c2efdf654aace0f67099905f`; subject raw container digest `d9fb1944...`; 446/446 examined; parent `ev_af886fea26136f251e431170914e21175af7c2daec0a56cd3cece93178656559`)
 - `/tmp/kivi-full/rea/Kivi.Platform.g.resources.json` + `Kivi.Platform.g.resources-summary.json` (`ev_a13d9c5154b72792b...`; subject digest `319c8b78...`)
 - `/tmp/kivi-full/rea/g-extract-summary.json` + `g-extract.err` (extraction view; subject `Kivi.App.g.resources`; 1/1 examined; evidence ID `ev_db433f3b492126a8e...`; parent `ev_6e9d227312d2491d9fa8bd5fcdd622a1de2a9041b0174b4d8e5b08b2df048d04`)
 - `/tmp/kivi-full/rea/platform-extract-summary.json` + `platform-extract.err` (provider `rea-artifact-graph`; `extract_artifact`; output `/tmp/kivi-full/rea/platform-extracted`; subject digest `319c8b78...`; evidence `ev_999b5839a30f6a945d5ae7f6799077645d7175df1116d15c8969ecc2fb19e1c5`)
 
-**Boundaries/errors:** `Kivi.App-boundaries-summary.json`, `Kivi.Core-boundaries-summary.json`, `Kivi.Platform-boundaries-summary.json` (each has `{"code","message","retryable"}` and paired `.err`; no boundary error payloads), plus `*.err` files for features/identity/resources/BAML.
+Boundaries and errors: `Kivi.App-boundaries-summary.json`, `Kivi.Core-boundaries-summary.json`, `Kivi.Platform-boundaries-summary.json` (each has `{"code","message","retryable"}` and paired `.err`; no boundary error payloads), plus `*.err` files for features, identity, resources, and BAML.
 
 ### 9.2 BAML evidence (`rea/baml/`, 40 analyses + 40 summaries = 80 files)
 
@@ -650,21 +650,21 @@ views_tray_trayledgerview.baml.json
 
 Platform BAML evidence:
 
-- `/tmp/kivi-full/rea/platform-baml.json` (or `platform-baml-summary.json`) — provider `rea-baml`, operation `inspect_baml`, subject `/tmp/kivi-full/rea/platform-extracted/tray/traypopover.baml`, 39 records / 1 element, evidence `ev_d14132ff1561b0d4d29ef4f42af42c1191e667a46e0ece5469cc51c18f707286`
-- `/tmp/kivi-full/rea/platform-extracted/tray/traypopover.baml` — extracted raw BAML
-- `/tmp/kivi-full/rea/sample-baml.json` / `sample-baml-summary.json` — BAML sample evidence for `trayledgerview.baml` (95/95 examined; evidence `ev_561850311acd4cf89f80dbc371eabbdefe6a0bd451c14efd5465ffdc723591b0`; parent `ev_20cf888783af0fd35c2a3a807147992b21f9473dcbecee3455663ff34323d8d1`)
+- `/tmp/kivi-full/rea/platform-baml.json` (or `platform-baml-summary.json`): provider `rea-baml`, operation `inspect_baml`, subject `/tmp/kivi-full/rea/platform-extracted/tray/traypopover.baml`, 39 records / 1 element, evidence `ev_d14132ff1561b0d4d29ef4f42af42c1191e667a46e0ece5469cc51c18f707286`
+- `/tmp/kivi-full/rea/platform-extracted/tray/traypopover.baml`: extracted raw BAML
+- `/tmp/kivi-full/rea/sample-baml.json` and `sample-baml-summary.json`: BAML sample evidence for `trayledgerview.baml` (95/95 examined; evidence `ev_561850311acd4cf89f80dbc371eabbdefe6a0bd451c14efd5465ffdc723591b0`; parent `ev_20cf888783af0fd35c2a3a807147992b21f9473dcbecee3455663ff34323d8d1`)
 
 ### 9.3 Extracted evidence trees
 
-- `/tmp/kivi-full/rea/g-extracted/` — 148 files mirroring `Kivi.App.g.resources` (`app.baml`, `assets/` 87, `controls/` 2, `fonts/` 25, `kivi.ico`, `mainwindow.baml`, `themes/` 10, `views/` 21); 40 `.baml` + 108 assets/fonts.
-- `/tmp/kivi-full/rea/platform-extracted/` — 1 file: `tray/traypopover.baml`.
-- `/tmp/kivi-full/rea/baml/` — 40 BAML JSON analyses + 40 summaries; total REA tree 266 files.
+- `/tmp/kivi-full/rea/g-extracted/`: 148 files mirroring `Kivi.App.g.resources` (`app.baml`, `assets/` 87, `controls/` 2, `fonts/` 25, `kivi.ico`, `mainwindow.baml`, `themes/` 10, `views/` 21); 40 `.baml` + 108 assets/fonts.
+- `/tmp/kivi-full/rea/platform-extracted/`: 1 file: `tray/traypopover.baml`.
+- `/tmp/kivi-full/rea/baml/`: 40 BAML JSON analyses + 40 summaries; total REA tree 266 files.
 
 REA evidence IDs are also embedded in every JSON (`evidence_id`, `evidence_format: 2`); use those IDs when cross-referencing parent/child projections. The `.err` files are 0 bytes for successful runs.
 
 ---
 
-## 10. Storage, local models, and platform notes (navigational highlights)
+## 10. Storage, local models, and platform notes
 
 - Data root `%APPDATA%/Kivi`; installation ID `%LOCALAPPDATA%/Sarvam/Kivi/installation-id` (legacy `%LOCALAPPDATA%/Kivi/installation-id`); DPAPI machine seal; secrets under `%APPDATA%/Kivi/secrets/<UPPERHEX(SHA256(key))>.dpapi` with DPAPI CurrentUser + entropy `Kivi.Secrets.v1`.
 - Retained audio `%APPDATA%/Kivi/TakeAudio/`: up to 1 GiB / 100 takes, `.kaud` (`KWAUDIO1` header, big-endian record lengths, per-take DPAPI), `index.json` / `index.pending.json`, corrupt index preservation.
@@ -678,21 +678,17 @@ REA evidence IDs are also embedded in every JSON (`evidence_id`, `evidence_forma
 
 ## 11. Known limitations and omissions
 
-1. **Framework satellites** — 221 `*.resources.dll` in 13 languages; 111,735 framework localization string entries are represented only as raw `.resources` containers; individual framework strings were not decompiled.
-2. **Native PE resources** — icon/version/native resources inside `Kivi.App.exe`, `Kivi.App_ExecutionStub.exe`, `Squirrel.exe`, `Kivi.setup.exe`, and native DLLs were inspected only via `file`/`binwalk`/`strings`; no `.NET` embedded resources found there. Raw PE resource sections are not mirrored.
-3. **Installer runtime behavior** — `kivi-win-x64.exe` was never executed; Velopack install/update/uninstall, protocol registration, elevation redirect, and launch-at-login behavior are inferred statically. `kivi-win-x64.exe` embedded WPF resources were extracted statically; the nested `Kivi.setup.exe` was not run.
-4. **Windows-only APIs** — WPF/XAML, WinForms, DPAPI/Pkcs, PerformanceCounter, DirectoryServices, UIA/COM, Win32 SendInput/RegisterHotKey, layered windows, WinHTTP, `SystemEvents`, DPAPI machine seal, and Installer native loader cannot be executed in this environment; findings are static.
-5. **No BAML round-trip** — BAML was decompiled to XAML by `ilspycmd --resource`; original `.baml` bytes are preserved in raw containers and `rea/g-extracted` for fidelity, but no BAML compiler round-trip was performed.
-6. **No build/test execution** — no Windows binary execution, no full build, no unit/integration test suite, and no repository modifications; no runtime UI/i18n/telemetry/network verification.
-7. **REA caveats** — `Kivi.App-features` reports 40 metadata issues leaving some names/signatures/members/literals uncertain; enum arguments computed from fields/locals/branches are not attributed; serialized WPF values are named by serializer and not decoded; REA CLI shell invocations are not stored in the artifact JSON (only provider/operation/parameters/evidence IDs).
-8. **Out-of-scope sibling assemblies and runtime** — `CommunityToolkit.Mvvm`, Microsoft.Extensions, EF Core, SQLite, Velopack, NAudio, WebView2, and .NET 10 runtime/WPF satellites were not decompiled; their behavior is not covered beyond references from Kivi assemblies. `Kivi.App.exe` bootstrapper launch is not part of the target decompile.
-9. **Localization/copy** — no `.resx`/strongly-typed resources in `Kivi.App.dll`; copy is in C#/XAML and searchable via COPY TSVs. 36-entry Settings search catalog and all hard-coded copy are indexed in `app/INDEX.md`.
-10. **Ownership of unknown/absent behavior** — feature flag definitions beyond App consumption and full backend prompts/error strings live in server/Core; `IncognitoSession` internals and exact server errors are partially visible only through Core models. Some `Kivi.Core`/`Platform` modules are documented at class level rather than every private helper.
+1. **Framework satellites.** 221 `*.resources.dll` in 13 languages; 111,735 framework localization string entries are represented only as raw `.resources` containers; individual framework strings were not decompiled.
+2. **Native PE resources.** Icon, version, and native resources inside `Kivi.App.exe`, `Kivi.App_ExecutionStub.exe`, `Squirrel.exe`, `Kivi.setup.exe`, and native DLLs were inspected only via `file`/`binwalk`/`strings`; no `.NET` embedded resources found there. Raw PE resource sections are not mirrored.
+3. **Installer runtime behavior.** `kivi-win-x64.exe` was never executed; Velopack install/update/uninstall, protocol registration, elevation redirect, and launch-at-login behavior are inferred statically. `kivi-win-x64.exe` embedded WPF resources were extracted statically; the nested `Kivi.setup.exe` was not run.
+4. **Windows-only APIs.** WPF/XAML, WinForms, DPAPI/Pkcs, PerformanceCounter, DirectoryServices, UIA/COM, Win32 SendInput/RegisterHotKey, layered windows, WinHTTP, `SystemEvents`, DPAPI machine seal, and Installer native loader cannot be executed in this environment; findings are static.
+5. **No BAML round-trip.** BAML was decompiled to XAML by `ilspycmd --resource`; original `.baml` bytes are preserved in raw containers and `rea/g-extracted` for fidelity, but no BAML compiler round-trip was performed.
+6. **No build/test execution.** No Windows binary execution, full build, unit/integration test suite, or repository modifications ran; no runtime UI/i18n/telemetry/network verification ran.
+7. **REA caveats.** `Kivi.App-features` reports 40 metadata issues leaving some names/signatures/members/literals uncertain; enum arguments computed from fields/locals/branches are not attributed; serialized WPF values are named by serializer and not decoded; REA CLI shell invocations are not stored in the artifact JSON (only provider/operation/parameters/evidence IDs).
+8. **Out-of-scope sibling assemblies and runtime.** `CommunityToolkit.Mvvm`, Microsoft.Extensions, EF Core, SQLite, Velopack, NAudio, WebView2, and .NET 10 runtime/WPF satellites were not decompiled; their behavior is not covered beyond references from Kivi assemblies. `Kivi.App.exe` bootstrapper launch is not part of the target decompile.
+9. **Localization and copy.** No `.resx`/strongly-typed resources in `Kivi.App.dll`; copy is in C#/XAML and searchable via COPY TSVs. 36-entry Settings search catalog and all hard-coded copy are indexed in `app/INDEX.md`.
+10. **Ownership of unknown or absent behavior.** Feature flag definitions beyond App consumption and full backend prompts/error strings live in server/Core; `IncognitoSession` internals and exact server errors are partially visible only through Core models. Some `Kivi.Core`/`Platform` modules are documented at class level rather than every private helper.
 
 ### Verification note
 
 Every path cited above was checked to exist under `/tmp/kivi-full` or `/tmp/kivi-re`. Counts were recomputed from the filesystem (`find`, manifest TSV, artifact line counts): app 907 files / 754 `.cs` / 40 `.xaml`; core 813 + platform 241; resources/extracted 397; REA 266 (37 top-level + 80 BAML evidence + 148 g-extracted + 1 platform-extracted); app index 566 lines; core index 510 lines; resources index 1,154 lines; COPY inventory 12,072 rows; COPY constants 412 rows. No decompilation, extraction, or BAML processing failures were recorded.
-
----
-
-*End of master layout.*

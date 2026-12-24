@@ -1,4 +1,4 @@
-// kivi — voice dictation with your Sarvam account, on the Linux desktop.
+// Kivi: voice dictation with your Sarvam account on the Linux desktop.
 
 #include <QCoreApplication>
 #include <QElapsedTimer>
