@@ -405,6 +405,8 @@
   "Say the trigger word at the end of a dictation to paste the text without the trigger. Requires auto-paste.": "Sig triggerordet til slut i en diktering for at indsætte teksten uden triggerordet. Kræver automatisk indsæt.",
   "Trigger word": "Triggerord",
   "Word or short phrase that ends a dictation": "Ord eller kort sætning, der afslutter en diktering",
+  "Allow unverified focus": "Tillad ikke-verificeret fokus",
+  "Paste and press Enter when Kivi can't verify the focused field": "Indsæt og tryk Enter, når Kivi ikke kan verificere det fokuserede felt",
   "send": "send",
   "Stop on trigger": "Stop på trigger",
   "End recording as soon as the trigger is heard": "Afslut optagelsen, så snart triggeren høres",

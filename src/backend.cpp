@@ -222,6 +222,8 @@ void Backend::applyState(const QJsonObject &state) {
     m_voiceSendPressEnter = settings.value(QStringLiteral("voiceSendPressEnter")).toBool(true);
     m_voiceSendAllowTerminals =
         settings.value(QStringLiteral("voiceSendAllowTerminals")).toBool(false);
+    m_voiceSendAllowUnverifiedFocus =
+        settings.value(QStringLiteral("voiceSendAllowUnverifiedFocus")).toBool(false);
     m_screenContext = settings.value(QStringLiteral("screenContext")).toBool(false);
     m_clipboardHistory = settings.value(QStringLiteral("clipboardHistory")).toBool(false);
     m_incognito = settings.value(QStringLiteral("incognito")).toBool(false);
@@ -302,6 +304,7 @@ QJsonObject Backend::currentSettings() const {
         {QStringLiteral("voiceSendAutoStop"), m_voiceSendAutoStop},
         {QStringLiteral("voiceSendPressEnter"), m_voiceSendPressEnter},
         {QStringLiteral("voiceSendAllowTerminals"), m_voiceSendAllowTerminals},
+        {QStringLiteral("voiceSendAllowUnverifiedFocus"), m_voiceSendAllowUnverifiedFocus},
         {QStringLiteral("screenContext"), m_screenContext},
         {QStringLiteral("clipboardHistory"), m_clipboardHistory},
         {QStringLiteral("incognito"), m_incognito},
@@ -450,6 +453,13 @@ void Backend::setVoiceSendAllowTerminals(bool on) {
     if (on == m_voiceSendAllowTerminals)
         return;
     m_voiceSendAllowTerminals = on;
+    sendCommand(QStringLiteral("settings_set"), {{QStringLiteral("settings"), currentSettings()}});
+}
+
+void Backend::setVoiceSendAllowUnverifiedFocus(bool on) {
+    if (on == m_voiceSendAllowUnverifiedFocus)
+        return;
+    m_voiceSendAllowUnverifiedFocus = on;
     sendCommand(QStringLiteral("settings_set"), {{QStringLiteral("settings"), currentSettings()}});
 }
 

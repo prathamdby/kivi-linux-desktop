@@ -37,6 +37,7 @@ class Backend : public QObject {
     Q_PROPERTY(bool voiceSendAutoStop READ voiceSendAutoStop NOTIFY changed)
     Q_PROPERTY(bool voiceSendPressEnter READ voiceSendPressEnter NOTIFY changed)
     Q_PROPERTY(bool voiceSendAllowTerminals READ voiceSendAllowTerminals NOTIFY changed)
+    Q_PROPERTY(bool voiceSendAllowUnverifiedFocus READ voiceSendAllowUnverifiedFocus NOTIFY changed)
     Q_PROPERTY(bool screenContext READ screenContext NOTIFY changed)
     Q_PROPERTY(bool clipboardHistory READ clipboardHistory NOTIFY changed)
     Q_PROPERTY(bool incognito READ incognito NOTIFY changed)
@@ -127,6 +128,7 @@ public:
     bool voiceSendAutoStop() const { return m_voiceSendAutoStop; }
     bool voiceSendPressEnter() const { return m_voiceSendPressEnter; }
     bool voiceSendAllowTerminals() const { return m_voiceSendAllowTerminals; }
+    bool voiceSendAllowUnverifiedFocus() const { return m_voiceSendAllowUnverifiedFocus; }
     bool screenContext() const { return m_screenContext; }
     bool clipboardHistory() const { return m_clipboardHistory; }
     bool incognito() const { return m_incognito; }
@@ -211,6 +213,7 @@ public:
     Q_INVOKABLE void setVoiceSendAutoStop(bool on);
     Q_INVOKABLE void setVoiceSendPressEnter(bool on);
     Q_INVOKABLE void setVoiceSendAllowTerminals(bool on);
+    Q_INVOKABLE void setVoiceSendAllowUnverifiedFocus(bool on);
     Q_INVOKABLE void setScreenContext(bool on);
     Q_INVOKABLE void setClipboardHistory(bool on);
     Q_INVOKABLE void setIncognito(bool on);
@@ -330,6 +333,7 @@ private:
     bool m_voiceSendAutoStop = true;
     bool m_voiceSendPressEnter = true;
     bool m_voiceSendAllowTerminals = false;
+    bool m_voiceSendAllowUnverifiedFocus = false;
     bool m_screenContext = false;
     bool m_clipboardHistory = false;
     bool m_incognito = false;

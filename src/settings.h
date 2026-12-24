@@ -19,6 +19,7 @@ struct Settings {
     bool voiceSendAutoStop = true;
     bool voiceSendPressEnter = true;
     bool voiceSendAllowTerminals = false;
+    bool voiceSendAllowUnverifiedFocus = false;
     // Empty means PipeWire/PulseAudio's default source.
     QString inputDevice;
     bool screenContext = false;

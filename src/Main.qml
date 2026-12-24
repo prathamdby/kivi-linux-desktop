@@ -1850,6 +1850,45 @@ ApplicationWindow {
                                         }
 
                                         GridLayout {
+                                            id: voiceSendAllowUnverifiedFocusRow
+                                            Layout.fillWidth: true
+                                            columns: width >= 560 ? 2 : 1
+                                            columnSpacing: 24
+                                            rowSpacing: 8
+
+                                            ColumnLayout {
+                                                Layout.fillWidth: true
+                                                spacing: 2
+                                                Label {
+                                                    text: qsTr("Allow unverified focus")
+                                                    font.pixelSize: 14
+                                                }
+                                                Label {
+                                                    Layout.fillWidth: true
+                                                    text: qsTr("Paste and press Enter when Kivi can't verify the focused field")
+                                                    color: win.muted
+                                                    wrapMode: Text.Wrap
+                                                    font.pixelSize: 12
+                                                }
+                                            }
+                                            Item {
+                                                Layout.preferredWidth: 320
+                                                Layout.fillWidth: voiceSendAllowUnverifiedFocusRow.columns === 1
+                                                implicitHeight: voiceSendAllowUnverifiedFocusSwitch.implicitHeight
+                                                Switch {
+                                                    id: voiceSendAllowUnverifiedFocusSwitch
+                                                    objectName: "voiceSendAllowUnverifiedFocusSwitch"
+                                                    anchors.left: parent.left
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    Accessible.name: qsTr("Allow unverified focus")
+                                                    checked: backend.voiceSendAllowUnverifiedFocus
+                                                    Material.roundedScale: theme.radius
+                                                    onToggled: backend.setVoiceSendAllowUnverifiedFocus(checked)
+                                                }
+                                            }
+                                        }
+
+                                        GridLayout {
                                             id: screenContextRow
                                             Layout.fillWidth: true
                                             columns: width >= 560 ? 2 : 1

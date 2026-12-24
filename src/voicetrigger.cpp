@@ -125,6 +125,8 @@ bool voiceSendEligible(const VoiceSendSettings &settings, const VoiceSendTarget 
         return false;
     if (target.self || target.sensitive)
         return false;
+    if (target.sensitiveUnverified && !settings.allowUnverifiedFocus)
+        return false;
     if (context.editMode || context.retry || context.unsafe)
         return false;
     return true;

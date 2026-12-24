@@ -51,6 +51,7 @@ bool setClipboard(const QString &text);
 struct PasteOptions {
     bool submit = false;
     bool allowTerminalSubmit = false;
+    bool allowUnverifiedFocus = false;
     // Use strict window identity and focused sensitive-field checks even when
     // no Return key follows.
     bool requireStrictTarget = false;
@@ -66,7 +67,8 @@ struct PasteResult {
     bool restored = false;
     bool payloadOnClipboard = false;
     // pasted, copied, sent, target_changed, target_unverified, sensitive_target,
-    // terminal_target, clipboard_failed, empty, paste_failed, return_failed
+    // sensitive_unverified, terminal_target, clipboard_failed, empty,
+    // paste_failed, return_failed
     QString code;
     QString message;
     QString destination;

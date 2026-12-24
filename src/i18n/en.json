@@ -405,6 +405,8 @@
   "Say the trigger word at the end of a dictation to paste the text without the trigger. Requires auto-paste.": "Say the trigger word at the end of a dictation to paste the text without the trigger. Requires auto-paste.",
   "Trigger word": "Trigger word",
   "Word or short phrase that ends a dictation": "Word or short phrase that ends a dictation",
+  "Allow unverified focus": "Allow unverified focus",
+  "Paste and press Enter when Kivi can't verify the focused field": "Paste and press Enter when Kivi can't verify the focused field",
   "send": "send",
   "Stop on trigger": "Stop on trigger",
   "End recording as soon as the trigger is heard": "End recording as soon as the trigger is heard",

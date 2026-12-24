@@ -967,6 +967,12 @@ private slots:
         target.sensitive = true;
         QVERIFY(!Kivi::voiceSendEligible(settings, target, context));
         target.sensitive = false;
+        target.sensitiveUnverified = true;
+        QVERIFY(!Kivi::voiceSendEligible(settings, target, context));
+        settings.allowUnverifiedFocus = true;
+        QVERIFY(Kivi::voiceSendEligible(settings, target, context));
+        settings.allowUnverifiedFocus = false;
+        target.sensitiveUnverified = false;
         target.terminal = true;
         QVERIFY(Kivi::voiceSendEligible(settings, target, context));
         context.editMode = true;
@@ -1091,6 +1097,7 @@ private slots:
         QCOMPARE(defaults.voiceSendAutoStop, true);
         QCOMPARE(defaults.voiceSendPressEnter, true);
         QCOMPARE(defaults.voiceSendAllowTerminals, false);
+        QCOMPARE(defaults.voiceSendAllowUnverifiedFocus, false);
         QCOMPARE(defaults.screenContext, false);
         QCOMPARE(defaults.clipboardHistory, false);
         QCOMPARE(defaults.appearance, QStringLiteral("system"));
@@ -1119,6 +1126,7 @@ private slots:
         settings.voiceSendAutoStop = false;
         settings.voiceSendPressEnter = false;
         settings.voiceSendAllowTerminals = true;
+        settings.voiceSendAllowUnverifiedFocus = true;
         settings.inputDevice = QStringLiteral("alsa_input.test");
         settings.screenContext = true;
         settings.clipboardHistory = true;
@@ -1141,6 +1149,7 @@ private slots:
         QCOMPARE(loaded.voiceSendAutoStop, false);
         QCOMPARE(loaded.voiceSendPressEnter, false);
         QCOMPARE(loaded.voiceSendAllowTerminals, true);
+        QCOMPARE(loaded.voiceSendAllowUnverifiedFocus, true);
         QCOMPARE(loaded.inputDevice, QStringLiteral("alsa_input.test"));
         QCOMPARE(loaded.screenContext, true);
         QCOMPARE(loaded.clipboardHistory, true);
@@ -1174,6 +1183,7 @@ private slots:
         QCOMPARE(invalid.voiceSendAutoStop, true);
         QCOMPARE(invalid.voiceSendPressEnter, true);
         QCOMPARE(invalid.voiceSendAllowTerminals, false);
+        QCOMPARE(invalid.voiceSendAllowUnverifiedFocus, false);
         QCOMPARE(invalid.screenContext, false);
         QCOMPARE(invalid.clipboardHistory, false);
         QCOMPARE(invalid.pillVisibility, QStringLiteral("show"));
@@ -2584,6 +2594,7 @@ private slots:
             {QStringLiteral("voiceSendAutoStop"), false},
             {QStringLiteral("voiceSendPressEnter"), false},
             {QStringLiteral("voiceSendAllowTerminals"), true},
+            {QStringLiteral("voiceSendAllowUnverifiedFocus"), true},
             {QStringLiteral("screenContext"), true},
             {QStringLiteral("clipboardHistory"), true},
             {QStringLiteral("retainFailedTakeAudio"), false},
@@ -2606,6 +2617,9 @@ private slots:
                  false);
         QCOMPARE(state.value(QStringLiteral("settings")).toObject()
                      .value(QStringLiteral("voiceSendAllowTerminals")).toBool(),
+                 true);
+        QCOMPARE(state.value(QStringLiteral("settings")).toObject()
+                     .value(QStringLiteral("voiceSendAllowUnverifiedFocus")).toBool(),
                  true);
         QCOMPARE(state.value(QStringLiteral("settings")).toObject().value(QStringLiteral("screenContext")).toBool(), true);
         QCOMPARE(state.value(QStringLiteral("settings")).toObject().value(QStringLiteral("clipboardHistory")).toBool(),
@@ -2704,6 +2718,7 @@ private slots:
         QVERIFY(!backend.voiceSendAutoStop());
         QVERIFY(!backend.voiceSendPressEnter());
         QVERIFY(backend.voiceSendAllowTerminals());
+        QVERIFY(backend.voiceSendAllowUnverifiedFocus());
         QVERIFY(backend.screenContext());
         QVERIFY(backend.clipboardHistory());
         QVERIFY(!backend.retainFailedTakeAudio());
@@ -2748,6 +2763,8 @@ private slots:
         QVERIFY(item(window->contentItem(), QStringLiteral("voiceSendAutoStopSwitch")));
         QVERIFY(item(window->contentItem(), QStringLiteral("voiceSendPressEnterSwitch")));
         QVERIFY(item(window->contentItem(), QStringLiteral("voiceSendAllowTerminalsSwitch")));
+        QVERIFY(item(window->contentItem(),
+                     QStringLiteral("voiceSendAllowUnverifiedFocusSwitch")));
         QVERIFY(item(window->contentItem(), QStringLiteral("clipboardHistorySwitch")));
         QVERIFY(item(window->contentItem(), QStringLiteral("retainFailedTakeAudioSwitch")));
         QVERIFY(item(window->contentItem(), QStringLiteral("microphoneBox")));
@@ -3136,6 +3153,57 @@ private slots:
             &ok, 1500);
         QVERIFY(ok);
         QVERIFY(write(hyprFile, R"({"address":"0xabc","class":"firefox","title":"Chat","pid":4242})"));
+
+        atspi.mock.setFocused(false);
+        QFile::remove(wtypeLog);
+        sawContext = false;
+        QVERIFY(write(clipboardFile, "previous"));
+        finalFormatted = QStringLiteral("Unknown, send");
+        finalRaw = QStringLiteral("unknown send");
+        response = KiviControl::requestSync(QStringLiteral("start"), {}, &ok, 1500);
+        QVERIFY(ok);
+        QTRY_VERIFY_WITH_TIMEOUT(client && sawContext, 4000);
+        QTRY_COMPARE_WITH_TIMEOUT(currentState().value(QStringLiteral("phase")).toString(),
+                                  QStringLiteral("listening"), 4000);
+        client->sendTextMessage(QStringLiteral("{\"type\":\"interim\",\"text\":\"unknown send\"}"));
+        QTest::qWait(150);
+        QCOMPARE(currentState().value(QStringLiteral("phase")).toString(), QStringLiteral("listening"));
+        QVERIFY(wtypeLines().isEmpty());
+        response = KiviControl::requestSync(QStringLiteral("stop"), {}, &ok, 1500);
+        QVERIFY(ok);
+        QTRY_VERIFY_WITH_TIMEOUT(wtypeLines().size() >= 1, 4000);
+        QTRY_COMPARE_WITH_TIMEOUT(currentState().value(QStringLiteral("lastText")).toString(),
+                                  QStringLiteral("Unknown, send"), 4000);
+        QCOMPARE(wtypeLines().size(), 1);
+        QVERIFY(wtypeLines().first().contains(QStringLiteral("-k v")));
+        QVERIFY(!wtypeLines().first().contains(QStringLiteral("Return")));
+        QCOMPARE(readText(clipboardFile), QStringLiteral("previous"));
+
+        response = KiviControl::requestSync(
+            QStringLiteral("settings_set"),
+            {{QStringLiteral("settings"),
+              QJsonObject{{QStringLiteral("voiceSendAllowUnverifiedFocus"), true}}}},
+            &ok, 1500);
+        QVERIFY(ok);
+        QFile::remove(wtypeLog);
+        sawContext = false;
+        QVERIFY(write(clipboardFile, "previous"));
+        finalFormatted = QStringLiteral("Unknown2, send");
+        finalRaw = QStringLiteral("unknown2 send");
+        response = KiviControl::requestSync(QStringLiteral("start"), {}, &ok, 1500);
+        QVERIFY(ok);
+        QTRY_VERIFY_WITH_TIMEOUT(client && sawContext, 4000);
+        QTRY_COMPARE_WITH_TIMEOUT(currentState().value(QStringLiteral("phase")).toString(),
+                                  QStringLiteral("listening"), 4000);
+        client->sendTextMessage(QStringLiteral("{\"type\":\"interim\",\"text\":\"unknown2 send\"}"));
+        QTRY_VERIFY_WITH_TIMEOUT(wtypeLines().size() >= 2, 4000);
+        QTRY_COMPARE_WITH_TIMEOUT(currentState().value(QStringLiteral("lastText")).toString(),
+                                  QStringLiteral("Unknown2"), 4000);
+        QCOMPARE(wtypeLines().size(), 2);
+        QVERIFY(wtypeLines().at(0).contains(QStringLiteral("-k v")));
+        QCOMPARE(wtypeLines().at(1), QStringLiteral("-k Return"));
+        QCOMPARE(readText(clipboardFile), QStringLiteral("previous"));
+        atspi.mock.setFocused(true);
 
         response = KiviControl::requestSync(QStringLiteral("history_list"), {}, &ok, 1500);
         QVERIFY(ok);
@@ -3913,6 +3981,19 @@ private slots:
         clearWtype();
         QVERIFY(write(clipboardFile, "previous"));
         result = pasteToActiveApp(QStringLiteral("secret"), true, target, false, options);
+        QVERIFY(!result.ok);
+        QCOMPARE(result.code, QStringLiteral("sensitive_unverified"));
+        QVERIFY(!QFile::exists(wtypeLog));
+        QCOMPARE(readText(clipboardFile), QStringLiteral("previous"));
+        result = pasteToActiveApp(QString(), true, target, false, options);
+        QVERIFY(!result.ok);
+        QCOMPARE(result.code, QStringLiteral("sensitive_unverified"));
+        QVERIFY(!QFile::exists(wtypeLog));
+        PasteOptions unverifiedOptions = options;
+        unverifiedOptions.allowUnverifiedFocus = true;
+        clearWtype();
+        QVERIFY(write(clipboardFile, "previous"));
+        result = pasteToActiveApp(QStringLiteral("secret"), true, target, false, unverifiedOptions);
         QVERIFY(result.ok);
         QVERIFY(result.pasted);
         QVERIFY(result.submitted);
@@ -3922,13 +4003,43 @@ private slots:
         QCOMPARE(wtypeLines.size(), 2);
         QCOMPARE(wtypeLines.at(1), QStringLiteral("-k Return"));
         clearWtype();
-        result = pasteToActiveApp(QString(), true, target, false, options);
+        result = pasteToActiveApp(QString(), true, target, false, unverifiedOptions);
         QVERIFY(result.ok);
         QVERIFY(result.submitted);
         QCOMPARE(result.code, QStringLiteral("sent"));
         wtypeLines = readText(wtypeLog).split('\n', Qt::SkipEmptyParts);
         QCOMPARE(wtypeLines.size(), 1);
         QCOMPARE(wtypeLines.first(), QStringLiteral("-k Return"));
+        atspi.mock.setFocused(true);
+
+        clearWtype();
+        QVERIFY(write(clipboardFile, "previous"));
+        PasteOptions settleOptions = options;
+        settleOptions.settleMs = 200;
+        settleOptions.allowUnverifiedFocus = true;
+        QThread *roleSwitcher = QThread::create([&] {
+            for (int i = 0; i < 400; ++i) {
+                if (!readText(wtypeLog).isEmpty()) {
+                    atspi.mock.setFocusedRole(QStringLiteral("password"));
+                    return;
+                }
+                QThread::msleep(5);
+            }
+        });
+        roleSwitcher->start();
+        result = pasteToActiveApp(QStringLiteral("secret"), true, target, false, settleOptions);
+        roleSwitcher->wait();
+        delete roleSwitcher;
+        QVERIFY(result.ok);
+        QVERIFY(result.pasted);
+        QVERIFY(!result.submitted);
+        QCOMPARE(result.code, QStringLiteral("sensitive_target"));
+        wtypeLines = readText(wtypeLog).split('\n', Qt::SkipEmptyParts);
+        QCOMPARE(wtypeLines.size(), 1);
+        QVERIFY(wtypeLines.first().contains(QStringLiteral("-k v")));
+        QVERIFY(!wtypeLines.first().contains(QStringLiteral("Return")));
+        QCOMPARE(readText(clipboardFile), QStringLiteral("previous"));
+        atspi.mock.setFocusedRole(QStringLiteral("text"));
         atspi.mock.setFocused(true);
 
         clearWtype();
