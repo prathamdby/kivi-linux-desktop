@@ -6,7 +6,7 @@ Kivi is an unofficial native Linux voice-dictation app built with C++ and Qt Qui
 
 ## Features
 
-- **Dictation.** Toggle recording with Alt+Space or hold Right Alt. The Record page shows the live transcript. Settings cover the language hint, style preset, microphone, idle timeout, and auto-paste. Press Escape to cancel.
+- **Dictation.** Toggle recording with Alt+Space or hold Right Alt. The Record page shows the live transcript. Settings cover the language hint, style preset, microphone, idle timeout, and auto-paste. Optional voice send uses a user-defined trigger word to stop recording, paste cleaned text, and press Enter when auto-paste is on and the focused field is verified. Terminal Enter stays off by default. Press Escape to cancel.
 - **Hey Kivi edit.** Select text in another app and press Super+Alt+E. Kivi edits the selection from a spoken instruction and skips passwords and sensitive fields.
 - **Pill and sounds.** The floating pill can stay visible, appear only while talking, or stay hidden. Pin it to the top or bottom of the active screen and adjust its size. Optional tones mark start, stop, completion, errors, and blocked actions.
 - **Audio when dictating.** Choose whether background music and video keep playing, lower volume, mute, pause MPRIS players, or run through the bass-heavy muffle filter.
@@ -41,6 +41,7 @@ Screenshots show Kivi's dark appearance with a fictional demo account and demo d
 - PipeWire or PulseAudio with `parec` for microphone capture.
 - PipeWire with `pactl` for the Lower, Mute, and Muffle audio modes. Pause uses MPRIS over D-Bus.
 - Hyprland with `hyprctl` for active-window detection, screen context, and pill placement.
+- `wtype` and `wl-clipboard` for keyboard input and clipboard paste.
 - A Sarvam account for transcription, memory, dictionary, shortcuts, and styles.
 
 The dependency list in [`packaging/PKGBUILD`](packaging/PKGBUILD) is authoritative. CI installs from that file.

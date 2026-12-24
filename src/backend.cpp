@@ -5,6 +5,7 @@
 #include "paths.h"
 #include "styles.h"
 #include "platform.h"
+#include "voicetrigger.h"
 
 #include <QClipboard>
 #include <QGuiApplication>
@@ -214,6 +215,13 @@ void Backend::applyState(const QJsonObject &state) {
     m_stylePreset = settings.value(QStringLiteral("stylePreset")).toString();
     m_appearance = settings.value(QStringLiteral("appearance")).toString(QStringLiteral("system"));
     m_autoPaste = settings.value(QStringLiteral("autoPaste")).toBool(true);
+    m_voiceSendEnabled = settings.value(QStringLiteral("voiceSendEnabled")).toBool(false);
+    m_voiceSendTrigger =
+        settings.value(QStringLiteral("voiceSendTrigger")).toString(QStringLiteral("send"));
+    m_voiceSendAutoStop = settings.value(QStringLiteral("voiceSendAutoStop")).toBool(true);
+    m_voiceSendPressEnter = settings.value(QStringLiteral("voiceSendPressEnter")).toBool(true);
+    m_voiceSendAllowTerminals =
+        settings.value(QStringLiteral("voiceSendAllowTerminals")).toBool(false);
     m_screenContext = settings.value(QStringLiteral("screenContext")).toBool(false);
     m_clipboardHistory = settings.value(QStringLiteral("clipboardHistory")).toBool(false);
     m_incognito = settings.value(QStringLiteral("incognito")).toBool(false);
@@ -289,6 +297,11 @@ QJsonObject Backend::currentSettings() const {
         {QStringLiteral("stylePreset"), m_stylePreset},
         {QStringLiteral("appearance"), m_appearance},
         {QStringLiteral("autoPaste"), m_autoPaste},
+        {QStringLiteral("voiceSendEnabled"), m_voiceSendEnabled},
+        {QStringLiteral("voiceSendTrigger"), m_voiceSendTrigger},
+        {QStringLiteral("voiceSendAutoStop"), m_voiceSendAutoStop},
+        {QStringLiteral("voiceSendPressEnter"), m_voiceSendPressEnter},
+        {QStringLiteral("voiceSendAllowTerminals"), m_voiceSendAllowTerminals},
         {QStringLiteral("screenContext"), m_screenContext},
         {QStringLiteral("clipboardHistory"), m_clipboardHistory},
         {QStringLiteral("incognito"), m_incognito},
@@ -397,6 +410,46 @@ void Backend::setAutoPaste(bool on) {
     if (on == m_autoPaste)
         return;
     m_autoPaste = on;
+    sendCommand(QStringLiteral("settings_set"), {{QStringLiteral("settings"), currentSettings()}});
+}
+
+void Backend::setVoiceSendEnabled(bool on) {
+    if (on == m_voiceSendEnabled)
+        return;
+    m_voiceSendEnabled = on;
+    sendCommand(QStringLiteral("settings_set"), {{QStringLiteral("settings"), currentSettings()}});
+}
+
+void Backend::setVoiceSendTrigger(const QString &trigger) {
+    if (!Kivi::isValidVoiceSendTrigger(trigger)) {
+        emit changed();
+        return;
+    }
+    const QString normalized = Kivi::normalizeVoiceSendTrigger(trigger);
+    if (normalized == m_voiceSendTrigger)
+        return;
+    m_voiceSendTrigger = normalized;
+    sendCommand(QStringLiteral("settings_set"), {{QStringLiteral("settings"), currentSettings()}});
+}
+
+void Backend::setVoiceSendAutoStop(bool on) {
+    if (on == m_voiceSendAutoStop)
+        return;
+    m_voiceSendAutoStop = on;
+    sendCommand(QStringLiteral("settings_set"), {{QStringLiteral("settings"), currentSettings()}});
+}
+
+void Backend::setVoiceSendPressEnter(bool on) {
+    if (on == m_voiceSendPressEnter)
+        return;
+    m_voiceSendPressEnter = on;
+    sendCommand(QStringLiteral("settings_set"), {{QStringLiteral("settings"), currentSettings()}});
+}
+
+void Backend::setVoiceSendAllowTerminals(bool on) {
+    if (on == m_voiceSendAllowTerminals)
+        return;
+    m_voiceSendAllowTerminals = on;
     sendCommand(QStringLiteral("settings_set"), {{QStringLiteral("settings"), currentSettings()}});
 }
 

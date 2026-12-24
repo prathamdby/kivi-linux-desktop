@@ -1,3 +1,11 @@
+#include <QAccessible>
+#include <QDBusArgument>
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusMetaType>
+#include <QDBusObjectPath>
+#include <QDBusVariant>
+#include <QDBusVirtualObject>
 #include <QDir>
 #include <QFile>
 #include <QHostAddress>
@@ -6,10 +14,12 @@
 #include <QJsonObject>
 #include <QLocalServer>
 #include <QLocalSocket>
+#include <QMutex>
 #include <QQmlApplicationEngine>
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlEngine>
+#include <QProcess>
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
@@ -19,6 +29,8 @@
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
+#include <QThread>
+#include <QWaitCondition>
 #include <QWebSocket>
 #include <QWebSocketServer>
 #include <QtEndian>
@@ -56,12 +68,86 @@
 #include "theme.h"
 #include "translator.h"
 #include "usage.h"
+#include "voicetrigger.h"
+
+struct AtspiRef {
+    QString service;
+    QDBusObjectPath path;
+};
+Q_DECLARE_METATYPE(AtspiRef)
+
+QDBusArgument &operator<<(QDBusArgument &argument, const AtspiRef &ref) {
+    argument.beginStructure();
+    argument << ref.service << ref.path;
+    argument.endStructure();
+    return argument;
+}
+
+const QDBusArgument &operator>>(const QDBusArgument &argument, AtspiRef &ref) {
+    argument.beginStructure();
+    argument >> ref.service >> ref.path;
+    argument.endStructure();
+    return argument;
+}
+
+struct AtspiRefList {
+    QList<AtspiRef> refs;
+};
+Q_DECLARE_METATYPE(AtspiRefList)
+
+QDBusArgument &operator<<(QDBusArgument &argument, const AtspiRefList &list) {
+    argument.beginArray(QMetaType::fromType<AtspiRef>());
+    for (const AtspiRef &ref : list.refs)
+        argument << ref;
+    argument.endArray();
+    return argument;
+}
+
+const QDBusArgument &operator>>(const QDBusArgument &argument, AtspiRefList &list) {
+    argument.beginArray();
+    while (!argument.atEnd()) {
+        AtspiRef ref;
+        argument >> ref;
+        list.refs.append(ref);
+    }
+    argument.endArray();
+    return argument;
+}
+
+struct AtspiStates {
+    QList<uint> values;
+};
+Q_DECLARE_METATYPE(AtspiStates)
+
+QDBusArgument &operator<<(QDBusArgument &argument, const AtspiStates &states) {
+    argument.beginArray(QMetaType::fromType<uint>());
+    for (uint state : states.values)
+        argument << state;
+    argument.endArray();
+    return argument;
+}
+
+const QDBusArgument &operator>>(const QDBusArgument &argument, AtspiStates &states) {
+    argument.beginArray();
+    while (!argument.atEnd()) {
+        uint state = 0;
+        argument >> state;
+        states.values.append(state);
+    }
+    argument.endArray();
+    return argument;
+}
 
 namespace {
 
 bool write(const QString &path, const QByteArray &contents) {
     QFile file(path);
     return file.open(QIODevice::WriteOnly) && file.write(contents) == contents.size();
+}
+
+bool writeExecutable(const QString &path, const QByteArray &contents) {
+    return write(path, contents)
+           && QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
 }
 
 int lines(const QString &path) {
@@ -310,6 +396,217 @@ public:
     void feed(const QByteArray &pcm) { emit chunk(pcm); }
     bool started = false;
     bool stopped = false;
+};
+
+class MockAtspi : public QDBusVirtualObject {
+public:
+    void setAddress(const QString &value) {
+        QMutexLocker locker(&m_mutex);
+        m_address = value;
+    }
+    void setFocusedRole(const QString &role) {
+        QMutexLocker locker(&m_mutex);
+        m_focusedRole = role;
+    }
+    void setFocused(bool value) {
+        QMutexLocker locker(&m_mutex);
+        m_focused = value;
+    }
+
+    QString introspect(const QString &) const override { return QString(); }
+
+    bool handleMessage(const QDBusMessage &message, const QDBusConnection &connection) override {
+        QMutexLocker locker(&m_mutex);
+        const QString path = message.path();
+        if (message.interface() == QLatin1String("org.a11y.Bus")
+            && message.member() == QLatin1String("GetAddress")) {
+            QDBusMessage reply = message.createReply();
+            reply << m_address;
+            connection.send(reply);
+            return true;
+        }
+        if (message.interface() == QLatin1String("org.a11y.atspi.Accessible")) {
+            if (message.member() == QLatin1String("GetChildren")) {
+                QStringList children;
+                if (path.endsWith(QStringLiteral("/root")))
+                    children << QStringLiteral("/org/a11y/atspi/accessible/app");
+                else if (path.endsWith(QStringLiteral("/app")))
+                    children << QStringLiteral("/org/a11y/atspi/accessible/window");
+                else if (path.endsWith(QStringLiteral("/window")))
+                    children << QStringLiteral("/org/a11y/atspi/accessible/field");
+                QDBusMessage reply = message.createReply();
+                AtspiRefList refs;
+                for (const QString &child : children)
+                    refs.refs.append(
+                        AtspiRef{QStringLiteral("org.a11y.atspi.Registry"), QDBusObjectPath(child)});
+                reply << QVariant::fromValue(refs);
+                connection.send(reply);
+                return true;
+            }
+            if (message.member() == QLatin1String("GetRoleName")) {
+                QString role = QStringLiteral("frame");
+                if (path.endsWith(QStringLiteral("/app")))
+                    role = QStringLiteral("application");
+                else if (path.endsWith(QStringLiteral("/field")))
+                    role = m_focusedRole;
+                else if (path.endsWith(QStringLiteral("/root")))
+                    role = QStringLiteral("desktop frame");
+                QDBusMessage reply = message.createReply();
+                reply << role;
+                connection.send(reply);
+                return true;
+            }
+            if (message.member() == QLatin1String("GetState")) {
+                QDBusMessage reply = message.createReply();
+                AtspiStates states;
+                if (path.endsWith(QStringLiteral("/field")) && m_focused)
+                    states.values.append(1u << 12);
+                reply << QVariant::fromValue(states);
+                connection.send(reply);
+                return true;
+            }
+        }
+        if (message.interface() == QLatin1String("org.freedesktop.DBus.Properties")
+            && message.member() == QLatin1String("Get")) {
+            const QVariantList arguments = message.arguments();
+            const QString property = arguments.size() > 1 ? arguments.at(1).toString() : QString();
+            QString value;
+            if (property == QLatin1String("Name")) {
+                if (path.endsWith(QStringLiteral("/app")))
+                    value = m_appName;
+                else if (path.endsWith(QStringLiteral("/window")))
+                    value = m_windowTitle;
+                else if (path.endsWith(QStringLiteral("/field")))
+                    value = QStringLiteral("Field");
+                else
+                    value = QStringLiteral("Desktop");
+            }
+            QDBusMessage reply = message.createReply();
+            reply << QVariant::fromValue(QDBusVariant(value));
+            connection.send(reply);
+            return true;
+        }
+        return false;
+    }
+
+private:
+    mutable QMutex m_mutex;
+    QString m_address;
+    QString m_appName = QStringLiteral("firefox");
+    QString m_windowTitle = QStringLiteral("Chat");
+    QString m_focusedRole = QStringLiteral("text");
+    bool m_focused = true;
+};
+
+class MockAtspiThread : public QThread {
+public:
+    void run() override {
+        QDBusConnection bus = QDBusConnection::connectToBus(address, connectionName);
+        bool good = bus.isConnected();
+        QString failure;
+        if (!good) {
+            failure = QStringLiteral("could not connect mock bus thread");
+        } else if (!bus.registerService(QStringLiteral("org.a11y.Bus"))
+                   || !bus.registerService(QStringLiteral("org.a11y.atspi.Registry"))
+                   || !bus.registerVirtualObject(QStringLiteral("/"), mock, QDBusConnection::SubPath)) {
+            good = false;
+            failure = QStringLiteral("could not register mock AT-SPI objects");
+        }
+        {
+            QMutexLocker locker(&mutex);
+            ok = good;
+            ready = true;
+            error = failure;
+            changed.wakeAll();
+        }
+        if (good)
+            exec();
+        bus.unregisterObject(QStringLiteral("/"));
+        QDBusConnection::disconnectFromBus(connectionName);
+    }
+
+    QString address;
+    QString connectionName;
+    MockAtspi *mock = nullptr;
+    QMutex mutex;
+    QWaitCondition changed;
+    bool ready = false;
+    bool ok = false;
+    QString error;
+};
+
+class MockAtspiBus {
+public:
+    bool start(QString *error = nullptr) {
+        m_daemon.start(QStringLiteral("dbus-daemon"),
+                       {QStringLiteral("--session"), QStringLiteral("--print-address=1"),
+                        QStringLiteral("--nofork")});
+        if (!m_daemon.waitForStarted(2000)) {
+            if (error)
+                *error = QStringLiteral("dbus-daemon did not start");
+            return false;
+        }
+        QElapsedTimer timer;
+        timer.start();
+        while (!m_daemon.canReadLine() && timer.elapsed() < 2000)
+            m_daemon.waitForReadyRead(50);
+        if (!m_daemon.canReadLine()) {
+            if (error)
+                *error = QStringLiteral("dbus-daemon did not print an address");
+            return false;
+        }
+        m_address = QString::fromUtf8(m_daemon.readLine()).trimmed();
+        if (m_address.isEmpty()) {
+            if (error)
+                *error = QStringLiteral("dbus-daemon returned an empty address");
+            return false;
+        }
+        qDBusRegisterMetaType<AtspiRef>();
+        qDBusRegisterMetaType<AtspiRefList>();
+        qDBusRegisterMetaType<AtspiStates>();
+        m_connectionName = QStringLiteral("kivi-test-atspi-%1").arg(reinterpret_cast<quintptr>(this));
+        mock.setAddress(m_address);
+        mock.moveToThread(&m_thread);
+        m_thread.address = m_address;
+        m_thread.connectionName = m_connectionName;
+        m_thread.mock = &mock;
+        m_thread.start();
+        QMutexLocker locker(&m_thread.mutex);
+        while (!m_thread.ready && timer.elapsed() < 3000)
+            m_thread.changed.wait(&m_thread.mutex, 50);
+        if (!m_thread.ok) {
+            const QString failure = m_thread.error;
+            locker.unlock();
+            if (error)
+                *error = failure.isEmpty() ? QStringLiteral("mock AT-SPI bus did not start") : failure;
+            return false;
+        }
+        return true;
+    }
+
+    QString address() const { return m_address; }
+
+    ~MockAtspiBus() {
+        if (m_thread.isRunning()) {
+            m_thread.quit();
+            if (!m_thread.wait(2000))
+                m_thread.terminate();
+        }
+        if (m_daemon.state() != QProcess::NotRunning) {
+            m_daemon.terminate();
+            if (!m_daemon.waitForFinished(500))
+                m_daemon.kill();
+            m_daemon.waitForFinished(200);
+        }
+    }
+
+    MockAtspi mock;
+
+private:
+    QProcess m_daemon;
+    QString m_address;
+    QString m_connectionName;
+    MockAtspiThread m_thread;
 };
 
 } // namespace
@@ -576,16 +873,196 @@ private slots:
         const ActiveWindow window = parseActiveWindow(QJsonObject{
             {QStringLiteral("class"), QStringLiteral("Alacritty")},
             {QStringLiteral("title"), QStringLiteral("zsh")},
+            {QStringLiteral("address"), QStringLiteral("0xabc")},
             {QStringLiteral("pid"), 1234},
         });
         QVERIFY(window.valid);
         QCOMPARE(window.className, QStringLiteral("Alacritty"));
         QCOMPARE(window.title, QStringLiteral("zsh"));
+        QCOMPARE(window.address, QStringLiteral("0xabc"));
         QCOMPARE(window.pid, qint64(1234));
         QVERIFY(!parseActiveWindow(QJsonObject()).valid);
         QVERIFY(isTerminalClass(QStringLiteral("Alacritty")));
         QVERIFY(isTerminalClass(QStringLiteral("org.wezfurlong.wezterm")));
+        QVERIFY(isTerminalClass(QStringLiteral("org.gnome.Console")));
+        QVERIFY(isTerminalClass(QStringLiteral("org.gnome.Ptyxis")));
+        QVERIFY(isTerminalClass(QStringLiteral("xfce4-terminal")));
+        QVERIFY(isTerminalClass(QStringLiteral("qterminal")));
+        QVERIFY(isTerminalClass(QStringLiteral("kgx")));
         QVERIFY(!isTerminalClass(QStringLiteral("brave-origin")));
+        QVERIFY(!isTerminalClass(QStringLiteral("steam")));
+    }
+
+    void voiceSendTriggerMatching() {
+        QCOMPARE(Kivi::normalizeVoiceSendTrigger(QStringLiteral("  Send   now! ")),
+                 QStringLiteral("Send now"));
+        QVERIFY(Kivi::isValidVoiceSendTrigger(QStringLiteral("send")));
+        QVERIFY(Kivi::isValidVoiceSendTrigger(QStringLiteral("send now")));
+        QVERIFY(Kivi::isValidVoiceSendTrigger(QStringLiteral("भेजो")));
+        QVERIFY(!Kivi::isValidVoiceSendTrigger(QString()));
+        QVERIFY(!Kivi::isValidVoiceSendTrigger(QStringLiteral("!!!")));
+        QVERIFY(Kivi::isValidVoiceSendTrigger(QString(64, QLatin1Char('a'))));
+        QVERIFY(!Kivi::isValidVoiceSendTrigger(QString(65, QLatin1Char('a'))));
+
+        auto check = [](const QString &input, const QString &trigger, bool matched, const QString &output) {
+            const Kivi::VoiceSendMatch result = Kivi::stripVoiceSendTrigger(input, trigger);
+            QVERIFY2(result.matched == matched,
+                     qPrintable(input + QStringLiteral(" / ") + trigger));
+            if (matched)
+                QCOMPARE(result.text, output);
+        };
+        check(QStringLiteral("hello, hello, hello, send"), QStringLiteral("send"), true,
+              QStringLiteral("hello, hello, hello"));
+        check(QStringLiteral("Hello, hello, hello, send."), QStringLiteral("send"), true,
+              QStringLiteral("Hello, hello, hello"));
+        check(QStringLiteral("hello send"), QStringLiteral("send"), true, QStringLiteral("hello"));
+        check(QStringLiteral("hello. send"), QStringLiteral("send"), true, QStringLiteral("hello."));
+        check(QStringLiteral("hello; send"), QStringLiteral("send"), true, QStringLiteral("hello"));
+        check(QStringLiteral("send"), QStringLiteral("send"), true, QString());
+        check(QStringLiteral("SEND!"), QStringLiteral("send"), true, QString());
+        check(QStringLiteral("send send"), QStringLiteral("send"), true, QStringLiteral("send"));
+        check(QStringLiteral("resend"), QStringLiteral("send"), false, QString());
+        check(QStringLiteral("sender"), QStringLiteral("send"), false, QString());
+        check(QStringLiteral("please send this"), QStringLiteral("send"), false, QString());
+        check(QStringLiteral("hello send now"), QStringLiteral("send"), false, QString());
+        check(QStringLiteral("object.send"), QStringLiteral("send"), false, QString());
+        check(QStringLiteral("example.com/send"), QStringLiteral("send"), false, QString());
+        check(QStringLiteral("hello,send"), QStringLiteral("send"), false, QString());
+        check(QStringLiteral("hello, send now."), QStringLiteral("send now"), true, QStringLiteral("hello"));
+        check(QStringLiteral("hello, send   now"), QStringLiteral("send now"), true, QStringLiteral("hello"));
+        check(QStringLiteral("नमस्ते, भेजो!"), QStringLiteral("भेजो"), true, QStringLiteral("नमस्ते"));
+        check(QStringLiteral("hello CAFÉ"), QStringLiteral("café"), true, QStringLiteral("hello"));
+
+        Kivi::VoiceSendSettings settings;
+        settings.enabled = true;
+        Kivi::VoiceSendTarget target;
+        target.valid = true;
+        target.hasAddress = true;
+        target.hasPid = true;
+        target.hasTitle = true;
+        target.hasClass = true;
+        Kivi::VoiceSendContext context;
+        QVERIFY(Kivi::voiceSendEligible(settings, target, context));
+        settings.autoPaste = false;
+        QVERIFY(!Kivi::voiceSendEligible(settings, target, context));
+        settings.autoPaste = true;
+        target.valid = false;
+        QVERIFY(!Kivi::voiceSendEligible(settings, target, context));
+        target.valid = true;
+        target.hasAddress = false;
+        QVERIFY(!Kivi::voiceSendEligible(settings, target, context));
+        target.hasAddress = true;
+        target.hasPid = false;
+        QVERIFY(!Kivi::voiceSendEligible(settings, target, context));
+        target.hasPid = true;
+        target.hasTitle = false;
+        QVERIFY(!Kivi::voiceSendEligible(settings, target, context));
+        target.hasTitle = true;
+        target.hasClass = false;
+        QVERIFY(!Kivi::voiceSendEligible(settings, target, context));
+        target.hasClass = true;
+        target.self = true;
+        QVERIFY(!Kivi::voiceSendEligible(settings, target, context));
+        target.self = false;
+        target.sensitive = true;
+        QVERIFY(!Kivi::voiceSendEligible(settings, target, context));
+        target.sensitive = false;
+        target.sensitiveUnverified = true;
+        QVERIFY(!Kivi::voiceSendEligible(settings, target, context));
+        target.sensitiveUnverified = false;
+        target.terminal = true;
+        QVERIFY(Kivi::voiceSendEligible(settings, target, context));
+        context.editMode = true;
+        QVERIFY(!Kivi::voiceSendEligible(settings, target, context));
+        context.editMode = false;
+        context.retry = true;
+        QVERIFY(!Kivi::voiceSendEligible(settings, target, context));
+        context.retry = false;
+        context.unsafe = true;
+        QVERIFY(!Kivi::voiceSendEligible(settings, target, context));
+        context.unsafe = false;
+        target.terminal = false;
+        settings.enabled = false;
+        QVERIFY(!Kivi::voiceSendEligible(settings, target, context));
+
+        QVERIFY(Kivi::shouldStopForVoiceSend(QStringLiteral("hello send"), QStringLiteral("send"), true, true));
+        QVERIFY(!Kivi::shouldStopForVoiceSend(QStringLiteral("hello send"), QStringLiteral("send"), true, false));
+        QVERIFY(!Kivi::shouldStopForVoiceSend(QStringLiteral("hello send"), QStringLiteral("send"), false, true));
+        QVERIFY(!Kivi::shouldStopForVoiceSend(QStringLiteral("hello"), QStringLiteral("send"), true, true));
+
+        auto resolve = [](const QString &formatted, bool eligible, bool pressEnter, bool pending,
+                          bool allowTerminals = true, bool targetTerminal = false) {
+            return Kivi::resolveVoiceSendFinal(formatted, QStringLiteral("send"), eligible, pressEnter,
+                                               allowTerminals, targetTerminal, pending);
+        };
+        Kivi::VoiceSendDecision decision =
+            resolve(QStringLiteral("hello, send"), true, true, false);
+        QVERIFY(decision.matched);
+        QCOMPARE(decision.text, QStringLiteral("hello"));
+        QVERIFY(decision.submit);
+        QVERIFY(!decision.warning);
+        QVERIFY(!decision.terminalWithheld);
+
+        decision = resolve(QStringLiteral("hello"), true, true, false);
+        QVERIFY(!decision.matched);
+        QVERIFY(!decision.warning);
+        QCOMPARE(decision.text, QStringLiteral("hello"));
+
+        decision = resolve(QStringLiteral("hello"), true, true, true);
+        QVERIFY(!decision.matched);
+        QVERIFY(decision.warning);
+
+        decision = resolve(QStringLiteral("hello, send"), false, true, true);
+        QVERIFY(!decision.matched);
+        QVERIFY(decision.warning);
+        QCOMPARE(decision.text, QStringLiteral("hello, send"));
+
+        decision = resolve(QString(), true, true, true);
+        QVERIFY(!decision.matched);
+        QVERIFY(decision.warning);
+        QVERIFY(decision.text.isEmpty());
+
+        decision = resolve(QStringLiteral("send"), true, true, false);
+        QVERIFY(decision.matched);
+        QVERIFY(decision.text.isEmpty());
+        QVERIFY(decision.submit);
+        QVERIFY(!decision.warning);
+
+        decision = resolve(QStringLiteral("send"), true, false, false);
+        QVERIFY(decision.matched);
+        QVERIFY(decision.text.isEmpty());
+        QVERIFY(!decision.submit);
+        QVERIFY(decision.emptyNoEnter);
+        QVERIFY(decision.warning);
+
+        decision = resolve(QStringLiteral("hello, send"), true, false, false);
+        QVERIFY(decision.matched);
+        QCOMPARE(decision.text, QStringLiteral("hello"));
+        QVERIFY(!decision.submit);
+        QVERIFY(!decision.emptyNoEnter);
+        QVERIFY(!decision.warning);
+
+        decision = resolve(QStringLiteral("hello, send"), true, true, false, false, true);
+        QVERIFY(decision.matched);
+        QCOMPARE(decision.text, QStringLiteral("hello"));
+        QVERIFY(!decision.submit);
+        QVERIFY(decision.terminalWithheld);
+        QVERIFY(decision.warning);
+
+        decision = resolve(QStringLiteral("hello, send"), true, true, false, true, true);
+        QVERIFY(decision.matched);
+        QCOMPARE(decision.text, QStringLiteral("hello"));
+        QVERIFY(decision.submit);
+        QVERIFY(!decision.terminalWithheld);
+        QVERIFY(!decision.warning);
+
+        decision = resolve(QStringLiteral("send"), true, true, false, false, true);
+        QVERIFY(decision.matched);
+        QVERIFY(decision.text.isEmpty());
+        QVERIFY(!decision.submit);
+        QVERIFY(decision.terminalWithheld);
+        QVERIFY(decision.emptyNoEnter);
+        QVERIFY(decision.warning);
     }
 
     void audioDevicePickerParsing() {
@@ -612,6 +1089,11 @@ private slots:
         QVERIFY(defaults.languageHint.isEmpty());
         QVERIFY(defaults.stylePreset.isEmpty());
         QCOMPARE(defaults.autoPaste, true);
+        QCOMPARE(defaults.voiceSendEnabled, false);
+        QCOMPARE(defaults.voiceSendTrigger, QStringLiteral("send"));
+        QCOMPARE(defaults.voiceSendAutoStop, true);
+        QCOMPARE(defaults.voiceSendPressEnter, true);
+        QCOMPARE(defaults.voiceSendAllowTerminals, false);
         QCOMPARE(defaults.screenContext, false);
         QCOMPARE(defaults.clipboardHistory, false);
         QCOMPARE(defaults.appearance, QStringLiteral("system"));
@@ -635,6 +1117,11 @@ private slots:
         settings.appearance = QStringLiteral("light");
         settings.incognito = true;
         settings.autoPaste = false;
+        settings.voiceSendEnabled = true;
+        settings.voiceSendTrigger = QStringLiteral("Send now");
+        settings.voiceSendAutoStop = false;
+        settings.voiceSendPressEnter = false;
+        settings.voiceSendAllowTerminals = true;
         settings.inputDevice = QStringLiteral("alsa_input.test");
         settings.screenContext = true;
         settings.clipboardHistory = true;
@@ -652,6 +1139,11 @@ private slots:
         QCOMPARE(loaded.appearance, QStringLiteral("light"));
         QCOMPARE(loaded.incognito, true);
         QCOMPARE(loaded.autoPaste, false);
+        QCOMPARE(loaded.voiceSendEnabled, true);
+        QCOMPARE(loaded.voiceSendTrigger, QStringLiteral("Send now"));
+        QCOMPARE(loaded.voiceSendAutoStop, false);
+        QCOMPARE(loaded.voiceSendPressEnter, false);
+        QCOMPARE(loaded.voiceSendAllowTerminals, true);
         QCOMPARE(loaded.inputDevice, QStringLiteral("alsa_input.test"));
         QCOMPARE(loaded.screenContext, true);
         QCOMPARE(loaded.clipboardHistory, true);
@@ -671,6 +1163,8 @@ private slots:
             {QStringLiteral("pillPosition"), QStringLiteral("bogus")},
             {QStringLiteral("pillScale"), 9.0},
             {QStringLiteral("autoPaste"), false},
+            {QStringLiteral("voiceSendEnabled"), true},
+            {QStringLiteral("voiceSendTrigger"), QStringLiteral("!!!")},
             {QStringLiteral("audioWhenDictating"), QStringLiteral("bogus")},
         });
         QVERIFY(invalid.languageHint.isEmpty());
@@ -678,6 +1172,11 @@ private slots:
         QCOMPARE(invalid.appearance, QStringLiteral("system"));
         QCOMPARE(invalid.idleTimeoutSecs, 30);
         QCOMPARE(invalid.autoPaste, false);
+        QCOMPARE(invalid.voiceSendEnabled, false);
+        QCOMPARE(invalid.voiceSendTrigger, QStringLiteral("send"));
+        QCOMPARE(invalid.voiceSendAutoStop, true);
+        QCOMPARE(invalid.voiceSendPressEnter, true);
+        QCOMPARE(invalid.voiceSendAllowTerminals, false);
         QCOMPARE(invalid.screenContext, false);
         QCOMPARE(invalid.clipboardHistory, false);
         QCOMPARE(invalid.pillVisibility, QStringLiteral("show"));
@@ -685,6 +1184,12 @@ private slots:
         QVERIFY(qFuzzyCompare(invalid.pillScale, 1.6));
         QCOMPARE(invalid.sounds, true);
         QCOMPARE(invalid.audioWhenDictating, QStringLiteral("keepPlaying"));
+
+        const Settings normalized = Settings::fromJson(QJsonObject{
+            {QStringLiteral("voiceSendTrigger"), QStringLiteral("  Send   now! ")},
+        });
+        QCOMPARE(normalized.voiceSendTrigger, QStringLiteral("Send now"));
+        QCOMPARE(normalized.voiceSendEnabled, false);
     }
 
     void usageModel() {
@@ -2077,6 +2582,11 @@ private slots:
             {QStringLiteral("pillScale"), 1.5},
             {QStringLiteral("sounds"), false},
             {QStringLiteral("autoPaste"), false},
+            {QStringLiteral("voiceSendEnabled"), true},
+            {QStringLiteral("voiceSendTrigger"), QStringLiteral("Send now!")},
+            {QStringLiteral("voiceSendAutoStop"), false},
+            {QStringLiteral("voiceSendPressEnter"), false},
+            {QStringLiteral("voiceSendAllowTerminals"), true},
             {QStringLiteral("screenContext"), true},
             {QStringLiteral("clipboardHistory"), true},
             {QStringLiteral("retainFailedTakeAudio"), false},
@@ -2089,6 +2599,17 @@ private slots:
         QCOMPARE(state.value(QStringLiteral("settings")).toObject().value(QStringLiteral("languageHint")).toString(),
                  QStringLiteral("hi-IN"));
         QCOMPARE(state.value(QStringLiteral("settings")).toObject().value(QStringLiteral("autoPaste")).toBool(), false);
+        QCOMPARE(state.value(QStringLiteral("settings")).toObject().value(QStringLiteral("voiceSendEnabled")).toBool(),
+                 true);
+        QCOMPARE(state.value(QStringLiteral("settings")).toObject().value(QStringLiteral("voiceSendTrigger")).toString(),
+                 QStringLiteral("Send now"));
+        QCOMPARE(state.value(QStringLiteral("settings")).toObject().value(QStringLiteral("voiceSendAutoStop")).toBool(),
+                 false);
+        QCOMPARE(state.value(QStringLiteral("settings")).toObject().value(QStringLiteral("voiceSendPressEnter")).toBool(),
+                 false);
+        QCOMPARE(state.value(QStringLiteral("settings")).toObject()
+                     .value(QStringLiteral("voiceSendAllowTerminals")).toBool(),
+                 true);
         QCOMPARE(state.value(QStringLiteral("settings")).toObject().value(QStringLiteral("screenContext")).toBool(), true);
         QCOMPARE(state.value(QStringLiteral("settings")).toObject().value(QStringLiteral("clipboardHistory")).toBool(),
                  true);
@@ -2104,6 +2625,18 @@ private slots:
         QCOMPARE(state.value(QStringLiteral("settings")).toObject()
                      .value(QStringLiteral("audioWhenDictating")).toString(),
                  QStringLiteral("keepPlaying"));
+        response = KiviControl::requestSync(
+            QStringLiteral("settings_set"),
+            {{QStringLiteral("settings"),
+              QJsonObject{{QStringLiteral("voiceSendEnabled"), true},
+                          {QStringLiteral("voiceSendTrigger"), QStringLiteral("!!!")}}}},
+            &ok, 1500);
+        QVERIFY(ok);
+        state = response.value(QStringLiteral("result")).toObject();
+        QCOMPARE(state.value(QStringLiteral("settings")).toObject().value(QStringLiteral("voiceSendTrigger")).toString(),
+                 QStringLiteral("Send now"));
+        QCOMPARE(state.value(QStringLiteral("settings")).toObject().value(QStringLiteral("voiceSendEnabled")).toBool(),
+                 true);
         response = KiviControl::requestSync(QStringLiteral("google_cancel"), {}, &ok, 1500);
         QVERIFY(ok);
         response = KiviControl::requestSync(QStringLiteral("usage_get"), {}, &ok, 1500);
@@ -2169,6 +2702,11 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(backend.connected(), 2000);
         QTRY_COMPARE_WITH_TIMEOUT(backend.languageHint(), QStringLiteral("hi-IN"), 2000);
         QCOMPARE(backend.autoPaste(), false);
+        QVERIFY(backend.voiceSendEnabled());
+        QCOMPARE(backend.voiceSendTrigger(), QStringLiteral("Send now"));
+        QVERIFY(!backend.voiceSendAutoStop());
+        QVERIFY(!backend.voiceSendPressEnter());
+        QVERIFY(backend.voiceSendAllowTerminals());
         QVERIFY(backend.screenContext());
         QVERIFY(backend.clipboardHistory());
         QVERIFY(!backend.retainFailedTakeAudio());
@@ -2208,6 +2746,11 @@ private slots:
         QCOMPARE(google->property("text").toString(), QStringLiteral("Continue with Google"));
         QVERIFY(item(window->contentItem(), QStringLiteral("emailField")));
         QVERIFY(item(window->contentItem(), QStringLiteral("screenContextSwitch")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("voiceSendSwitch")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("voiceSendTriggerField")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("voiceSendAutoStopSwitch")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("voiceSendPressEnterSwitch")));
+        QVERIFY(item(window->contentItem(), QStringLiteral("voiceSendAllowTerminalsSwitch")));
         QVERIFY(item(window->contentItem(), QStringLiteral("clipboardHistorySwitch")));
         QVERIFY(item(window->contentItem(), QStringLiteral("retainFailedTakeAudioSwitch")));
         QVERIFY(item(window->contentItem(), QStringLiteral("microphoneBox")));
@@ -2221,6 +2764,31 @@ private slots:
         QVERIFY(item(window->contentItem(), QStringLiteral("pillSizeSlider")));
         QVERIFY(item(window->contentItem(), QStringLiteral("soundsSwitch")));
         QVERIFY(item(window->contentItem(), QStringLiteral("audioWhenDictatingBox")));
+        auto *voiceTriggerField = item(window->contentItem(), QStringLiteral("voiceSendTriggerField"));
+        QVERIFY(voiceTriggerField);
+        QCOMPARE(voiceTriggerField->property("text").toString(), QStringLiteral("Send now"));
+        QAccessibleInterface *triggerInterface = QAccessible::queryAccessibleInterface(voiceTriggerField);
+        QVERIFY(triggerInterface);
+        QCOMPARE(triggerInterface->text(QAccessible::Name), QStringLiteral("Trigger word"));
+        window->setProperty("page", 2);
+        QTRY_COMPARE_WITH_TIMEOUT(window->property("page").toInt(), 2, 1000);
+        voiceTriggerField->forceActiveFocus();
+        QTRY_VERIFY_WITH_TIMEOUT(window->property("typing").toBool(), 1000);
+        const int pageBefore = window->property("page").toInt();
+        QTest::keyClick(window, '2');
+        QCOMPARE(window->property("page").toInt(), pageBefore);
+        voiceTriggerField->setProperty("text", QStringLiteral("!!!"));
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_COMPARE_WITH_TIMEOUT(voiceTriggerField->property("text").toString(),
+                                  QStringLiteral("Send now"), 1000);
+        QCOMPARE(backend.voiceSendTrigger(), QStringLiteral("Send now"));
+        backend.setVoiceSendTrigger(QStringLiteral("!!!"));
+        QCOMPARE(backend.voiceSendTrigger(), QStringLiteral("Send now"));
+        window->setProperty("page", 0);
+        QTRY_COMPARE_WITH_TIMEOUT(window->property("page").toInt(), 0, 1000);
+        voiceTriggerField->setFocus(false);
+        window->contentItem()->forceActiveFocus(Qt::OtherFocusReason);
+        QTRY_VERIFY_WITH_TIMEOUT(!window->property("typing").toBool(), 1000);
         QVERIFY(item(window->contentItem(), QStringLiteral("planSection")));
         QVERIFY(item(window->contentItem(), QStringLiteral("planRefreshButton")));
         QVERIFY(item(window->contentItem(), QStringLiteral("planUsageBar")));
@@ -2297,6 +2865,364 @@ private slots:
         window->contentItem()->forceActiveFocus(Qt::OtherFocusReason);
         QTest::qWait(100);
         QCoreApplication::removeTranslator(&translator);
+    }
+
+    void voiceSendDaemonPolicy() {
+        QTemporaryDir dir;
+        const QString configDir = dir.path() + "/config";
+        const QString dataDir = dir.path() + "/data";
+        const QString runDir = dir.path() + "/run";
+        const QString bin = dir.path() + "/bin";
+        QVERIFY(QDir().mkpath(bin));
+        QVERIFY(QDir().mkpath(configDir));
+        QVERIFY(QDir().mkpath(dataDir));
+        QVERIFY(QDir().mkpath(runDir));
+        const QString hyprFile = dir.path() + "/activewindow.json";
+        const QString clipboardFile = dir.path() + "/clipboard";
+        const QString wtypeLog = dir.path() + "/wtype.log";
+        QVERIFY(write(hyprFile, R"({"address":"0xabc","class":"firefox","title":"Chat","pid":4242})"));
+        QVERIFY(write(clipboardFile, "previous"));
+        QVERIFY(writeExecutable(bin + "/hyprctl", "#!/bin/bash\ncat '" + hyprFile.toUtf8() + "'\n"));
+        QVERIFY(writeExecutable(
+            bin + "/wl-paste",
+            "#!/bin/bash\nif [ \"$1\" = \"--list-types\" ]; then\n"
+            "  if [ -f '" + clipboardFile.toUtf8() + "' ]; then echo 'text/plain;charset=utf-8'; fi\n"
+            "  exit 0\nfi\ncat '" + clipboardFile.toUtf8() + "' 2>/dev/null\nexit 0\n"));
+        QVERIFY(writeExecutable(bin + "/wl-copy",
+                                "#!/bin/bash\ncat > '" + clipboardFile.toUtf8() + "'\nexit 0\n"));
+        QVERIFY(writeExecutable(bin + "/wtype",
+                                "#!/bin/bash\nprintf '%s\\n' \"$*\" >> '" + wtypeLog.toUtf8()
+                                    + "'\nexit 0\n"));
+        const QString expires = QDateTime::currentDateTimeUtc().addSecs(3600).toString(Qt::ISODateWithMs);
+        QVERIFY(write(dataDir + "/session.json",
+                      QJsonDocument(QJsonObject{
+                                        {QStringLiteral("sessionToken"), QStringLiteral("session-token")},
+                                        {QStringLiteral("orgJwt"), QStringLiteral("org-jwt")},
+                                        {QStringLiteral("orgJwtExpires"), expires},
+                                        {QStringLiteral("email"), QStringLiteral("demo@example.com")},
+                                        {QStringLiteral("name"), QStringLiteral("Demo User")},
+                                        {QStringLiteral("userId"), QStringLiteral("user-1")},
+                                        {QStringLiteral("orgId"), QStringLiteral("org-1")},
+                                        {QStringLiteral("workspaceId"), QStringLiteral("workspace-1")},
+                                    })
+                          .toJson(QJsonDocument::Compact)));
+
+        ScopedEnv configEnv("KIVI_CONFIG_DIR", configDir.toUtf8());
+        ScopedEnv dataEnv("KIVI_DATA_DIR", dataDir.toUtf8());
+        ScopedEnv runtimeEnv("KIVI_RUNTIME_DIR", runDir.toUtf8());
+        ScopedEnv socketEnv("KIVI_SOCKET_PATH", (runDir + "/control.sock").toUtf8());
+        ScopedEnv disableSecrets("KIVI_DISABLE_SECRET_SERVICE", "1");
+        ScopedEnv pathEnv("PATH", (bin + ":" + qEnvironmentVariable("PATH")).toUtf8());
+        MockAtspiBus atspi;
+        QString atspiError;
+        QVERIFY2(atspi.start(&atspiError), qPrintable(atspiError));
+        ScopedEnv atspiEnv("AT_SPI_BUS_ADDRESS", atspi.address().toUtf8());
+
+        FakeAudioCapture capture;
+        QWebSocketServer server(QStringLiteral("kivi-voice-send"), QWebSocketServer::NonSecureMode);
+        QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+        const QString wsUrl = QStringLiteral("ws://127.0.0.1:%1/v1/dictate/stream").arg(server.serverPort());
+        QWebSocket *client = nullptr;
+        bool sawContext = false;
+        bool holdFinal = false;
+        QString finalFormatted = QStringLiteral("Hello, hello, hello, send.");
+        QString finalRaw = QStringLiteral("hello, hello, hello, send");
+        QObject::connect(&server, &QWebSocketServer::newConnection, &server, [&] {
+            QWebSocket *ws = server.nextPendingConnection();
+            client = ws;
+            QObject::connect(ws, &QWebSocket::disconnected, ws, [&, ws] {
+                if (client == ws)
+                    client = nullptr;
+            });
+            ws->sendTextMessage(QStringLiteral(
+                "{\"type\":\"ack\",\"session_id\":\"sess-voice-send\",\"audio_protocols\":[\"addressed_pcm_v1\"]}"));
+            QObject::connect(ws, &QWebSocket::textMessageReceived, ws, [&, ws](const QString &text) {
+                const QJsonObject object = QJsonDocument::fromJson(text.toUtf8()).object();
+                const QString type = object.value(QStringLiteral("type")).toString();
+                if (type == QLatin1String("context")) {
+                    sawContext = true;
+                    ws->sendTextMessage(QStringLiteral(
+                        "{\"type\":\"ready\",\"session_id\":\"sess-voice-send\",\"audio_protocol\":\"addressed_pcm_v1\","
+                        "\"socket_generation\":1,\"replay_from_sequence\":0}"));
+                } else if (type == QLatin1String("end_of_speech")) {
+                    if (holdFinal)
+                        return;
+                    const QJsonObject manifest = object.value(QStringLiteral("audio_manifest")).toObject();
+                    ws->sendTextMessage(QString::fromUtf8(QJsonDocument(QJsonObject{
+                        {QStringLiteral("type"), QStringLiteral("audio_complete")},
+                        {QStringLiteral("socket_generation"), 1},
+                        {QStringLiteral("frame_count"), manifest.value(QStringLiteral("frame_count")).toInt()},
+                        {QStringLiteral("pcm_sha256"), manifest.value(QStringLiteral("pcm_sha256")).toString()},
+                    }).toJson(QJsonDocument::Compact)));
+                    ws->sendTextMessage(QString::fromUtf8(QJsonDocument(QJsonObject{
+                        {QStringLiteral("type"), QStringLiteral("final")},
+                        {QStringLiteral("formatted_text"), finalFormatted},
+                        {QStringLiteral("raw_transcript"), finalRaw},
+                        {QStringLiteral("resolved_persona"), QStringLiteral("personal")},
+                        {QStringLiteral("resolved_preset"), QStringLiteral("casual")},
+                    }).toJson(QJsonDocument::Compact)));
+                }
+            });
+        });
+
+        KiviDaemon daemon;
+        daemon.setApiBaseUrlForTests(QUrl(QStringLiteral("http://127.0.0.1:1/")));
+        daemon.setDictationSessionFactory([&](const DictationConfig &config, QObject *parent) {
+            DictationConfig copy = config;
+            copy.wsUrl = wsUrl;
+            return new DictationSession(copy, &capture, parent);
+        });
+        QVERIFY(daemon.listen());
+
+        bool ok = false;
+        QJsonObject response = KiviControl::requestSync(QStringLiteral("status"), {}, &ok, 1500);
+        QVERIFY(ok);
+        QVERIFY(response.value(QStringLiteral("result")).toObject().value(QStringLiteral("signedIn")).toBool());
+        response = KiviControl::requestSync(
+            QStringLiteral("settings_set"),
+            {{QStringLiteral("settings"),
+              QJsonObject{{QStringLiteral("autoPaste"), true},
+                          {QStringLiteral("voiceSendEnabled"), true},
+                          {QStringLiteral("voiceSendTrigger"), QStringLiteral("send")},
+                          {QStringLiteral("voiceSendAutoStop"), true},
+                          {QStringLiteral("voiceSendPressEnter"), true},
+                          {QStringLiteral("voiceSendAllowTerminals"), false}}}},
+            &ok, 1500);
+        QVERIFY(ok);
+        auto currentState = [&] {
+            bool requestOk = false;
+            const QJsonObject request =
+                KiviControl::requestSync(QStringLiteral("status"), {}, &requestOk, 1500);
+            return request.value(QStringLiteral("result")).toObject();
+        };
+        auto readText = [](const QString &path) {
+            QFile file(path);
+            return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString();
+        };
+        auto wtypeLines = [&] { return readText(wtypeLog).split('\n', Qt::SkipEmptyParts); };
+
+        sawContext = false;
+        QVERIFY(write(clipboardFile, "previous"));
+        response = KiviControl::requestSync(QStringLiteral("start"), {}, &ok, 1500);
+        QVERIFY(ok);
+        QTRY_VERIFY_WITH_TIMEOUT(client && sawContext, 4000);
+        QTRY_COMPARE_WITH_TIMEOUT(currentState().value(QStringLiteral("phase")).toString(),
+                                  QStringLiteral("listening"), 4000);
+        client->sendTextMessage(QStringLiteral("{\"type\":\"interim\",\"text\":\"hello, hello, hello, send\"}"));
+        QTRY_VERIFY_WITH_TIMEOUT(wtypeLines().size() >= 2, 4000);
+        QTRY_COMPARE_WITH_TIMEOUT(currentState().value(QStringLiteral("lastText")).toString(),
+                                  QStringLiteral("Hello, hello, hello"), 4000);
+        QCOMPARE(currentState().value(QStringLiteral("phase")).toString(), QStringLiteral("idle"));
+        QVERIFY(currentState().value(QStringLiteral("outputWarning")).toString().isEmpty());
+        QCOMPARE(wtypeLines().size(), 2);
+        QVERIFY(wtypeLines().at(0).contains(QStringLiteral("-k v")));
+        QCOMPARE(wtypeLines().at(1), QStringLiteral("-k Return"));
+        QCOMPARE(readText(clipboardFile), QStringLiteral("previous"));
+        response = KiviControl::requestSync(QStringLiteral("history_list"), {}, &ok, 1500);
+        QVERIFY(ok);
+        const QJsonArray firstHistory = response.value(QStringLiteral("result")).toObject()
+                                            .value(QStringLiteral("items")).toArray();
+        QVERIFY(!firstHistory.isEmpty());
+        QCOMPARE(firstHistory.first().toObject().value(QStringLiteral("formatted_text")).toString(),
+                 QStringLiteral("Hello, hello, hello"));
+
+        finalFormatted = QStringLiteral("Hello there");
+        finalRaw = QStringLiteral("hello there");
+        QFile::remove(wtypeLog);
+        sawContext = false;
+        QVERIFY(write(clipboardFile, "previous"));
+        response = KiviControl::requestSync(QStringLiteral("start"), {}, &ok, 1500);
+        QVERIFY(ok);
+        QTRY_VERIFY_WITH_TIMEOUT(client && sawContext, 4000);
+        QTRY_COMPARE_WITH_TIMEOUT(currentState().value(QStringLiteral("phase")).toString(),
+                                  QStringLiteral("listening"), 4000);
+        client->sendTextMessage(QStringLiteral("{\"type\":\"interim\",\"text\":\"hello send\"}"));
+        QTRY_VERIFY_WITH_TIMEOUT(wtypeLines().size() >= 1, 4000);
+        QTRY_COMPARE_WITH_TIMEOUT(currentState().value(QStringLiteral("lastText")).toString(),
+                                  QStringLiteral("Hello there"), 4000);
+        QTRY_COMPARE_WITH_TIMEOUT(currentState().value(QStringLiteral("phase")).toString(),
+                                  QStringLiteral("idle"), 4000);
+        QCOMPARE(wtypeLines().size(), 1);
+        QVERIFY(wtypeLines().first().contains(QStringLiteral("-k v")));
+        QVERIFY(!wtypeLines().first().contains(QStringLiteral("Return")));
+        QCOMPARE(readText(clipboardFile), QStringLiteral("previous"));
+        QVERIFY(currentState().value(QStringLiteral("outputWarning")).toString().contains(
+            QStringLiteral("did not end with it")));
+
+        response = KiviControl::requestSync(
+            QStringLiteral("settings_set"),
+            {{QStringLiteral("settings"),
+              QJsonObject{{QStringLiteral("voiceSendAutoStop"), false}}}},
+            &ok, 1500);
+        QVERIFY(ok);
+        finalFormatted = QStringLiteral("Done, send");
+        finalRaw = QStringLiteral("done send");
+        QFile::remove(wtypeLog);
+        sawContext = false;
+        QVERIFY(write(clipboardFile, "previous"));
+        response = KiviControl::requestSync(QStringLiteral("start"), {}, &ok, 1500);
+        QVERIFY(ok);
+        QTRY_VERIFY_WITH_TIMEOUT(client && sawContext, 4000);
+        QTRY_COMPARE_WITH_TIMEOUT(currentState().value(QStringLiteral("phase")).toString(),
+                                  QStringLiteral("listening"), 4000);
+        client->sendTextMessage(QStringLiteral("{\"type\":\"interim\",\"text\":\"hello send\"}"));
+        QTest::qWait(150);
+        QCOMPARE(currentState().value(QStringLiteral("phase")).toString(), QStringLiteral("listening"));
+        QVERIFY(wtypeLines().isEmpty());
+        response = KiviControl::requestSync(QStringLiteral("stop"), {}, &ok, 1500);
+        QVERIFY(ok);
+        QTRY_VERIFY_WITH_TIMEOUT(wtypeLines().size() >= 2, 4000);
+        QTRY_COMPARE_WITH_TIMEOUT(currentState().value(QStringLiteral("lastText")).toString(),
+                                  QStringLiteral("Done"), 4000);
+        QCOMPARE(wtypeLines().size(), 2);
+        QCOMPARE(wtypeLines().at(1), QStringLiteral("-k Return"));
+        QCOMPARE(readText(clipboardFile), QStringLiteral("previous"));
+
+        response = KiviControl::requestSync(
+            QStringLiteral("settings_set"),
+            {{QStringLiteral("settings"),
+              QJsonObject{{QStringLiteral("voiceSendAutoStop"), true}}}},
+            &ok, 1500);
+        QVERIFY(ok);
+        QVERIFY(write(hyprFile, R"({"address":"0xabc","class":"kitty","title":"shell","pid":4242})"));
+        finalFormatted = QStringLiteral("Term, send");
+        finalRaw = QStringLiteral("term send");
+        QFile::remove(wtypeLog);
+        sawContext = false;
+        QVERIFY(write(clipboardFile, "previous"));
+        response = KiviControl::requestSync(QStringLiteral("start"), {}, &ok, 1500);
+        QVERIFY(ok);
+        QTRY_VERIFY_WITH_TIMEOUT(client && sawContext, 4000);
+        QTRY_COMPARE_WITH_TIMEOUT(currentState().value(QStringLiteral("phase")).toString(),
+                                  QStringLiteral("listening"), 4000);
+        client->sendTextMessage(QStringLiteral("{\"type\":\"interim\",\"text\":\"term send\"}"));
+        QTRY_VERIFY_WITH_TIMEOUT(wtypeLines().size() >= 1, 4000);
+        QTRY_COMPARE_WITH_TIMEOUT(currentState().value(QStringLiteral("lastText")).toString(),
+                                  QStringLiteral("Term"), 4000);
+        QTRY_COMPARE_WITH_TIMEOUT(currentState().value(QStringLiteral("phase")).toString(),
+                                  QStringLiteral("idle"), 4000);
+        QCOMPARE(wtypeLines().size(), 1);
+        QVERIFY(wtypeLines().first().contains(QStringLiteral("-M shift")));
+        QVERIFY(!wtypeLines().first().contains(QStringLiteral("Return")));
+        QCOMPARE(readText(clipboardFile), QStringLiteral("previous"));
+        QVERIFY(currentState().value(QStringLiteral("outputWarning")).toString().contains(
+            QStringLiteral("terminal")));
+
+        response = KiviControl::requestSync(
+            QStringLiteral("settings_set"),
+            {{QStringLiteral("settings"),
+              QJsonObject{{QStringLiteral("voiceSendAllowTerminals"), true}}}},
+            &ok, 1500);
+        QVERIFY(ok);
+        finalFormatted = QStringLiteral("Term2, send");
+        finalRaw = QStringLiteral("term2 send");
+        QFile::remove(wtypeLog);
+        sawContext = false;
+        QVERIFY(write(clipboardFile, "previous"));
+        response = KiviControl::requestSync(QStringLiteral("start"), {}, &ok, 1500);
+        QVERIFY(ok);
+        QTRY_VERIFY_WITH_TIMEOUT(client && sawContext, 4000);
+        QTRY_COMPARE_WITH_TIMEOUT(currentState().value(QStringLiteral("phase")).toString(),
+                                  QStringLiteral("listening"), 4000);
+        client->sendTextMessage(QStringLiteral("{\"type\":\"interim\",\"text\":\"term2 send\"}"));
+        QTRY_VERIFY_WITH_TIMEOUT(wtypeLines().size() >= 2, 4000);
+        QTRY_COMPARE_WITH_TIMEOUT(currentState().value(QStringLiteral("lastText")).toString(),
+                                  QStringLiteral("Term2"), 4000);
+        QCOMPARE(wtypeLines().size(), 2);
+        QCOMPARE(wtypeLines().at(1), QStringLiteral("-k Return"));
+        QVERIFY(currentState().value(QStringLiteral("outputWarning")).toString().isEmpty());
+        QCOMPARE(readText(clipboardFile), QStringLiteral("previous"));
+        response = KiviControl::requestSync(
+            QStringLiteral("settings_set"),
+            {{QStringLiteral("settings"),
+              QJsonObject{{QStringLiteral("voiceSendAllowTerminals"), false}}}},
+            &ok, 1500);
+        QVERIFY(ok);
+        QVERIFY(write(hyprFile, R"({"address":"0xabc","class":"firefox","title":"Chat","pid":4242})"));
+
+        response = KiviControl::requestSync(QStringLiteral("history_list"), {}, &ok, 1500);
+        QVERIFY(ok);
+        const int historyBeforeTriggerOnly = response.value(QStringLiteral("result")).toObject()
+                                                    .value(QStringLiteral("items")).toArray().size();
+        finalFormatted = QStringLiteral("send");
+        finalRaw = QStringLiteral("send");
+        QFile::remove(wtypeLog);
+        sawContext = false;
+        QVERIFY(write(clipboardFile, "previous"));
+        response = KiviControl::requestSync(QStringLiteral("start"), {}, &ok, 1500);
+        QVERIFY(ok);
+        QTRY_VERIFY_WITH_TIMEOUT(client && sawContext, 4000);
+        QTRY_COMPARE_WITH_TIMEOUT(currentState().value(QStringLiteral("phase")).toString(),
+                                  QStringLiteral("listening"), 4000);
+        client->sendTextMessage(QStringLiteral("{\"type\":\"interim\",\"text\":\"hello send\"}"));
+        QTRY_VERIFY_WITH_TIMEOUT(wtypeLines().size() >= 1, 4000);
+        QTRY_COMPARE_WITH_TIMEOUT(currentState().value(QStringLiteral("phase")).toString(),
+                                  QStringLiteral("idle"), 4000);
+        QCOMPARE(wtypeLines().size(), 1);
+        QCOMPARE(wtypeLines().first(), QStringLiteral("-k Return"));
+        QCOMPARE(currentState().value(QStringLiteral("lastText")).toString(), QString());
+        QCOMPARE(readText(clipboardFile), QStringLiteral("previous"));
+        response = KiviControl::requestSync(QStringLiteral("history_list"), {}, &ok, 1500);
+        QVERIFY(ok);
+        QCOMPARE(response.value(QStringLiteral("result")).toObject()
+                     .value(QStringLiteral("items")).toArray().size(),
+                 historyBeforeTriggerOnly);
+
+        response = KiviControl::requestSync(
+            QStringLiteral("settings_set"),
+            {{QStringLiteral("settings"),
+              QJsonObject{{QStringLiteral("voiceSendPressEnter"), false}}}},
+            &ok, 1500);
+        QVERIFY(ok);
+        finalFormatted = QStringLiteral("send");
+        finalRaw = QStringLiteral("send");
+        QFile::remove(wtypeLog);
+        sawContext = false;
+        QVERIFY(write(clipboardFile, "previous"));
+        response = KiviControl::requestSync(QStringLiteral("start"), {}, &ok, 1500);
+        QVERIFY(ok);
+        QTRY_VERIFY_WITH_TIMEOUT(client && sawContext, 4000);
+        QTRY_COMPARE_WITH_TIMEOUT(currentState().value(QStringLiteral("phase")).toString(),
+                                  QStringLiteral("listening"), 4000);
+        client->sendTextMessage(QStringLiteral("{\"type\":\"interim\",\"text\":\"hello send\"}"));
+        QTRY_VERIFY_WITH_TIMEOUT(!currentState().value(QStringLiteral("outputWarning")).toString().isEmpty(),
+                                 4000);
+        QTRY_COMPARE_WITH_TIMEOUT(currentState().value(QStringLiteral("phase")).toString(),
+                                  QStringLiteral("idle"), 4000);
+        QVERIFY(wtypeLines().isEmpty());
+        QCOMPARE(currentState().value(QStringLiteral("lastText")).toString(), QString());
+        QCOMPARE(readText(clipboardFile), QStringLiteral("previous"));
+        response = KiviControl::requestSync(QStringLiteral("history_list"), {}, &ok, 1500);
+        QVERIFY(ok);
+        QCOMPARE(response.value(QStringLiteral("result")).toObject()
+                     .value(QStringLiteral("items")).toArray().size(),
+                 historyBeforeTriggerOnly);
+
+        response = KiviControl::requestSync(
+            QStringLiteral("settings_set"),
+            {{QStringLiteral("settings"),
+              QJsonObject{{QStringLiteral("voiceSendPressEnter"), true},
+                          {QStringLiteral("voiceSendAutoStop"), true}}}},
+            &ok, 1500);
+        QVERIFY(ok);
+        holdFinal = true;
+        finalFormatted = QStringLiteral("Held, send");
+        finalRaw = QStringLiteral("held send");
+        QFile::remove(wtypeLog);
+        sawContext = false;
+        response = KiviControl::requestSync(QStringLiteral("start"), {}, &ok, 1500);
+        QVERIFY(ok);
+        QTRY_VERIFY_WITH_TIMEOUT(client && sawContext, 4000);
+        QTRY_COMPARE_WITH_TIMEOUT(currentState().value(QStringLiteral("phase")).toString(),
+                                  QStringLiteral("listening"), 4000);
+        client->sendTextMessage(QStringLiteral("{\"type\":\"interim\",\"text\":\"held send\"}"));
+        QTRY_COMPARE_WITH_TIMEOUT(currentState().value(QStringLiteral("phase")).toString(),
+                                  QStringLiteral("finishing"), 4000);
+        response = KiviControl::requestSync(QStringLiteral("cancel"), {}, &ok, 1500);
+        QVERIFY(ok);
+        QTest::qWait(150);
+        QVERIFY(wtypeLines().isEmpty());
+        QCOMPARE(currentState().value(QStringLiteral("phase")).toString(), QStringLiteral("idle"));
     }
 
     void themeFallsBack() {
@@ -2786,6 +3712,360 @@ private slots:
         current = expected;
         current.className = QStringLiteral("chromium");
         QVERIFY(!pasteTargetsMatch(expected, current));
+
+        ActiveWindow addressed = expected;
+        addressed.address = QStringLiteral("0xabc");
+        QVERIFY(pasteTargetsMatchStrict(addressed, addressed));
+        QVERIFY(pasteTargetsMatchStable(addressed, addressed));
+        QVERIFY(pasteTargetsMatch(addressed, addressed));
+        current = addressed;
+        current.address = QStringLiteral("0xdef");
+        QVERIFY(!pasteTargetsMatchStrict(addressed, current));
+        QVERIFY(!pasteTargetsMatchStable(addressed, current));
+        current = addressed;
+        current.title = QStringLiteral("Other");
+        QVERIFY(!pasteTargetsMatchStrict(addressed, current));
+        QVERIFY(pasteTargetsMatchStable(addressed, current));
+        current = addressed;
+        current.title.clear();
+        QVERIFY(!pasteTargetsMatchStrict(addressed, current));
+        QVERIFY(pasteTargetsMatchStable(addressed, current));
+        current = addressed;
+        current.pid = 4243;
+        QVERIFY(!pasteTargetsMatchStrict(addressed, current));
+        current = addressed;
+        current.className = QStringLiteral("chromium");
+        QVERIFY(!pasteTargetsMatchStrict(addressed, current));
+        current = addressed;
+        current.address.clear();
+        QVERIFY(!pasteTargetsMatchStrict(addressed, current));
+    }
+
+    void voiceSendPlatformPaste() {
+        QTemporaryDir dir;
+        QVERIFY(QDir(dir.path()).mkpath("bin"));
+        const QString bin = dir.path() + "/bin";
+        const QString hyprFile = dir.path() + "/activewindow.json";
+        const QString hyprAfter = dir.path() + "/activewindow-after.json";
+        const QString hyprTitleAfter = dir.path() + "/activewindow-title-after.json";
+        const QString hyprSwitchAfter = dir.path() + "/activewindow-switch-after.json";
+        const QString hyprCount = dir.path() + "/hypr-count";
+        const QString hyprThreshold = dir.path() + "/hypr-threshold";
+        const QString clipboardFile = dir.path() + "/clipboard";
+        const QString wtypeLog = dir.path() + "/wtype.log";
+        const QString failPaste = dir.path() + "/fail-paste";
+        const QString failReturn = dir.path() + "/fail-return";
+        const QString mutateAfter = dir.path() + "/mutate-after-paste";
+        const QString mutateTitleAfter = dir.path() + "/mutate-title-after-paste";
+        QVERIFY(write(hyprFile, R"({"address":"0xabc","class":"firefox","title":"Chat","pid":4242})"));
+        QVERIFY(write(hyprAfter, R"({"address":"0xdef","class":"firefox","title":"Chat","pid":4242})"));
+        QVERIFY(write(hyprTitleAfter, R"({"address":"0xabc","class":"firefox","title":"Chat*","pid":4242})"));
+        QVERIFY(write(clipboardFile, "previous"));
+        QVERIFY(writeExecutable(
+            bin + "/hyprctl",
+            "#!/bin/bash\n"
+            "if [ -f '" + hyprThreshold.toUtf8() + "' ]; then\n"
+            "  n=$(cat '" + hyprCount.toUtf8() + "' 2>/dev/null || echo 0)\n"
+            "  n=$((n+1))\n"
+            "  echo $n > '" + hyprCount.toUtf8() + "'\n"
+            "  threshold=$(cat '" + hyprThreshold.toUtf8() + "')\n"
+            "  if [ \"$n\" -ge \"$threshold\" ]; then cat '" + hyprSwitchAfter.toUtf8() + "'; exit 0; fi\n"
+            "fi\n"
+            "cat '" + hyprFile.toUtf8() + "'\n"));
+        QVERIFY(writeExecutable(
+            bin + "/wl-paste",
+            "#!/bin/bash\nif [ \"$1\" = \"--list-types\" ]; then\n"
+            "  if [ -f '" + clipboardFile.toUtf8() + "' ]; then echo 'text/plain;charset=utf-8'; fi\n"
+            "  exit 0\nfi\ncat '" + clipboardFile.toUtf8() + "' 2>/dev/null\nexit 0\n"));
+        QVERIFY(writeExecutable(bin + "/wl-copy",
+                                "#!/bin/bash\ncat > '" + clipboardFile.toUtf8() + "'\nexit 0\n"));
+        QVERIFY(writeExecutable(
+            bin + "/wtype",
+            "#!/bin/bash\nprintf '%s\\n' \"$*\" >> '" + wtypeLog.toUtf8() + "'\n"
+            "case \"$*\" in\n"
+            "  *Return*) if [ -f '" + failReturn.toUtf8() + "' ]; then exit 1; fi ;;\n"
+            "  *) if [ -f '" + failPaste.toUtf8() + "' ]; then exit 1; fi ;;\n"
+            "esac\n"
+            "if [[ \"$*\" == *\"-k v\"* ]] && [ -f '" + mutateAfter.toUtf8() + "' ]; then\n"
+            "  cp '" + hyprAfter.toUtf8() + "' '" + hyprFile.toUtf8() + "'\n"
+            "fi\n"
+            "if [[ \"$*\" == *\"-k v\"* ]] && [ -f '" + mutateTitleAfter.toUtf8() + "' ]; then\n"
+            "  cp '" + hyprTitleAfter.toUtf8() + "' '" + hyprFile.toUtf8() + "'\n"
+            "fi\nexit 0\n"));
+
+        MockAtspiBus atspi;
+        QString atspiError;
+        QVERIFY2(atspi.start(&atspiError), qPrintable(atspiError));
+        ScopedEnv pathEnv("PATH", (bin + ":" + qEnvironmentVariable("PATH")).toUtf8());
+        ScopedEnv atspiEnv("AT_SPI_BUS_ADDRESS", atspi.address().toUtf8());
+        auto readText = [](const QString &path) {
+            QFile file(path);
+            return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString();
+        };
+        auto clearWtype = [&] { QFile::remove(wtypeLog); };
+        auto resetTarget = [&] {
+            QVERIFY(write(hyprFile, R"({"address":"0xabc","class":"firefox","title":"Chat","pid":4242})"));
+        };
+        auto armSwitch = [&](int threshold, const QByteArray &after) {
+            QVERIFY(write(hyprSwitchAfter, after));
+            QVERIFY(write(hyprThreshold, QByteArray::number(threshold)));
+            QFile::remove(hyprCount);
+        };
+        auto disarmSwitch = [&] {
+            QFile::remove(hyprThreshold);
+            QFile::remove(hyprSwitchAfter);
+            QFile::remove(hyprCount);
+        };
+
+        ActiveWindow target = activeWindow();
+        QVERIFY(target.valid);
+        QCOMPARE(target.address, QStringLiteral("0xabc"));
+        QCOMPARE(target.className, QStringLiteral("firefox"));
+        const Kivi::ScreenTarget probeTarget{4242, QStringLiteral("firefox"), QStringLiteral("firefox"),
+                                             QStringLiteral("Chat")};
+        QVERIFY(Kivi::probeSensitiveFocus(probeTarget, 1000) == Kivi::SensitiveFocus::Clear);
+        atspi.mock.setFocusedRole(QStringLiteral("password"));
+        QVERIFY(Kivi::probeSensitiveFocus(probeTarget, 1000) == Kivi::SensitiveFocus::Sensitive);
+        atspi.mock.setFocused(false);
+        QVERIFY(Kivi::probeSensitiveFocus(probeTarget, 1000) == Kivi::SensitiveFocus::Unknown);
+        atspi.mock.setFocused(true);
+        atspi.mock.setFocusedRole(QStringLiteral("text"));
+
+        PasteOptions options;
+        options.submit = true;
+        options.settleMs = 0;
+
+        clearWtype();
+        PasteResult result = pasteToActiveApp(QStringLiteral("plain"), true, target, false);
+        QVERIFY(result.ok);
+        QVERIFY(result.pasted);
+        QVERIFY(!result.submitted);
+        QCOMPARE(result.code, QStringLiteral("pasted"));
+        QCOMPARE(readText(clipboardFile), QStringLiteral("previous"));
+        QStringList wtypeLines = readText(wtypeLog).split('\n', Qt::SkipEmptyParts);
+        QCOMPARE(wtypeLines.size(), 1);
+        QVERIFY(wtypeLines.first().contains(QStringLiteral("-k v")));
+        QVERIFY(!wtypeLines.first().contains(QStringLiteral("Return")));
+
+        clearWtype();
+        result = pasteToActiveApp(QStringLiteral("hello"), true, target, false, options);
+        QVERIFY(result.ok);
+        QVERIFY(result.pasted);
+        QVERIFY(result.submitted);
+        QCOMPARE(result.code, QStringLiteral("pasted"));
+        QCOMPARE(readText(clipboardFile), QStringLiteral("previous"));
+        wtypeLines = readText(wtypeLog).split('\n', Qt::SkipEmptyParts);
+        QCOMPARE(wtypeLines.size(), 2);
+        QVERIFY(wtypeLines.at(0).contains(QStringLiteral("-k v")));
+        QCOMPARE(wtypeLines.at(1), QStringLiteral("-k Return"));
+
+        clearWtype();
+        QVERIFY(write(clipboardFile, "previous"));
+        result = pasteToActiveApp(QString(), true, target, false, options);
+        QVERIFY(result.ok);
+        QVERIFY(!result.pasted);
+        QVERIFY(result.submitted);
+        QCOMPARE(result.code, QStringLiteral("sent"));
+        QCOMPARE(readText(clipboardFile), QStringLiteral("previous"));
+        wtypeLines = readText(wtypeLog).split('\n', Qt::SkipEmptyParts);
+        QCOMPARE(wtypeLines.size(), 1);
+        QCOMPARE(wtypeLines.first(), QStringLiteral("-k Return"));
+
+        clearWtype();
+        QVERIFY(write(hyprFile, R"({"address":"0xdef","class":"firefox","title":"Chat","pid":4242})"));
+        ActiveWindow changed = activeWindow();
+        result = pasteToActiveApp(QStringLiteral("hello"), true, target, false, options);
+        QVERIFY(!result.ok);
+        QCOMPARE(result.code, QStringLiteral("target_changed"));
+        QVERIFY(!QFile::exists(wtypeLog));
+        Q_UNUSED(changed)
+        PasteOptions strictOnly;
+        strictOnly.requireStrictTarget = true;
+        strictOnly.settleMs = 0;
+        result = pasteToActiveApp(QStringLiteral("hello"), true, target, false, strictOnly);
+        QVERIFY(!result.ok);
+        QCOMPARE(result.code, QStringLiteral("target_changed"));
+        QVERIFY(!QFile::exists(wtypeLog));
+        resetTarget();
+
+        clearWtype();
+        QVERIFY(write(hyprFile, R"({"address":"0xabc","class":"org.keepassxc.KeePassXC","title":"Vault","pid":4242})"));
+        target = activeWindow();
+        result = pasteToActiveApp(QStringLiteral("hello"), true, target, false, options);
+        QVERIFY(!result.ok);
+        QCOMPARE(result.code, QStringLiteral("sensitive_target"));
+        QVERIFY(!QFile::exists(wtypeLog));
+        resetTarget();
+        target = activeWindow();
+
+        clearWtype();
+        QVERIFY(write(clipboardFile, "previous"));
+        atspi.mock.setFocusedRole(QStringLiteral("password"));
+        atspi.mock.setFocused(true);
+        result = pasteToActiveApp(QStringLiteral("secret"), true, target, false, options);
+        QVERIFY(!result.ok);
+        QCOMPARE(result.code, QStringLiteral("sensitive_target"));
+        QVERIFY(!QFile::exists(wtypeLog));
+        QCOMPARE(readText(clipboardFile), QStringLiteral("previous"));
+        result = pasteToActiveApp(QString(), true, target, false, options);
+        QVERIFY(!result.ok);
+        QCOMPARE(result.code, QStringLiteral("sensitive_target"));
+        QVERIFY(!QFile::exists(wtypeLog));
+        atspi.mock.setFocusedRole(QStringLiteral("text"));
+        atspi.mock.setFocused(false);
+        clearWtype();
+        QVERIFY(write(clipboardFile, "previous"));
+        result = pasteToActiveApp(QStringLiteral("secret"), true, target, false, options);
+        QVERIFY(!result.ok);
+        QCOMPARE(result.code, QStringLiteral("sensitive_unverified"));
+        QVERIFY(!QFile::exists(wtypeLog));
+        QCOMPARE(readText(clipboardFile), QStringLiteral("previous"));
+        result = pasteToActiveApp(QString(), true, target, false, options);
+        QVERIFY(!result.ok);
+        QCOMPARE(result.code, QStringLiteral("sensitive_unverified"));
+        QVERIFY(!QFile::exists(wtypeLog));
+        atspi.mock.setFocused(true);
+
+        clearWtype();
+        QVERIFY(write(hyprFile, R"({"address":"0xabc","class":"kitty","title":"shell","pid":4242})"));
+        target = activeWindow();
+        result = pasteToActiveApp(QStringLiteral("term"), true, target, false, options);
+        QVERIFY(!result.ok);
+        QCOMPARE(result.code, QStringLiteral("terminal_target"));
+        QVERIFY(!QFile::exists(wtypeLog));
+        result = pasteToActiveApp(QStringLiteral("term"), true, target, false, strictOnly);
+        QVERIFY(result.ok);
+        QVERIFY(result.pasted);
+        QVERIFY(!result.submitted);
+        wtypeLines = readText(wtypeLog).split('\n', Qt::SkipEmptyParts);
+        QCOMPARE(wtypeLines.size(), 1);
+        QVERIFY(wtypeLines.first().contains(QStringLiteral("-M shift")));
+        QVERIFY(!wtypeLines.first().contains(QStringLiteral("Return")));
+        clearWtype();
+        PasteOptions terminalOptions = options;
+        terminalOptions.allowTerminalSubmit = true;
+        result = pasteToActiveApp(QStringLiteral("term"), true, target, false, terminalOptions);
+        QVERIFY(result.ok);
+        QVERIFY(result.pasted);
+        QVERIFY(result.submitted);
+        wtypeLines = readText(wtypeLog).split('\n', Qt::SkipEmptyParts);
+        QCOMPARE(wtypeLines.size(), 2);
+        QVERIFY(wtypeLines.at(0).contains(QStringLiteral("-M shift")));
+        QVERIFY(wtypeLines.at(0).contains(QStringLiteral("-k v")));
+        QCOMPARE(wtypeLines.at(1), QStringLiteral("-k Return"));
+        resetTarget();
+        target = activeWindow();
+
+        clearWtype();
+        QVERIFY(write(mutateAfter, "mutate"));
+        result = pasteToActiveApp(QStringLiteral("hello"), true, target, false, options);
+        QVERIFY(result.ok);
+        QVERIFY(result.pasted);
+        QVERIFY(!result.submitted);
+        QCOMPARE(result.code, QStringLiteral("target_changed"));
+        wtypeLines = readText(wtypeLog).split('\n', Qt::SkipEmptyParts);
+        QCOMPARE(wtypeLines.size(), 1);
+        QVERIFY(wtypeLines.first().contains(QStringLiteral("-k v")));
+        QCOMPARE(readText(clipboardFile), QStringLiteral("previous"));
+        QFile::remove(mutateAfter);
+        resetTarget();
+        target = activeWindow();
+
+        clearWtype();
+        QVERIFY(write(clipboardFile, "previous"));
+        QVERIFY(write(mutateTitleAfter, "mutate"));
+        result = pasteToActiveApp(QStringLiteral("hello"), true, target, false, options);
+        QVERIFY(result.ok);
+        QVERIFY(result.pasted);
+        QVERIFY(result.submitted);
+        QCOMPARE(result.code, QStringLiteral("pasted"));
+        QCOMPARE(readText(clipboardFile), QStringLiteral("previous"));
+        wtypeLines = readText(wtypeLog).split('\n', Qt::SkipEmptyParts);
+        QCOMPARE(wtypeLines.size(), 2);
+        QFile::remove(mutateTitleAfter);
+        resetTarget();
+        target = activeWindow();
+
+        clearWtype();
+        QVERIFY(write(clipboardFile, "previous"));
+        armSwitch(3, QByteArrayLiteral("{\"address\":\"0xdef\",\"class\":\"firefox\",\"title\":\"Chat\",\"pid\":4242}"));
+        result = pasteToActiveApp(QStringLiteral("hello"), true, target, false, options);
+        QVERIFY(!result.ok);
+        QCOMPARE(result.code, QStringLiteral("target_changed"));
+        QVERIFY(!QFile::exists(wtypeLog));
+        QCOMPARE(readText(clipboardFile), QStringLiteral("previous"));
+        disarmSwitch();
+        resetTarget();
+        target = activeWindow();
+
+        clearWtype();
+        armSwitch(2, QByteArrayLiteral("{\"address\":\"0xdef\",\"class\":\"firefox\",\"title\":\"Chat\",\"pid\":4242}"));
+        result = pasteToActiveApp(QString(), true, target, false, options);
+        QVERIFY(!result.ok);
+        QCOMPARE(result.code, QStringLiteral("target_changed"));
+        QVERIFY(!QFile::exists(wtypeLog));
+        disarmSwitch();
+        resetTarget();
+        target = activeWindow();
+
+        clearWtype();
+        QVERIFY(write(clipboardFile, "previous"));
+        armSwitch(5, QByteArrayLiteral("{\"address\":\"0xdef\",\"class\":\"firefox\",\"title\":\"Chat\",\"pid\":4242}"));
+        result = pasteToActiveApp(QStringLiteral("hello"), true, target, false, options);
+        QVERIFY(result.ok);
+        QVERIFY(result.pasted);
+        QVERIFY(!result.submitted);
+        QCOMPARE(result.code, QStringLiteral("target_changed"));
+        wtypeLines = readText(wtypeLog).split('\n', Qt::SkipEmptyParts);
+        QCOMPARE(wtypeLines.size(), 1);
+        QVERIFY(wtypeLines.first().contains(QStringLiteral("-k v")));
+        QCOMPARE(readText(clipboardFile), QStringLiteral("previous"));
+        disarmSwitch();
+        resetTarget();
+        target = activeWindow();
+
+        clearWtype();
+        QVERIFY(write(hyprFile, R"({"address":"0xabc","class":"firefox","title":"Other","pid":4242})"));
+        result = pasteToActiveApp(QStringLiteral("hello"), true, target, false, options);
+        QVERIFY(!result.ok);
+        QCOMPARE(result.code, QStringLiteral("target_changed"));
+        QVERIFY(!QFile::exists(wtypeLog));
+        resetTarget();
+        target = activeWindow();
+
+        clearWtype();
+        QVERIFY(write(failPaste, "fail"));
+        result = pasteToActiveApp(QStringLiteral("hello"), true, target, false, options);
+        QVERIFY(!result.ok);
+        QVERIFY(!result.pasted);
+        QVERIFY(!result.submitted);
+        QCOMPARE(result.code, QStringLiteral("paste_failed"));
+        QCOMPARE(readText(clipboardFile), QStringLiteral("previous"));
+        wtypeLines = readText(wtypeLog).split('\n', Qt::SkipEmptyParts);
+        QCOMPARE(wtypeLines.size(), 1);
+        QVERIFY(wtypeLines.first().contains(QStringLiteral("-k v")));
+        QFile::remove(failPaste);
+
+        clearWtype();
+        QVERIFY(write(failReturn, "fail"));
+        result = pasteToActiveApp(QStringLiteral("hello"), true, target, false, options);
+        QVERIFY(result.ok);
+        QVERIFY(result.pasted);
+        QVERIFY(!result.submitted);
+        QCOMPARE(result.code, QStringLiteral("return_failed"));
+        QVERIFY(result.message.contains(QStringLiteral("could not press Enter")));
+        QCOMPARE(readText(clipboardFile), QStringLiteral("previous"));
+        wtypeLines = readText(wtypeLog).split('\n', Qt::SkipEmptyParts);
+        QCOMPARE(wtypeLines.size(), 2);
+        QFile::remove(failReturn);
+
+        clearWtype();
+        ActiveWindow unverified = target;
+        unverified.address.clear();
+        result = pasteToActiveApp(QStringLiteral("hello"), true, unverified, false, options);
+        QVERIFY(!result.ok);
+        QCOMPARE(result.code, QStringLiteral("target_unverified"));
+        QVERIFY(!QFile::exists(wtypeLog));
     }
 
     void dictationReplayAndSuspectFinal() {

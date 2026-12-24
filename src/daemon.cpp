@@ -12,9 +12,11 @@
 #include "paths.h"
 #include "privacy.h"
 #include "retainedaudio.h"
+#include "screencontext.h"
 #include "styles.h"
 #include "platform.h"
 #include "protocol.h"
+#include "voicetrigger.h"
 
 #include <QCoreApplication>
 #include <QDateTime>
@@ -69,6 +71,22 @@ QString validateShortcut(const QString &trigger, const QString &replacement, con
     return QString();
 }
 
+Kivi::ScreenTarget screenTargetForWindow(const ActiveWindow &window) {
+    Kivi::ScreenTarget target;
+    target.pid = window.pid;
+    target.appClass = window.className;
+    target.appName = window.className;
+    target.windowTitle = window.title;
+    return target;
+}
+
+void resetVoiceSendState(Kivi::VoiceSendSettings *settings, QString *trigger, bool *eligible, bool *pending) {
+    *settings = Kivi::VoiceSendSettings();
+    trigger->clear();
+    *eligible = false;
+    *pending = false;
+}
+
 } // namespace
 
 KiviDaemon::KiviDaemon(QObject *parent) : QObject(parent) {
@@ -103,6 +121,15 @@ void KiviDaemon::syncPlayback() {
 
 void KiviDaemon::prewarmCues() {
     m_cues->prewarm();
+}
+
+void KiviDaemon::setDictationSessionFactory(DictationSessionFactory factory) {
+    m_sessionFactory = std::move(factory);
+}
+
+void KiviDaemon::setApiBaseUrlForTests(const QUrl &url) {
+    if (m_api)
+        m_api->setBaseUrl(url);
 }
 
 KiviDaemon::~KiviDaemon() {
@@ -180,6 +207,11 @@ QJsonObject KiviDaemon::settingsJson() const {
         {QStringLiteral("stylePreset"), m_settings.stylePreset},
         {QStringLiteral("appearance"), m_settings.appearance},
         {QStringLiteral("autoPaste"), m_settings.autoPaste},
+        {QStringLiteral("voiceSendEnabled"), m_settings.voiceSendEnabled},
+        {QStringLiteral("voiceSendTrigger"), m_settings.voiceSendTrigger},
+        {QStringLiteral("voiceSendAutoStop"), m_settings.voiceSendAutoStop},
+        {QStringLiteral("voiceSendPressEnter"), m_settings.voiceSendPressEnter},
+        {QStringLiteral("voiceSendAllowTerminals"), m_settings.voiceSendAllowTerminals},
         {QStringLiteral("inputDevice"), m_settings.inputDevice},
         {QStringLiteral("screenContext"), m_settings.screenContext},
         {QStringLiteral("clipboardHistory"), m_settings.clipboardHistory},
@@ -1592,7 +1624,14 @@ void KiviDaemon::handleRequest(QLocalSocket *socket, const QJsonObject &request)
             reply(socket, id, false, QJsonObject(), QStringLiteral("Missing settings."));
             return;
         }
-        const QJsonObject incoming = request.value(QStringLiteral("settings")).toObject();
+        QJsonObject incoming = request.value(QStringLiteral("settings")).toObject();
+        if (incoming.contains(QStringLiteral("voiceSendTrigger"))) {
+            const QString trigger = incoming.value(QStringLiteral("voiceSendTrigger")).toString();
+            if (Kivi::isValidVoiceSendTrigger(trigger))
+                incoming.insert(QStringLiteral("voiceSendTrigger"), Kivi::normalizeVoiceSendTrigger(trigger));
+            else
+                incoming.remove(QStringLiteral("voiceSendTrigger"));
+        }
         const bool retentionWas = m_settings.retainFailedTakeAudio;
         QJsonObject merged = m_settings.toJson();
         for (auto it = incoming.begin(); it != incoming.end(); ++it)
@@ -2370,6 +2409,7 @@ void KiviDaemon::startDictation() {
     m_partial.clear();
     m_error.clear();
     m_outputWarning.clear();
+    resetVoiceSendState(&m_voiceSendSettings, &m_voiceSendTrigger, &m_voiceSendEligible, &m_voiceSendPending);
     m_lastTakeStatus.clear();
     m_lastTakeRetryable = false;
     m_phase = QStringLiteral("connecting");
@@ -2441,6 +2481,7 @@ void KiviDaemon::startEdit() {
     m_outputWarning.clear();
     m_lastTakeStatus.clear();
     m_lastTakeRetryable = false;
+    resetVoiceSendState(&m_voiceSendSettings, &m_voiceSendTrigger, &m_voiceSendEligible, &m_voiceSendPending);
     m_editMode = true;
     m_editPending = false;
     ++m_editGeneration;
@@ -2503,6 +2544,40 @@ void KiviDaemon::beginSession(const QString &bearer) {
         m_targetIsSelf = window.className.compare(QStringLiteral("kivi"), Qt::CaseInsensitive) == 0;
     }
 
+    resetVoiceSendState(&m_voiceSendSettings, &m_voiceSendTrigger, &m_voiceSendEligible, &m_voiceSendPending);
+    m_voiceSendSettings = Kivi::VoiceSendSettings{
+        m_settings.voiceSendEnabled,
+        m_settings.autoPaste,
+        m_settings.voiceSendAutoStop,
+        m_settings.voiceSendPressEnter,
+        m_settings.voiceSendAllowTerminals,
+    };
+    if (Kivi::isValidVoiceSendTrigger(m_settings.voiceSendTrigger))
+        m_voiceSendTrigger = Kivi::normalizeVoiceSendTrigger(m_settings.voiceSendTrigger);
+    Kivi::VoiceSendTarget voiceTarget;
+    voiceTarget.valid = window.valid;
+    voiceTarget.hasAddress = !window.address.isEmpty();
+    voiceTarget.hasPid = window.pid > 0;
+    voiceTarget.hasTitle = !window.title.isEmpty();
+    voiceTarget.hasClass = !window.className.isEmpty();
+    voiceTarget.self = m_targetIsSelf;
+    voiceTarget.sensitive = window.valid && isSensitivePasteTarget(window);
+    voiceTarget.terminal = window.valid && isTerminalClass(window.className);
+    const Kivi::VoiceSendContext voiceContext{m_editMode, isRetry, false};
+    bool voiceEligible = Kivi::voiceSendEligible(m_voiceSendSettings, voiceTarget, voiceContext);
+    if (voiceEligible && !m_voiceSendTrigger.isEmpty() && !voiceTarget.terminal) {
+        const Kivi::SensitiveFocus focus =
+            Kivi::probeSensitiveFocus(screenTargetForWindow(window), 300);
+        if (focus == Kivi::SensitiveFocus::Sensitive) {
+            voiceTarget.sensitive = true;
+            voiceEligible = false;
+        } else if (focus == Kivi::SensitiveFocus::Unknown) {
+            voiceTarget.sensitiveUnverified = true;
+            voiceEligible = false;
+        }
+    }
+    m_voiceSendEligible = voiceEligible && !m_voiceSendTrigger.isEmpty();
+
     DictationConfig config;
     config.bearer = bearer;
     config.timezone = QString::fromLatin1(QTimeZone::systemTimeZoneId());
@@ -2543,7 +2618,15 @@ void KiviDaemon::beginSession(const QString &bearer) {
         m_auth->forceRefreshBearer(callback);
     };
 
-    auto *session = new DictationSession(config, nullptr, this);
+    DictationSession *session =
+        m_sessionFactory ? m_sessionFactory(config, this) : new DictationSession(config, nullptr, this);
+    if (!session) {
+        resetVoiceSendState(&m_voiceSendSettings, &m_voiceSendTrigger, &m_voiceSendEligible, &m_voiceSendPending);
+        m_phase = QStringLiteral("idle");
+        syncPlayback();
+        broadcastState();
+        return;
+    }
     m_session = session;
     connect(session, &DictationSession::phaseChanged, this, [this, session](const QString &phase) {
         if (m_session != session)
@@ -2565,6 +2648,13 @@ void KiviDaemon::beginSession(const QString &bearer) {
         if (m_session != session)
             return;
         m_partial = text;
+        if (m_phase == QLatin1String("listening") && m_settings.voiceSendEnabled && m_settings.autoPaste
+            && m_voiceSendEligible && !m_voiceSendPending
+            && Kivi::shouldStopForVoiceSend(text, m_voiceSendTrigger, true, m_voiceSendSettings.autoStop)) {
+            m_voiceSendPending = true;
+            stopDictation();
+            return;
+        }
         broadcastState();
     });
     connect(session, &DictationSession::finalReceived, this,
@@ -2613,6 +2703,7 @@ void KiviDaemon::cancelDictation() {
     m_editMode = false;
     m_editPending = false;
     m_editBaseText.clear();
+    resetVoiceSendState(&m_voiceSendSettings, &m_voiceSendTrigger, &m_voiceSendEligible, &m_voiceSendPending);
     if (m_session && m_session->isActive())
         m_session->cancel(QStringLiteral("user"));
     m_partial.clear();
@@ -2640,6 +2731,8 @@ void KiviDaemon::handleFinal(const QString &formatted, const QString &raw, const
     const bool wasEdit = m_editMode;
     const bool unsafe = outputSuspect || formattingDegraded;
     const QString text = formatted.isEmpty() ? raw : formatted;
+    const bool pendingVoiceSend = m_voiceSendPending;
+    m_voiceSendPending = false;
 
     auto metaString = [this](const QString &key, const QString &fallback = QString()) {
         const QString value = m_retryMeta.value(key).toString();
@@ -2754,21 +2847,49 @@ void KiviDaemon::handleFinal(const QString &formatted, const QString &raw, const
         return;
     }
 
+    const bool liveVoiceAllowed =
+        m_voiceSendEligible && m_settings.voiceSendEnabled && m_settings.autoPaste;
+    const Kivi::VoiceSendDecision voice =
+        Kivi::resolveVoiceSendFinal(formatted, m_voiceSendTrigger, liveVoiceAllowed,
+                                    m_voiceSendSettings.pressEnter, m_voiceSendSettings.allowTerminals,
+                                    isTerminalClass(m_currentTarget.className), pendingVoiceSend);
+    const QString finalText = voice.matched ? voice.text : text;
+    const bool voiceSubmit = voice.matched && voice.submit;
+    QString voiceWarning;
+    if (voice.warning) {
+        if (voice.terminalWithheld) {
+            if (finalText.trimmed().isEmpty())
+                voiceWarning =
+                    tr("The trigger left no text to paste, and Kivi didn't press Enter in a terminal.");
+            else
+                voiceWarning = tr("Kivi pasted the text without pressing Enter in a terminal. Turn on Enter in terminals in Settings to allow it.");
+        } else if (voice.emptyNoEnter)
+            voiceWarning = tr("Voice send is set not to press Enter, and the trigger left no text to paste.");
+        else if (formatted.trimmed().isEmpty())
+            voiceWarning = tr("Kivi stopped on the send word, but the final text was empty. Nothing was sent.");
+        else
+            voiceWarning =
+                tr("Kivi stopped on the send word, but the final transcript did not end with it. Nothing was sent.");
+    }
+
     TakeRecord record = recordForTake(QStringLiteral("complete"));
     record.rawText = raw;
-    record.formattedText = text;
+    record.formattedText = finalText;
     record.error.clear();
+    const bool skipEmptyVoiceHistory = voice.matched && finalText.trimmed().isEmpty();
     if (isRetry) {
         completeRetryHistory(record);
-    } else if (!m_settings.incognito && !record.id.isEmpty()) {
+    } else if (!skipEmptyVoiceHistory && !m_settings.incognito && !record.id.isEmpty()) {
         m_history->add(record);
     }
     if (!isRetry) {
         m_outputWarning.clear();
+        if (!voiceWarning.isEmpty())
+            m_outputWarning = voiceWarning;
         m_lastTakeStatus = QStringLiteral("complete");
         m_lastTakeRetryable = false;
     }
-    m_lastText = text;
+    m_lastText = finalText;
     m_lastRaw = raw;
     m_partial.clear();
     m_error.clear();
@@ -2780,17 +2901,29 @@ void KiviDaemon::handleFinal(const QString &formatted, const QString &raw, const
         loadUsage(nullptr, QJsonValue(), true);
     m_cues->play(CuePlayer::Cue::Complete);
 
-    if (!m_lastText.trimmed().isEmpty() && !m_targetIsSelf) {
-        suppressClipboardText(m_lastText);
-        if (m_settings.autoPaste) {
-            QString previous;
-            if (readClipboard(&previous) && !previous.isEmpty())
-                suppressClipboardText(previous);
+    const bool hasPayload = !finalText.trimmed().isEmpty();
+    if (!m_targetIsSelf && (hasPayload || voiceSubmit)) {
+        if (hasPayload) {
+            suppressClipboardText(finalText);
+            if (m_settings.autoPaste) {
+                QString previous;
+                if (readClipboard(&previous) && !previous.isEmpty())
+                    suppressClipboardText(previous);
+            }
         }
+        PasteOptions options;
+        options.submit = voiceSubmit;
+        options.allowTerminalSubmit = m_voiceSendSettings.allowTerminals;
+        options.requireStrictTarget = voice.matched;
         const PasteResult paste =
-            pasteToActiveApp(m_lastText, m_settings.autoPaste, m_currentTarget, m_targetIsSelf);
+            pasteToActiveApp(finalText, m_settings.autoPaste, m_currentTarget, m_targetIsSelf, options);
         if (paste.ok) {
-            recordKiviClipboard(m_lastText);
+            if (hasPayload)
+                recordKiviClipboard(finalText);
+            if (voiceSubmit && !paste.submitted) {
+                m_error = paste.message.isEmpty() ? tr("Kivi could not press Enter.") : paste.message;
+                broadcastState();
+            }
         } else {
             m_error = paste.message.isEmpty() ? tr("Could not paste the text.") : paste.message;
             broadcastState();
@@ -2892,6 +3025,7 @@ void KiviDaemon::handleEditInstruction(const QString &instruction) {
 void KiviDaemon::handleFailure(const QString &code, const QString &message) {
     const bool isRetry = !m_retryCurrentId.isEmpty();
     const bool wasEdit = m_editMode;
+    resetVoiceSendState(&m_voiceSendSettings, &m_voiceSendTrigger, &m_voiceSendEligible, &m_voiceSendPending);
     const QByteArray pcm = m_session ? m_session->recordedPcm() : QByteArray();
     m_editMode = false;
     m_editPending = false;
@@ -2974,6 +3108,7 @@ void KiviDaemon::finishSession(DictationSession *session) {
     if (m_session != session)
         return;
     const bool wasRetry = !m_retryCurrentId.isEmpty();
+    m_voiceSendPending = false;
     m_session = nullptr;
     session->deleteLater();
     if (wasRetry) {
