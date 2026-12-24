@@ -402,7 +402,7 @@
   "Your dictation data was deleted, but Kivi couldn't remove all of it from this PC. Kivi will retry at the next start or sign-in.": "Dine dikteringsdata blev slettet, men Kivi kunne ikke fjerne dem alle fra denne pc. Kivi prøver igen ved næste start eller login.",
   "Your failed recordings couldn't all be removed from this PC. Kivi will retry at the next start.": "Dine fejlede optagelser kunne ikke alle fjernes fra denne pc. Kivi prøver igen ved næste start.",
   "Voice send": "Stemmeafsendelse",
-  "Say the trigger word at the end of a dictation to paste the text without the trigger. Requires auto-paste.": "Sig triggerordet til slut i en diktering for at indsætte teksten uden triggerordet. Kræver automatisk indsæt.",
+  "Say the trigger word at the end of a dictation to paste the text without the trigger. Requires auto-paste and an accessible focused field.": "Sig triggerordet til slut i en diktering for at indsætte teksten uden triggerordet. Kræver automatisk indsæt og et tilgængeligt fokuseret felt.",
   "Trigger word": "Triggerord",
   "Word or short phrase that ends a dictation": "Ord eller kort sætning, der afslutter en diktering",
   "send": "send",
@@ -415,5 +415,7 @@
   "Voice send is set not to press Enter, and the trigger left no text to paste.": "Stemmeafsendelse er sat til ikke at trykke på Enter, og triggeren efterlod ingen tekst at indsætte.",
   "Kivi stopped on the send word, but the final text was empty. Nothing was sent.": "Kivi stoppede på triggerordet, men den endelige tekst var tom. Intet blev sendt.",
   "Kivi stopped on the send word, but the final transcript did not end with it. Nothing was sent.": "Kivi stoppede på triggerordet, men den endelige transskription sluttede ikke med det. Intet blev sendt.",
-  "Kivi could not press Enter.": "Kivi kunne ikke trykke på Enter."
+  "Kivi could not press Enter.": "Kivi kunne ikke trykke på Enter.",
+  "The trigger left no text to paste, and Kivi didn't press Enter in a terminal.": "Triggeren efterlod ingen tekst at indsætte, og Kivi trykkede ikke på Enter i en terminal.",
+  "Kivi pasted the text without pressing Enter in a terminal. Turn on Enter in terminals in Settings to allow it.": "Kivi indsatte teksten uden at trykke på Enter i en terminal. Slå Enter i terminaler til i Indstillinger for at tillade det."
 }

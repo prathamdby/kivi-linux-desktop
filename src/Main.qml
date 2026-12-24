@@ -1665,7 +1665,7 @@ ApplicationWindow {
                                                 }
                                                 Label {
                                                     Layout.fillWidth: true
-                                                    text: qsTr("Say the trigger word at the end of a dictation to paste the text without the trigger. Requires auto-paste.")
+                                                    text: qsTr("Say the trigger word at the end of a dictation to paste the text without the trigger. Requires auto-paste and an accessible focused field.")
                                                     color: win.muted
                                                     wrapMode: Text.Wrap
                                                     font.pixelSize: 12

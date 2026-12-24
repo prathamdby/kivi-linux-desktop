@@ -2557,15 +2557,24 @@ void KiviDaemon::beginSession(const QString &bearer) {
     Kivi::VoiceSendTarget voiceTarget;
     voiceTarget.valid = window.valid;
     voiceTarget.hasAddress = !window.address.isEmpty();
+    voiceTarget.hasPid = window.pid > 0;
+    voiceTarget.hasTitle = !window.title.isEmpty();
+    voiceTarget.hasClass = !window.className.isEmpty();
     voiceTarget.self = m_targetIsSelf;
     voiceTarget.sensitive = window.valid && isSensitivePasteTarget(window);
     voiceTarget.terminal = window.valid && isTerminalClass(window.className);
     const Kivi::VoiceSendContext voiceContext{m_editMode, isRetry, false};
     bool voiceEligible = Kivi::voiceSendEligible(m_voiceSendSettings, voiceTarget, voiceContext);
-    if (voiceEligible && !m_voiceSendTrigger.isEmpty()
-        && Kivi::hasSensitiveFocus(screenTargetForWindow(window), 350)) {
-        voiceTarget.sensitive = true;
-        voiceEligible = false;
+    if (voiceEligible && !m_voiceSendTrigger.isEmpty() && !voiceTarget.terminal) {
+        const Kivi::SensitiveFocus focus =
+            Kivi::probeSensitiveFocus(screenTargetForWindow(window), 300);
+        if (focus == Kivi::SensitiveFocus::Sensitive) {
+            voiceTarget.sensitive = true;
+            voiceEligible = false;
+        } else if (focus == Kivi::SensitiveFocus::Unknown) {
+            voiceTarget.sensitiveUnverified = true;
+            voiceEligible = false;
+        }
     }
     m_voiceSendEligible = voiceEligible && !m_voiceSendTrigger.isEmpty();
 
@@ -2842,12 +2851,19 @@ void KiviDaemon::handleFinal(const QString &formatted, const QString &raw, const
         m_voiceSendEligible && m_settings.voiceSendEnabled && m_settings.autoPaste;
     const Kivi::VoiceSendDecision voice =
         Kivi::resolveVoiceSendFinal(formatted, m_voiceSendTrigger, liveVoiceAllowed,
-                                    m_voiceSendSettings.pressEnter, pendingVoiceSend);
+                                    m_voiceSendSettings.pressEnter, m_voiceSendSettings.allowTerminals,
+                                    isTerminalClass(m_currentTarget.className), pendingVoiceSend);
     const QString finalText = voice.matched ? voice.text : text;
     const bool voiceSubmit = voice.matched && voice.submit;
     QString voiceWarning;
     if (voice.warning) {
-        if (voice.emptyNoEnter)
+        if (voice.terminalWithheld) {
+            if (finalText.trimmed().isEmpty())
+                voiceWarning =
+                    tr("The trigger left no text to paste, and Kivi didn't press Enter in a terminal.");
+            else
+                voiceWarning = tr("Kivi pasted the text without pressing Enter in a terminal. Turn on Enter in terminals in Settings to allow it.");
+        } else if (voice.emptyNoEnter)
             voiceWarning = tr("Voice send is set not to press Enter, and the trigger left no text to paste.");
         else if (formatted.trimmed().isEmpty())
             voiceWarning = tr("Kivi stopped on the send word, but the final text was empty. Nothing was sent.");

@@ -66,7 +66,8 @@ struct PasteResult {
     bool restored = false;
     bool payloadOnClipboard = false;
     // pasted, copied, sent, target_changed, target_unverified, sensitive_target,
-    // terminal_target, clipboard_failed, empty, paste_failed, return_failed
+    // sensitive_unverified, terminal_target, clipboard_failed, empty,
+    // paste_failed, return_failed
     QString code;
     QString message;
     QString destination;
@@ -78,6 +79,8 @@ Q_DECLARE_METATYPE(PasteResult)
 bool isSensitivePasteClass(const QString &className);
 bool isSensitivePasteTarget(const ActiveWindow &window);
 bool pasteTargetsMatch(const ActiveWindow &expected, const ActiveWindow &current);
+// Matches stable Hyprland identity: address, pid, and class.
+bool pasteTargetsMatchStable(const ActiveWindow &expected, const ActiveWindow &current);
 // Requires a Hyprland window address, pid, class, and title match.
 bool pasteTargetsMatchStrict(const ActiveWindow &expected, const ActiveWindow &current);
 

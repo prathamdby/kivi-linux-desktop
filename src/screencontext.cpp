@@ -104,11 +104,15 @@ QString axRoleFor(const QString &role, const QList<uint> &states) {
     return atspiRoleToAx(lower);
 }
 
-QString accessibilityBusAddress() {
+QString accessibilityBusAddress(int timeoutMs = 500) {
+    const QString envAddress = qEnvironmentVariable("AT_SPI_BUS_ADDRESS");
+    if (!envAddress.isEmpty())
+        return envAddress;
     const QDBusMessage message = QDBusMessage::createMethodCall(
         QStringLiteral("org.a11y.Bus"), QStringLiteral("/org/a11y/bus"), QStringLiteral("org.a11y.Bus"),
         QStringLiteral("GetAddress"));
-    const QDBusMessage reply = QDBusConnection::sessionBus().call(message, QDBus::Block, 500);
+    const QDBusMessage reply =
+        QDBusConnection::sessionBus().call(message, QDBus::Block, qBound(20, timeoutMs, 500));
     if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty())
         return QString();
     return reply.arguments().constFirst().toString();
@@ -503,8 +507,82 @@ QString captureSelectedText(const ScreenTarget &target, int budgetMs, bool *sens
     return context.selectedText;
 }
 
-bool hasSensitiveFocus(const ScreenTarget &target, int budgetMs) {
-    return captureScreenContext(target, budgetMs).sensitiveFocus;
+SensitiveFocus probeSensitiveFocus(const ScreenTarget &target, int budgetMs) {
+    const QString appClass = target.appClass.trimmed();
+    const QString appName = target.appName.trimmed();
+    if (budgetMs <= 0 || (appClass.isEmpty() && appName.isEmpty()))
+        return SensitiveFocus::Unknown;
+
+    QElapsedTimer clock;
+    clock.start();
+    const QString address = accessibilityBusAddress(qMin(remainingMs(clock, budgetMs), 200));
+    if (address.isEmpty())
+        return SensitiveFocus::Unknown;
+
+    static QAtomicInt serial;
+    const QString connectionName = QStringLiteral("kivi-atspi-probe-%1-%2")
+                                       .arg(QCoreApplication::applicationPid())
+                                       .arg(serial.fetchAndAddRelaxed(1));
+    QDBusConnection bus = QDBusConnection::connectToBus(address, connectionName);
+    if (!bus.isConnected())
+        return SensitiveFocus::Unknown;
+    struct Disconnect {
+        QString name;
+        ~Disconnect() { QDBusConnection::disconnectFromBus(name); }
+    } disconnect{connectionName};
+
+    ScreenContext context;
+    Walk walk{bus, target, appClass.isEmpty() ? appName : appClass,
+              appName.isEmpty() ? appClass : appName, context, clock, budgetMs, {}, 0};
+    const QList<AccessibleRef> desktop =
+        getChildren(bus, kRegistryService, kDesktopPath, qMin(remainingMs(clock, budgetMs), 300));
+    if (desktop.isEmpty())
+        return SensitiveFocus::Unknown;
+    const QList<AccessibleRef> apps = selectAppRoots(walk, desktop);
+    if (apps.isEmpty())
+        return SensitiveFocus::Unknown;
+
+    constexpr int kMaxProbeVisited = 600;
+    for (const AccessibleRef &app : apps) {
+        if (walk.stopped())
+            return SensitiveFocus::Unknown;
+        const AccessibleRef window = selectWindow(walk, app);
+        QList<AccessibleRef> queue;
+        queue.append(window);
+        if (window.path != app.path)
+            queue.append(app);
+        QSet<QString> visited;
+        int head = 0;
+        int visitedCount = 0;
+        while (head < queue.size() && visitedCount < kMaxProbeVisited) {
+            if (walk.stopped())
+                return SensitiveFocus::Unknown;
+            const AccessibleRef ref = queue.at(head++);
+            const QString key = ref.service + QLatin1Char('|') + ref.path;
+            if (visited.contains(key))
+                continue;
+            visited.insert(key);
+            ++visitedCount;
+            const QString role = callReply(bus, ref.service, ref.path, kAccessibleInterface,
+                                           QStringLiteral("GetRoleName"), {}, walk.timeout())
+                                     .toString()
+                                     .trimmed()
+                                     .toLower();
+            if (role.isEmpty())
+                continue;
+            const QVariant statesValue = callReply(bus, ref.service, ref.path, kAccessibleInterface,
+                                                   QStringLiteral("GetState"), {}, walk.timeout());
+            const QList<uint> states = parseStates(statesValue);
+            if (stateBit(states, 12))
+                return isSecureRole(role) ? SensitiveFocus::Sensitive : SensitiveFocus::Clear;
+            if (isSecureRole(role))
+                continue;
+            const QList<AccessibleRef> children = getChildren(bus, ref.service, ref.path, walk.timeout());
+            for (const AccessibleRef &child : children)
+                queue.append(child);
+        }
+    }
+    return SensitiveFocus::Unknown;
 }
 
 QString atspiRoleToAx(const QString &role) {

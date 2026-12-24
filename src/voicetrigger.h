@@ -19,8 +19,12 @@ struct VoiceSendSettings {
 struct VoiceSendTarget {
     bool valid = false;
     bool hasAddress = false;
+    bool hasPid = false;
+    bool hasTitle = false;
+    bool hasClass = false;
     bool self = false;
     bool sensitive = false;
+    bool sensitiveUnverified = false;
     bool terminal = false;
 };
 
@@ -42,6 +46,7 @@ struct VoiceSendDecision {
     bool submit = false;
     bool warning = false;
     bool emptyNoEnter = false;
+    bool terminalWithheld = false;
     QString text;
 };
 
@@ -65,6 +70,7 @@ bool voiceSendEligible(const VoiceSendSettings &settings, const VoiceSendTarget 
 // Resolves the final formatted transcript against the trigger. Raw fallback is
 // never accepted here. `pending` means an interim suffix stopped the take.
 VoiceSendDecision resolveVoiceSendFinal(const QString &formatted, const QString &trigger,
-                                        bool eligible, bool pressEnter, bool pending);
+                                        bool eligible, bool pressEnter, bool allowTerminals,
+                                        bool targetTerminal, bool pending);
 
 } // namespace Kivi

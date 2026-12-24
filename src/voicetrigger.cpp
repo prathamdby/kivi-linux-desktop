@@ -121,9 +121,9 @@ bool voiceSendEligible(const VoiceSendSettings &settings, const VoiceSendTarget 
                        const VoiceSendContext &context) {
     if (!settings.enabled || !settings.autoPaste)
         return false;
-    if (!target.valid || !target.hasAddress || target.self || target.sensitive)
+    if (!target.valid || !target.hasAddress || !target.hasPid || !target.hasTitle || !target.hasClass)
         return false;
-    if (target.terminal && !settings.allowTerminals)
+    if (target.self || target.sensitive || target.sensitiveUnverified)
         return false;
     if (context.editMode || context.retry || context.unsafe)
         return false;
@@ -131,7 +131,8 @@ bool voiceSendEligible(const VoiceSendSettings &settings, const VoiceSendTarget 
 }
 
 VoiceSendDecision resolveVoiceSendFinal(const QString &formatted, const QString &trigger,
-                                        bool eligible, bool pressEnter, bool pending) {
+                                        bool eligible, bool pressEnter, bool allowTerminals,
+                                        bool targetTerminal, bool pending) {
     VoiceSendDecision decision;
     decision.text = formatted;
     if (!eligible) {
@@ -152,7 +153,12 @@ VoiceSendDecision resolveVoiceSendFinal(const QString &formatted, const QString 
     decision.matched = true;
     decision.text = match.text;
     decision.submit = pressEnter;
-    if (match.text.trimmed().isEmpty() && !pressEnter) {
+    if (pressEnter && targetTerminal && !allowTerminals) {
+        decision.submit = false;
+        decision.terminalWithheld = true;
+        decision.warning = true;
+    }
+    if (match.text.trimmed().isEmpty() && !decision.submit) {
         decision.emptyNoEnter = true;
         decision.warning = true;
     }

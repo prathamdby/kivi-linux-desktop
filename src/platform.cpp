@@ -91,7 +91,12 @@ bool isTerminalClass(const QString &className) {
         QStringLiteral("konsole"), QStringLiteral("gnome-terminal"), QStringLiteral("org.gnome.terminal"),
         QStringLiteral("termite"), QStringLiteral("st-256color"), QStringLiteral("urxvt"),
         QStringLiteral("rxvt"), QStringLiteral("tilix"), QStringLiteral("sakura"),
-        QStringLiteral("terminator"), QStringLiteral("tabby"),
+        QStringLiteral("terminator"), QStringLiteral("tabby"), QStringLiteral("console"),
+        QStringLiteral("ptyxis"), QStringLiteral("xfce4-terminal"), QStringLiteral("qterminal"),
+        QStringLiteral("lxterminal"), QStringLiteral("mate-terminal"), QStringLiteral("guake"),
+        QStringLiteral("tilda"), QStringLiteral("yakuake"), QStringLiteral("kgx"),
+        QStringLiteral("blackbox"), QStringLiteral("io.elementary.terminal"),
+        QStringLiteral("terminal"),
     };
     const QString lower = className.toLower();
     for (const QString &terminal : terminals) {
@@ -233,10 +238,10 @@ Kivi::ScreenTarget screenTargetForWindow(const ActiveWindow &window) {
     return target;
 }
 
-bool sensitiveFocusForWindow(const ActiveWindow &window) {
+Kivi::SensitiveFocus sensitiveFocusForWindow(const ActiveWindow &window) {
     if (!window.valid)
-        return false;
-    return Kivi::hasSensitiveFocus(screenTargetForWindow(window), 350);
+        return Kivi::SensitiveFocus::Unknown;
+    return Kivi::probeSensitiveFocus(screenTargetForWindow(window), 300);
 }
 
 } // namespace
@@ -373,7 +378,7 @@ bool pasteTargetsMatch(const ActiveWindow &expected, const ActiveWindow &current
     return !expected.title.isEmpty() && expected.title == current.title;
 }
 
-bool pasteTargetsMatchStrict(const ActiveWindow &expected, const ActiveWindow &current) {
+bool pasteTargetsMatchStable(const ActiveWindow &expected, const ActiveWindow &current) {
     if (!expected.valid || !current.valid)
         return false;
     if (expected.address.isEmpty() || current.address.isEmpty()
@@ -383,6 +388,12 @@ bool pasteTargetsMatchStrict(const ActiveWindow &expected, const ActiveWindow &c
         return false;
     if (expected.className.isEmpty() || current.className.isEmpty()
         || expected.className.compare(current.className, Qt::CaseInsensitive) != 0)
+        return false;
+    return true;
+}
+
+bool pasteTargetsMatchStrict(const ActiveWindow &expected, const ActiveWindow &current) {
+    if (!pasteTargetsMatchStable(expected, current))
         return false;
     if (expected.title.isEmpty() || current.title.isEmpty() || expected.title != current.title)
         return false;
@@ -470,7 +481,9 @@ PasteResult pasteToActiveApp(const QString &text, bool autoPaste, const ActiveWi
         return result;
     }
 
-    if (strictTarget && (!expectedTarget.valid || expectedTarget.address.isEmpty())) {
+    if (strictTarget
+        && (!expectedTarget.valid || expectedTarget.address.isEmpty() || expectedTarget.pid <= 0
+            || expectedTarget.className.isEmpty() || expectedTarget.title.isEmpty())) {
         result.code = QStringLiteral("target_unverified");
         result.message = submit
                              ? QStringLiteral("Kivi needs a verified Hyprland window before pressing Enter.")
@@ -478,52 +491,88 @@ PasteResult pasteToActiveApp(const QString &text, bool autoPaste, const ActiveWi
         return result;
     }
 
-    const ActiveWindow current = activeWindow();
-    const bool currentMatches = expectedTarget.valid
-                                    ? (strictTarget ? pasteTargetsMatchStrict(expectedTarget, current)
-                                                    : current.valid && pasteTargetsMatch(expectedTarget, current))
-                                    : true;
-    if (!currentMatches) {
-        result.code = QStringLiteral("target_changed");
-        result.message = QStringLiteral("The active window changed. Your text is still in Kivi.");
-        return result;
-    }
-    if (current.valid
-        && (isSensitivePasteTarget(current) || (strictTarget && sensitiveFocusForWindow(current)))) {
-        result.code = QStringLiteral("sensitive_target");
-        result.message =
-            QStringLiteral("Kivi won't paste into a password or sensitive field. Copy it from Kivi if you need it.");
-        return result;
-    }
+    const auto matches = [&](const ActiveWindow &window, bool stableOnly) {
+        if (!expectedTarget.valid)
+            return true;
+        if (!strictTarget)
+            return window.valid && pasteTargetsMatch(expectedTarget, window);
+        return stableOnly ? pasteTargetsMatchStable(expectedTarget, window)
+                          : pasteTargetsMatchStrict(expectedTarget, window);
+    };
     const auto terminalBlocked = [&](const ActiveWindow &window) {
         return submit && window.valid && isTerminalClass(window.className) && !options.allowTerminalSubmit;
     };
+    const auto focusProbe = [&](const ActiveWindow &window) {
+        if (!strictTarget || !window.valid || isTerminalClass(window.className))
+            return Kivi::SensitiveFocus::Clear;
+        return sensitiveFocusForWindow(window);
+    };
+    const auto rejectChangedOrSensitive = [&](const ActiveWindow &window, bool stableOnly,
+                                              const QString &changedMessage,
+                                              const QString &sensitiveMessage) -> bool {
+        if (!matches(window, stableOnly)) {
+            result.code = QStringLiteral("target_changed");
+            result.message = changedMessage;
+            return true;
+        }
+        if (window.valid && isSensitivePasteTarget(window)) {
+            result.code = QStringLiteral("sensitive_target");
+            result.message = sensitiveMessage;
+            return true;
+        }
+        return false;
+    };
+    const auto probeBlocked = [&](const ActiveWindow &window, bool alreadyPasted) -> bool {
+        const Kivi::SensitiveFocus focus = focusProbe(window);
+        if (focus == Kivi::SensitiveFocus::Clear)
+            return false;
+        if (focus == Kivi::SensitiveFocus::Sensitive) {
+            result.code = QStringLiteral("sensitive_target");
+            result.message =
+                alreadyPasted
+                    ? QStringLiteral("Kivi pasted the text but did not press Enter in a password or sensitive field.")
+                    : QStringLiteral(
+                          "Kivi won't paste into a password or sensitive field. Copy it from Kivi if you need it.");
+        } else {
+            result.code = QStringLiteral("sensitive_unverified");
+            result.message =
+                alreadyPasted
+                    ? QStringLiteral(
+                          "Kivi pasted the text but could not verify the focused field, so it did not press Enter.")
+                    : QStringLiteral(
+                          "Kivi couldn't verify the focused field, so it did not paste or press Enter.");
+        }
+        return true;
+    };
+
+    ActiveWindow current = activeWindow();
+    if (rejectChangedOrSensitive(
+            current, false, QStringLiteral("The active window changed. Your text is still in Kivi."),
+            QStringLiteral(
+                "Kivi won't paste into a password or sensitive field. Copy it from Kivi if you need it.")))
+        return result;
     if (terminalBlocked(current)) {
         result.code = QStringLiteral("terminal_target");
         result.message = QStringLiteral("Kivi won't press Enter in a terminal.");
         return result;
     }
-
     if (!hasText) {
-        const ActiveWindow beforeReturn = activeWindow();
-        if (!pasteTargetsMatchStrict(expectedTarget, beforeReturn)) {
-            result.code = QStringLiteral("target_changed");
-            result.message = QStringLiteral("The active window changed. Kivi did not press Enter.");
-            return result;
+        if (strictTarget) {
+            if (probeBlocked(current, false))
+                return result;
+            current = activeWindow();
+            if (rejectChangedOrSensitive(
+                    current, false, QStringLiteral("The active window changed. Your text is still in Kivi."),
+                    QStringLiteral(
+                        "Kivi won't paste into a password or sensitive field. Copy it from Kivi if you need it.")))
+                return result;
+            if (terminalBlocked(current)) {
+                result.code = QStringLiteral("terminal_target");
+                result.message = QStringLiteral("Kivi won't press Enter in a terminal.");
+                return result;
+            }
         }
-        if (beforeReturn.valid
-            && (isSensitivePasteTarget(beforeReturn) || sensitiveFocusForWindow(beforeReturn))) {
-            result.code = QStringLiteral("sensitive_target");
-            result.message = QStringLiteral("Kivi won't press Enter in a password or sensitive field.");
-            return result;
-        }
-        if (terminalBlocked(beforeReturn)) {
-            result.code = QStringLiteral("terminal_target");
-            result.message = QStringLiteral("Kivi won't press Enter in a terminal.");
-            return result;
-        }
-        result.destination =
-            !beforeReturn.className.isEmpty() ? beforeReturn.className : beforeReturn.title;
+        result.destination = !current.className.isEmpty() ? current.className : current.title;
         if (!sendReturnKey()) {
             result.code = QStringLiteral("return_failed");
             result.message = QStringLiteral("Could not press Enter.");
@@ -550,24 +599,11 @@ PasteResult pasteToActiveApp(const QString &text, bool autoPaste, const ActiveWi
     };
 
     const ActiveWindow afterPublish = activeWindow();
-    const bool afterPublishMatches =
-        expectedTarget.valid
-            ? (strictTarget ? pasteTargetsMatchStrict(expectedTarget, afterPublish)
-                            : afterPublish.valid && pasteTargetsMatch(expectedTarget, afterPublish))
-            : true;
-    if (!afterPublishMatches) {
+    if (rejectChangedOrSensitive(
+            afterPublish, false, QStringLiteral("The active window changed. Your text is still in Kivi."),
+            QStringLiteral(
+                "Kivi won't paste into a password or sensitive field. Copy it from Kivi if you need it."))) {
         restoreOwned();
-        result.code = QStringLiteral("target_changed");
-        result.message = QStringLiteral("The active window changed. Your text is still in Kivi.");
-        return result;
-    }
-    if (afterPublish.valid
-        && (isSensitivePasteTarget(afterPublish)
-            || (strictTarget && sensitiveFocusForWindow(afterPublish)))) {
-        restoreOwned();
-        result.code = QStringLiteral("sensitive_target");
-        result.message =
-            QStringLiteral("Kivi won't paste into a password or sensitive field. Copy it from Kivi if you need it.");
         return result;
     }
     if (terminalBlocked(afterPublish)) {
@@ -577,8 +613,29 @@ PasteResult pasteToActiveApp(const QString &text, bool autoPaste, const ActiveWi
         return result;
     }
 
-    const bool terminal = afterPublish.valid && isTerminalClass(afterPublish.className);
-    result.destination = !afterPublish.className.isEmpty() ? afterPublish.className : afterPublish.title;
+    ActiveWindow verified = afterPublish;
+    if (strictTarget) {
+        if (probeBlocked(verified, false)) {
+            restoreOwned();
+            return result;
+        }
+        verified = activeWindow();
+        if (rejectChangedOrSensitive(
+                verified, false, QStringLiteral("The active window changed. Your text is still in Kivi."),
+                QStringLiteral(
+                    "Kivi won't paste into a password or sensitive field. Copy it from Kivi if you need it."))) {
+            restoreOwned();
+            return result;
+        }
+        if (terminalBlocked(verified)) {
+            restoreOwned();
+            result.code = QStringLiteral("terminal_target");
+            result.message = QStringLiteral("Kivi won't press Enter in a terminal.");
+            return result;
+        }
+    }
+    const bool terminal = verified.valid && isTerminalClass(verified.className);
+    result.destination = !verified.className.isEmpty() ? verified.className : verified.title;
     if (!sendPasteShortcut(terminal)) {
         restoreOwned();
         result.code = QStringLiteral("paste_failed");
@@ -600,25 +657,43 @@ PasteResult pasteToActiveApp(const QString &text, bool autoPaste, const ActiveWi
     if (settleMs > 0)
         QThread::msleep(static_cast<unsigned long>(settleMs));
     const ActiveWindow beforeReturn = activeWindow();
-    if (!pasteTargetsMatchStrict(expectedTarget, beforeReturn)) {
+    if (rejectChangedOrSensitive(
+            beforeReturn, true,
+            QStringLiteral("Kivi pasted the text but did not press Enter because the active window changed."),
+            QStringLiteral(
+                "Kivi pasted the text but did not press Enter in a password or sensitive field."))) {
         restoreOwned();
         result.ok = true;
         result.pasted = true;
-        result.code = QStringLiteral("target_changed");
-        result.message = QStringLiteral("Kivi pasted the text but did not press Enter because the active window changed.");
-        return result;
-    }
-    if (beforeReturn.valid
-        && (isSensitivePasteTarget(beforeReturn) || sensitiveFocusForWindow(beforeReturn))) {
-        restoreOwned();
-        result.ok = true;
-        result.pasted = true;
-        result.code = QStringLiteral("sensitive_target");
-        result.message =
-            QStringLiteral("Kivi pasted the text but did not press Enter in a password or sensitive field.");
         return result;
     }
     if (terminalBlocked(beforeReturn)) {
+        restoreOwned();
+        result.ok = true;
+        result.pasted = true;
+        result.code = QStringLiteral("terminal_target");
+        result.message = QStringLiteral("Kivi pasted the text but did not press Enter in a terminal.");
+        return result;
+    }
+    if (probeBlocked(beforeReturn, true)) {
+        restoreOwned();
+        result.ok = true;
+        result.pasted = true;
+        return result;
+    }
+
+    const ActiveWindow recheck = activeWindow();
+    if (rejectChangedOrSensitive(
+            recheck, true,
+            QStringLiteral("Kivi pasted the text but did not press Enter because the active window changed."),
+            QStringLiteral(
+                "Kivi pasted the text but did not press Enter in a password or sensitive field."))) {
+        restoreOwned();
+        result.ok = true;
+        result.pasted = true;
+        return result;
+    }
+    if (terminalBlocked(recheck)) {
         restoreOwned();
         result.ok = true;
         result.pasted = true;
