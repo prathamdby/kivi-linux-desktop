@@ -51,6 +51,7 @@ bool setClipboard(const QString &text);
 struct PasteOptions {
     bool submit = false;
     bool allowTerminalSubmit = false;
+    bool allowUnverifiedFocus = false;
     // Use strict window identity and focused sensitive-field checks even when
     // no Return key follows.
     bool requireStrictTarget = false;

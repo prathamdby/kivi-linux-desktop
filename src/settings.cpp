@@ -77,6 +77,7 @@ QJsonObject Settings::toJson() const {
         {QStringLiteral("voiceSendAutoStop"), voiceSendAutoStop},
         {QStringLiteral("voiceSendPressEnter"), voiceSendPressEnter},
         {QStringLiteral("voiceSendAllowTerminals"), voiceSendAllowTerminals},
+        {QStringLiteral("voiceSendAllowUnverifiedFocus"), voiceSendAllowUnverifiedFocus},
         {QStringLiteral("inputDevice"), inputDevice},
         {QStringLiteral("screenContext"), screenContext},
         {QStringLiteral("clipboardHistory"), clipboardHistory},
@@ -115,6 +116,8 @@ Settings Settings::fromJson(const QJsonObject &object) {
     settings.voiceSendPressEnter = object.value(QStringLiteral("voiceSendPressEnter")).toBool(true);
     settings.voiceSendAllowTerminals =
         object.value(QStringLiteral("voiceSendAllowTerminals")).toBool(false);
+    settings.voiceSendAllowUnverifiedFocus =
+        object.value(QStringLiteral("voiceSendAllowUnverifiedFocus")).toBool(false);
     settings.inputDevice = object.value(QStringLiteral("inputDevice")).toString().trimmed();
     settings.screenContext = object.value(QStringLiteral("screenContext")).toBool(false);
     settings.clipboardHistory = object.value(QStringLiteral("clipboardHistory")).toBool(false);

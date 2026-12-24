@@ -6,7 +6,7 @@ Kivi is an unofficial native Linux voice-dictation app built with C++ and Qt Qui
 
 ## Features
 
-- **Dictation.** Toggle recording with Alt+Space or hold Right Alt. The Record page shows the live transcript. Settings cover the language hint, style preset, microphone, idle timeout, and auto-paste. Optional voice send uses a user-defined trigger word to stop recording, paste cleaned text, and press Enter when auto-paste is on and the focused field is verified. Terminal Enter stays off by default. Press Escape to cancel.
+- **Dictation.** Toggle recording with Alt+Space or hold Right Alt. The Record page shows the live transcript. Settings cover the language hint, style preset, microphone, idle timeout, and auto-paste. Optional voice send uses a user-defined trigger word to stop recording, paste cleaned text, and press Enter when auto-paste is on. An opt-in allows unverified focus. Terminal Enter stays off by default. Press Escape to cancel.
 - **Hey Kivi edit.** Select text in another app and press Super+Alt+E. Kivi edits the selection from a spoken instruction and skips passwords and sensitive fields.
 - **Pill and sounds.** The floating pill can stay visible, appear only while talking, or stay hidden. Pin it to the top or bottom of the active screen and adjust its size. Optional tones mark start, stop, completion, errors, and blocked actions.
 - **Audio when dictating.** Choose whether background music and video keep playing, lower volume, mute, pause MPRIS players, or run through the bass-heavy muffle filter.

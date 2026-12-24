@@ -13,6 +13,7 @@ struct VoiceSendSettings {
     bool autoStop = true;
     bool pressEnter = true;
     bool allowTerminals = false;
+    bool allowUnverifiedFocus = false;
 };
 
 // Facts about the target at session start.

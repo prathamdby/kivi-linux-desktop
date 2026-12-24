@@ -212,6 +212,7 @@ QJsonObject KiviDaemon::settingsJson() const {
         {QStringLiteral("voiceSendAutoStop"), m_settings.voiceSendAutoStop},
         {QStringLiteral("voiceSendPressEnter"), m_settings.voiceSendPressEnter},
         {QStringLiteral("voiceSendAllowTerminals"), m_settings.voiceSendAllowTerminals},
+        {QStringLiteral("voiceSendAllowUnverifiedFocus"), m_settings.voiceSendAllowUnverifiedFocus},
         {QStringLiteral("inputDevice"), m_settings.inputDevice},
         {QStringLiteral("screenContext"), m_settings.screenContext},
         {QStringLiteral("clipboardHistory"), m_settings.clipboardHistory},
@@ -2551,6 +2552,7 @@ void KiviDaemon::beginSession(const QString &bearer) {
         m_settings.voiceSendAutoStop,
         m_settings.voiceSendPressEnter,
         m_settings.voiceSendAllowTerminals,
+        m_settings.voiceSendAllowUnverifiedFocus,
     };
     if (Kivi::isValidVoiceSendTrigger(m_settings.voiceSendTrigger))
         m_voiceSendTrigger = Kivi::normalizeVoiceSendTrigger(m_settings.voiceSendTrigger);
@@ -2568,13 +2570,11 @@ void KiviDaemon::beginSession(const QString &bearer) {
     if (voiceEligible && !m_voiceSendTrigger.isEmpty() && !voiceTarget.terminal) {
         const Kivi::SensitiveFocus focus =
             Kivi::probeSensitiveFocus(screenTargetForWindow(window), 300);
-        if (focus == Kivi::SensitiveFocus::Sensitive) {
+        if (focus == Kivi::SensitiveFocus::Sensitive)
             voiceTarget.sensitive = true;
-            voiceEligible = false;
-        } else if (focus == Kivi::SensitiveFocus::Unknown) {
+        else if (focus == Kivi::SensitiveFocus::Unknown)
             voiceTarget.sensitiveUnverified = true;
-            voiceEligible = false;
-        }
+        voiceEligible = Kivi::voiceSendEligible(m_voiceSendSettings, voiceTarget, voiceContext);
     }
     m_voiceSendEligible = voiceEligible && !m_voiceSendTrigger.isEmpty();
 
@@ -2914,6 +2914,7 @@ void KiviDaemon::handleFinal(const QString &formatted, const QString &raw, const
         PasteOptions options;
         options.submit = voiceSubmit;
         options.allowTerminalSubmit = m_voiceSendSettings.allowTerminals;
+        options.allowUnverifiedFocus = m_voiceSendSettings.allowUnverifiedFocus;
         options.requireStrictTarget = voice.matched;
         const PasteResult paste =
             pasteToActiveApp(finalText, m_settings.autoPaste, m_currentTarget, m_targetIsSelf, options);

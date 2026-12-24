@@ -533,15 +533,17 @@ PasteResult pasteToActiveApp(const QString &text, bool autoPaste, const ActiveWi
                     ? QStringLiteral("Kivi pasted the text but did not press Enter in a password or sensitive field.")
                     : QStringLiteral(
                           "Kivi won't paste into a password or sensitive field. Copy it from Kivi if you need it.");
-        } else {
-            result.code = QStringLiteral("sensitive_unverified");
-            result.message =
-                alreadyPasted
-                    ? QStringLiteral(
-                          "Kivi pasted the text but could not verify the focused field, so it did not press Enter.")
-                    : QStringLiteral(
-                          "Kivi couldn't verify the focused field, so it did not paste or press Enter.");
+            return true;
         }
+        if (options.allowUnverifiedFocus)
+            return false;
+        result.code = QStringLiteral("sensitive_unverified");
+        result.message =
+            alreadyPasted
+                ? QStringLiteral(
+                      "Kivi pasted the text but could not verify the focused field, so it did not press Enter.")
+                : QStringLiteral(
+                      "Kivi couldn't verify the focused field, so it did not paste or press Enter.");
         return true;
     };
 

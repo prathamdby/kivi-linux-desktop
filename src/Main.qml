@@ -1665,7 +1665,7 @@ ApplicationWindow {
                                                 }
                                                 Label {
                                                     Layout.fillWidth: true
-                                                    text: qsTr("Say the trigger word at the end of a dictation to paste the text without the trigger. Requires auto-paste and an accessible focused field.")
+                                                    text: qsTr("Say the trigger word at the end of a dictation to paste the text without the trigger. Requires auto-paste.")
                                                     color: win.muted
                                                     wrapMode: Text.Wrap
                                                     font.pixelSize: 12
@@ -1845,6 +1845,45 @@ ApplicationWindow {
                                                     checked: backend.voiceSendAllowTerminals
                                                     Material.roundedScale: theme.radius
                                                     onToggled: backend.setVoiceSendAllowTerminals(checked)
+                                                }
+                                            }
+                                        }
+
+                                        GridLayout {
+                                            id: voiceSendAllowUnverifiedFocusRow
+                                            Layout.fillWidth: true
+                                            columns: width >= 560 ? 2 : 1
+                                            columnSpacing: 24
+                                            rowSpacing: 8
+
+                                            ColumnLayout {
+                                                Layout.fillWidth: true
+                                                spacing: 2
+                                                Label {
+                                                    text: qsTr("Allow unverified focus")
+                                                    font.pixelSize: 14
+                                                }
+                                                Label {
+                                                    Layout.fillWidth: true
+                                                    text: qsTr("Paste and press Enter when Kivi can't verify the focused field")
+                                                    color: win.muted
+                                                    wrapMode: Text.Wrap
+                                                    font.pixelSize: 12
+                                                }
+                                            }
+                                            Item {
+                                                Layout.preferredWidth: 320
+                                                Layout.fillWidth: voiceSendAllowUnverifiedFocusRow.columns === 1
+                                                implicitHeight: voiceSendAllowUnverifiedFocusSwitch.implicitHeight
+                                                Switch {
+                                                    id: voiceSendAllowUnverifiedFocusSwitch
+                                                    objectName: "voiceSendAllowUnverifiedFocusSwitch"
+                                                    anchors.left: parent.left
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    Accessible.name: qsTr("Allow unverified focus")
+                                                    checked: backend.voiceSendAllowUnverifiedFocus
+                                                    Material.roundedScale: theme.radius
+                                                    onToggled: backend.setVoiceSendAllowUnverifiedFocus(checked)
                                                 }
                                             }
                                         }
