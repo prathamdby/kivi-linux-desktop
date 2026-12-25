@@ -1,0 +1,11 @@
+<RCC>
+    <qresource prefix="/signin">
+        <file>AuthField.qml</file>
+        <file>PasswordField.qml</file>
+        <file>CodeBox.qml</file>
+        <file>PasswordRulesView.qml</file>
+        <file>SignInScreen.qml</file>
+        <file>SignOutConfirm.qml</file>
+        <file>SignInRequiredNotice.qml</file>
+    </qresource>
+</RCC>

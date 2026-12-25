@@ -1,0 +1,64 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import ".."
+
+Rectangle {
+    id: notice
+
+    property bool lowercaseButtons: false
+    signal tryAgain()
+    signal quit()
+
+    implicitWidth: 420
+    implicitHeight: column.implicitHeight + 48
+    color: theme.colors.surface1 || theme.background
+    border.color: theme.colors.border1 || theme.foreground
+    border.width: 1
+    radius: Math.min(14, Math.max(0, theme.radius))
+
+    ColumnLayout {
+        id: column
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.margins: 24
+        spacing: 16
+
+        Label {
+            objectName: "signInRequiredTitle"
+            Layout.fillWidth: true
+            text: qsTr("Sign in required")
+            color: theme.foreground
+            font.family: theme.displayFont
+            font.pixelSize: 22
+            wrapMode: Text.Wrap
+        }
+        Label {
+            objectName: "signInRequiredBody"
+            Layout.fillWidth: true
+            text: qsTr("You need to sign in to access the Kivi app.\n\nTry again?")
+            color: theme.foreground
+            font.family: theme.readingFont
+            font.pixelSize: 15
+            wrapMode: Text.Wrap
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 8
+            Item { Layout.fillWidth: true }
+            Button {
+                objectName: "quitKiviButton"
+                text: notice.lowercaseButtons ? qsTr("quit Kivi") : qsTr("Quit Kivi")
+                flat: true
+                focusPolicy: Qt.NoFocus
+                onClicked: notice.quit()
+            }
+            PrimaryButton {
+                objectName: "tryAgainButton"
+                text: notice.lowercaseButtons ? qsTr("try again") : qsTr("Try again")
+                onClicked: notice.tryAgain()
+            }
+        }
+    }
+}
