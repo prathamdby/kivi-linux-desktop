@@ -59,6 +59,7 @@ public:
 
 signals:
     void signedInChanged();
+    void tenantChanged();
 
 private:
     struct FlowInfo {
@@ -81,7 +82,8 @@ private:
                  int timeoutMs = 15000);
     void startLoginFlow(FlowCallback callback);
     void completeLogin(const QString &sessionToken, Callback callback);
-    void mintOrgJwt(const QString &sessionToken, BearerCallback callback);
+    void mintOrgJwt(const QString &sessionToken, const QJsonObject &tenant, BearerCallback callback,
+                    int attempt = 0);
     bool save() const;
     void clear();
     QString secretKey() const;

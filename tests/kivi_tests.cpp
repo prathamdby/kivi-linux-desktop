@@ -841,6 +841,11 @@ QJsonObject finalMessage(const QString &text, bool degraded = false) {
     };
 }
 
+QString fakeOrgJwt(const QJsonObject &claims) {
+    return QStringLiteral("e30.%1.x").arg(QString::fromLatin1(
+        compactJson(claims).toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals)));
+}
+
 // A daemon in a private profile with fake desktop tools, a fake dictation
 // service, and FakeSarvam in front of every HTTP call.
 class DaemonHarness {
@@ -5194,6 +5199,156 @@ private slots:
                 sawAuth = true;
         }
         QVERIFY(sawAuth);
+    }
+
+    void refreshSendsCurrentTenant_data() {
+        QTest::addColumn<QJsonObject>("claims");
+        QTest::newRow("org and workspace") << QJsonObject{{"org_id", "org-chosen"},
+                                                          {"workspace_id", "workspace-chosen"}};
+        QTest::newRow("org only") << QJsonObject{{"org_id", "org-chosen"}};
+        QTest::newRow("no claims") << QJsonObject();
+    }
+
+    void refreshSendsCurrentTenant() {
+        QFETCH(QJsonObject, claims);
+        QTemporaryDir dir;
+        FakeSarvam sarvam;
+        QVERIFY(sarvam.start(dir.path() + "/tls"));
+        const QString session = dir.path() + "/session.json";
+        QVERIFY(write(session, compactJson({{"sessionToken", "session-token"},
+                                            {"orgJwt", fakeOrgJwt(claims)},
+                                            {"orgJwtExpires", "2020-01-01T00:00:00Z"},
+                                            {"userId", "user-1"}})));
+        sarvam.respond = [](const FakeSarvam::Request &) {
+            return FakeSarvam::Response{200, compactJson({{"token", "new"}, {"expires_at", "2099-01-01T00:00:00Z"}})};
+        };
+        AuthClient auth(nullptr, session);
+        QVERIFY(auth.loadSaved());
+        bool done = false;
+        auth.currentBearer([&](bool, const QString &, const QString &) { done = true; });
+        QTRY_VERIFY_WITH_TIMEOUT(done, 4000);
+        QCOMPARE(sarvam.requests.size(), 1);
+        QCOMPARE(QJsonDocument::fromJson(sarvam.requests.first().body).object(), claims);
+    }
+
+    void signInSendsNoTenantAndRefreshKeepsIt() {
+        QTemporaryDir dir;
+        FakeSarvam sarvam;
+        QVERIFY(sarvam.start(dir.path() + "/tls"));
+        const QJsonObject tenant{{"org_id", "org-default"}, {"workspace_id", "workspace-default"}};
+        QList<QJsonObject> mints;
+        sarvam.respond = [&](const FakeSarvam::Request &request) {
+            if (request.path == "/api/v2/auth/jwt") {
+                mints.append(QJsonDocument::fromJson(request.body).object());
+                return FakeSarvam::Response{
+                    200, compactJson({{"token", fakeOrgJwt(tenant)}, {"expires_at", "2099-01-01T00:00:00Z"}})};
+            }
+            if (request.path.startsWith("/identity/self-service/login/api"))
+                return FakeSarvam::Response{
+                    200, compactJson({{"id", "f1"},
+                                      {"ui", QJsonObject{{"action", "https://login.sarvam.ai/identity/submit"}}}})};
+            if (request.path == "/identity/submit")
+                return FakeSarvam::Response{200, compactJson({{"session_token", "session-token"}})};
+            return FakeSarvam::Response{200, compactJson({{"identity", QJsonObject{{"id", "user-1"}}}})};
+        };
+        AuthClient auth(nullptr, dir.path() + "/session.json");
+        bool signedIn = false;
+        auth.signInWithPassword("demo@example.com", "password", [&](bool ok, const QString &) { signedIn = ok; });
+        QTRY_VERIFY_WITH_TIMEOUT(signedIn, 4000);
+        bool refreshed = false;
+        auth.forceRefreshBearer([&](bool ok, const QString &, const QString &) { refreshed = ok; });
+        QTRY_VERIFY_WITH_TIMEOUT(refreshed, 4000);
+        QCOMPARE(mints, (QList<QJsonObject>{QJsonObject(), tenant}));
+    }
+
+    void refreshRefusedByServer_data() {
+        QTest::addColumn<QString>("code");
+        QTest::addColumn<int>("refusals");
+        QTest::addColumn<int>("withTenant");
+        QTest::addColumn<int>("withoutTenant");
+        QTest::addColumn<bool>("succeeds");
+        QTest::newRow("removed from the org") << "NOT_AN_ORG_MEMBER" << 100 << 3 << 1 << true;
+        QTest::newRow("removed from the workspace") << "WORKSPACE_ACCESS_DENIED" << 100 << 1 << 1 << true;
+        QTest::newRow("membership not visible yet") << "NOT_AN_ORG_MEMBER" << 1 << 2 << 0 << true;
+        QTest::newRow("network not allowed") << "IP_NOT_ALLOWED" << 100 << 1 << 0 << false;
+    }
+
+    void refreshRefusedByServer() {
+        QFETCH(QString, code);
+        QFETCH(int, refusals);
+        QFETCH(int, withTenant);
+        QFETCH(int, withoutTenant);
+        QFETCH(bool, succeeds);
+        QTemporaryDir dir;
+        FakeSarvam sarvam;
+        QVERIFY(sarvam.start(dir.path() + "/tls"));
+        const QJsonObject tenant{{"org_id", "org-chosen"}, {"workspace_id", "workspace-chosen"}};
+        const QString session = dir.path() + "/session.json";
+        QVERIFY(write(session, compactJson({{"sessionToken", "session-token"},
+                                            {"orgJwt", fakeOrgJwt(tenant)},
+                                            {"orgJwtExpires", "2020-01-01T00:00:00Z"},
+                                            {"userId", "user-1"}})));
+        QList<QJsonObject> mints;
+        sarvam.respond = [&](const FakeSarvam::Request &request) {
+            mints.append(QJsonDocument::fromJson(request.body).object());
+            if (!mints.last().isEmpty() && mints.size() <= refusals)
+                return FakeSarvam::Response{403, compactJson({{"error", code}})};
+            return FakeSarvam::Response{200, compactJson({{"token", "new"}, {"expires_at", "2099-01-01T00:00:00Z"}})};
+        };
+        AuthClient auth(nullptr, session);
+        QVERIFY(auth.loadSaved());
+        bool done = false;
+        bool ok = false;
+        auth.currentBearer([&](bool result, const QString &, const QString &) {
+            done = true;
+            ok = result;
+        });
+        QTRY_VERIFY_WITH_TIMEOUT(done, 5000);
+        QList<QJsonObject> expected(withTenant, tenant);
+        expected.append(QList<QJsonObject>(withoutTenant));
+        QCOMPARE(mints, expected);
+        QCOMPARE(ok, succeeds);
+        QVERIFY(auth.signedIn());
+    }
+
+    void takesFollowTheWorkspaceAfterLosingOne() {
+        const QString org = QStringLiteral("11111111-1111-1111-1111-111111111111");
+        const QJsonObject fallback{{"org_id", org}, {"workspace_id", "33333333-3333-3333-3333-333333333333"}};
+        const QJsonObject removed{{"org_id", org}, {"workspace_id", "22222222-2222-2222-2222-222222222222"}};
+        DaemonHarness app;
+        const QString data = app.dir.path() + "/data";
+        QVERIFY(QDir().mkpath(data));
+        QVERIFY(write(data + "/session.json", compactJson({{"sessionToken", "session-token"},
+                                                           {"orgJwt", fakeOrgJwt(removed)},
+                                                           {"orgJwtExpires", "2020-01-01T00:00:00Z"},
+                                                           {"userId", "user-1"}})));
+        QByteArray privacy = "{}";
+        app.sarvam.respond = [&](const FakeSarvam::Request &request) {
+            if (request.path == "/api/v2/auth/jwt") {
+                if (!QJsonDocument::fromJson(request.body).object().isEmpty())
+                    return FakeSarvam::Response{403, compactJson({{"error", "WORKSPACE_ACCESS_DENIED"}})};
+                return FakeSarvam::Response{
+                    200, compactJson({{"token", fakeOrgJwt(fallback)}, {"expires_at", "2099-01-01T00:00:00Z"}})};
+            }
+            if (request.path == "/v1/privacy-settings")
+                return FakeSarvam::Response{200, privacy};
+            return FakeSarvam::Response();
+        };
+        app.service.finalFor = [](const QJsonObject &) { return finalMessage("New words"); };
+        QVERIFY(app.start());
+        QVERIFY(app.quietSettings(false));
+        QVERIFY(app.dictate());
+        QCOMPARE(app.history().size(), 1);
+        privacy = compactJson(
+            {{"latest_completed_deletion",
+              QJsonObject{{"id", "receipt-7"},
+                          {"user_id", "user-1"},
+                          {"org_id", org},
+                          {"workspace_id", fallback.value("workspace_id")},
+                          {"completed_at", QDateTime::currentDateTimeUtc().addSecs(120).toString(Qt::ISODateWithMs)},
+                          {"status", "completed"}}}});
+        QVERIFY(app.call("privacy_get"));
+        QCOMPARE(app.history().size(), 0);
     }
 };
 

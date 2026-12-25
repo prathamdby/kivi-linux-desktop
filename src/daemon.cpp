@@ -95,6 +95,7 @@ KiviDaemon::KiviDaemon(QObject *parent) : QObject(parent) {
     m_settings.incognito = false;
     m_auth = new AuthClient(this);
     m_auth->loadSaved();
+    connect(m_auth, &AuthClient::tenantChanged, this, &KiviDaemon::applyAccountScope);
     m_history = new HistoryStore(KiviPaths::historyFile());
     m_retainedAudio = new Kivi::RetainedAudioStore(KiviPaths::dataDir() + QStringLiteral("/retained-audio"));
     m_deletion = new DeletionLedger(KiviPaths::dataDir() + QStringLiteral("/deletion.sqlite"),
