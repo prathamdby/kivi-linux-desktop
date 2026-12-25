@@ -492,12 +492,18 @@ private slots:
         skipIfMissing(missingTool({"xdotool"}));
         auto connection = X11Connection::open();
         QVERIFY(connection);
-        const xcb_window_t window = connection->createWindow();
-        connection->select(window, XCB_EVENT_MASK_KEY_PRESS | XCB_EVENT_MASK_KEY_RELEASE);
-        xcb_map_window(connection->get(), window);
-        connection->sync();
-        xcb_set_input_focus(connection->get(), XCB_INPUT_FOCUS_POINTER_ROOT, window, XCB_CURRENT_TIME);
-        connection->sync();
+        // Every key comes here, whichever window the window manager focuses.
+        const auto grabbed = [&] {
+            xcb_grab_keyboard_reply_t *reply = xcb_grab_keyboard_reply(
+                connection->get(),
+                xcb_grab_keyboard(connection->get(), 0, connection->root(), XCB_CURRENT_TIME, XCB_GRAB_MODE_ASYNC,
+                                  XCB_GRAB_MODE_ASYNC),
+                nullptr);
+            const bool ok = reply && reply->status == XCB_GRAB_STATUS_SUCCESS;
+            std::free(reply);
+            return ok;
+        };
+        QTRY_VERIFY(grabbed());
         QList<std::pair<int, int>> seen;
         connection->listen([&](const xcb_generic_event_t *event) {
             const int type = event->response_type & ~0x80;
