@@ -242,7 +242,7 @@ private slots:
         choice = chooseBackends(hyprland, offered);
         QCOMPARE(choice.window, WindowChoice::Hyprland);
         QCOMPARE(choice.clipboard, ClipboardChoice::DataControl);
-        QCOMPARE(choice.keys, KeysChoice::Wtype);
+        QCOMPARE(choice.keys, KeysChoice::Hyprland);
 
         hyprland.hyprland.clear();
         hyprland.desktop = QStringLiteral("ubuntu:GNOME");

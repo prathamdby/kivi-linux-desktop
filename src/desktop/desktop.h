@@ -31,7 +31,7 @@ struct Available {
 
 enum class WindowChoice { Hyprland, Sway, KWin, Toplevel, Gnome, Accessibility, Ewmh, None };
 enum class ClipboardChoice { DataControl, Portal, X11, WlClipboard, None };
-enum class KeysChoice { Wtype, Portal, XTest, None };
+enum class KeysChoice { Wtype, Hyprland, Portal, XTest, None };
 
 struct Choice {
     WindowChoice window = WindowChoice::None;

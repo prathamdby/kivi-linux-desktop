@@ -3,6 +3,7 @@
 #include "core/screen.h"
 #include "core/timings.h"
 #include "desktop/a11y/reader.h"
+#include "desktop/input/hyprland.h"
 #include "desktop/input/wtype.h"
 #include "desktop/paste.h"
 #include "desktop/portal/remote_desktop.h"
@@ -174,7 +175,7 @@ Choice chooseBackends(const Session &session, const Available &available) {
     if (session.wayland && hyprlandSession(session)) {
         choice.window = WindowChoice::Hyprland;
         choice.clipboard = available.dataControl ? ClipboardChoice::DataControl : ClipboardChoice::WlClipboard;
-        choice.keys = KeysChoice::Wtype;
+        choice.keys = KeysChoice::Hyprland;
         return choice;
     }
     if (session.wayland && !session.swaySocket.isEmpty()) {
@@ -586,6 +587,9 @@ Backends detectBackends() {
     switch (choice.keys) {
     case KeysChoice::Wtype:
         parts.keys = makeWtypeKeys();
+        break;
+    case KeysChoice::Hyprland:
+        parts.keys = makeHyprlandKeys(makeWtypeKeys());
         break;
     case KeysChoice::Portal:
         if (!portal.keys && parts.wayland)
