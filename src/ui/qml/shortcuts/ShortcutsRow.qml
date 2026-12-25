@@ -7,7 +7,7 @@ import ".."
 Rectangle {
     id: root
     objectName: "shortcutsRow"
-    implicitHeight: 52
+    implicitHeight: contentRow.implicitHeight + 24
     implicitWidth: 720
     radius: Math.min(10, Math.max(0, theme.radius))
     color: selected ? (theme.colors.accentWash || theme.colors.surface2 || theme.colors.surface1 || theme.background)
@@ -39,13 +39,26 @@ Rectangle {
         return String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     }
 
+    function richPiece(value) {
+        return escapeHtml(value).replace(/\r\n|[\n\r\v\f\u0085\u2028\u2029]/g, "<br>");
+    }
+
+    function segmentMarked(segment) {
+        if (!segment || !segment.match)
+            return false;
+        const needle = String(root.query || "").trim().toLowerCase();
+        if (needle.length === 0)
+            return true;
+        return String(segment.text || "").toLowerCase().indexOf(needle) >= 0;
+    }
+
     function segmentsHtml(text, segments) {
         if (!segments || segments.length === 0)
-            return escapeHtml(text);
+            return richPiece(text);
         let html = "";
         for (let i = 0; i < segments.length; ++i) {
-            const piece = escapeHtml(segments[i].text || "");
-            html += segments[i].match
+            const piece = richPiece(segments[i].text || "");
+            html += segmentMarked(segments[i])
                     ? ("<span style=\"background-color: rgba(252,252,98,0.55)\">" + piece + "</span>")
                     : piece;
         }
@@ -67,9 +80,13 @@ Rectangle {
     }
 
     RowLayout {
-        anchors.fill: parent
+        id: contentRow
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
         anchors.leftMargin: 6
         anchors.rightMargin: 6
+        anchors.topMargin: 12
         spacing: 10
 
         Label {
@@ -123,8 +140,9 @@ Rectangle {
                 text: root.segmentsHtml(root.preview, root.previewSegments)
                 color: theme.colors.inkSecondary || theme.colors.muted || theme.foreground
                 font.pixelSize: 13
+                wrapMode: Text.Wrap
                 elide: Text.ElideRight
-                maximumLineCount: 1
+                maximumLineCount: 2
                 Accessible.ignored: true
             }
         }

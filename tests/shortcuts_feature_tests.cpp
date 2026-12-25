@@ -539,10 +539,10 @@ private slots:
                                           {QStringLiteral("matchCount"), 3},
                                           {QStringLiteral("activeCount"), 2},
                                           {QStringLiteral("activeLimit"), 500}},
-                                         QSize(720, 64));
+                                         QSize(720, 88));
         QVERIFY(toolbar);
         QQuickWindow window;
-        window.resize(720, 64);
+        window.resize(720, 88);
         toolbar->setParentItem(window.contentItem());
         window.show();
         QTest::qWait(60);
@@ -550,6 +550,11 @@ private slots:
         QVERIFY(search);
         QCOMPARE(search->property("placeholderText").toString(), QStringLiteral("Search shortcuts"));
         QCOMPARE(accessibleText(search, QAccessible::Name), QStringLiteral("Search shortcuts"));
+        auto *searchLabel = findItem(toolbar, QStringLiteral("shortcutsSearchLabel"));
+        QVERIFY(searchLabel && searchLabel->isVisible());
+        const qreal labelBottom = searchLabel->mapToItem(toolbar, QPointF(0, searchLabel->height())).y();
+        const qreal fieldTop = search->mapToItem(toolbar, QPointF(0, 0)).y();
+        QVERIFY(labelBottom <= fieldTop);
         auto *count = findItem(toolbar, QStringLiteral("shortcutsMatchCount"));
         QVERIFY(count && count->isVisible());
         QCOMPARE(textOf(count), QStringLiteral("3 shortcuts"));
@@ -663,6 +668,44 @@ private slots:
         delete row;
     }
 
+    void warmIsNotMarkedForSign() {
+        const QVector<ShortcutHighlightSegment> ranges =
+            shortcutHighlightSegments(QStringLiteral("Warm"), QStringLiteral("sign"));
+        for (const ShortcutHighlightSegment &segment : ranges)
+            QVERIFY(!segment.match);
+
+        QTemporaryDir dir;
+        Theme theme(dir.path());
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
+        const QVariantList oldRange{QVariantMap{{QStringLiteral("text"), QStringLiteral("Warm")},
+                                                {QStringLiteral("match"), true}}};
+        QQuickItem *row = createItem(engine, QStringLiteral("qrc:/shortcuts/ShortcutsRow.qml"),
+                                     {{QStringLiteral("trigger"), QStringLiteral("my sign-off")},
+                                      {QStringLiteral("preview"), QStringLiteral("Warm")},
+                                      {QStringLiteral("query"), QStringLiteral("sign")},
+                                      {QStringLiteral("previewSegments"), oldRange}},
+                                     QSize(720, 120));
+        QVERIFY(row);
+        QQuickWindow window;
+        window.resize(720, 120);
+        row->setParentItem(window.contentItem());
+        window.show();
+        QTest::qWait(40);
+        auto *preview = findItem(row, QStringLiteral("shortcutsRowPreview"));
+        QVERIFY(preview);
+        const QString html = textOf(preview);
+        QVERIFY(html.contains(QStringLiteral("Warm")));
+        QVERIFY(!html.contains(QStringLiteral("background-color")));
+        row->setProperty("preview", QStringLiteral("Warm regards,\nPranav"));
+        row->setProperty("previewSegments", QVariantList{});
+        QTest::qWait(20);
+        QVERIFY(textOf(preview).contains(QStringLiteral("<br>")));
+        QVERIFY(row->implicitHeight() > 52);
+        QVERIFY(preview->height() + 1 >= preview->implicitHeight());
+        delete row;
+    }
+
     void editorQml() {
         QTemporaryDir dir;
         Theme theme(dir.path());
@@ -707,6 +750,13 @@ private slots:
         QCOMPARE(textField->property("placeholderText").toString(), QStringLiteral("Warm regards,\nPranav"));
         editor->setProperty("replacement", QStringLiteral("Warm regards,\nPranav"));
         QCOMPARE(accessibleText(textField, QAccessible::Name), QStringLiteral("Text"));
+        QCOMPARE(textField->property("topPadding").toInt(), 8);
+        QCOMPARE(textField->property("bottomPadding").toInt(), 8);
+        QCOMPARE(textField->property("leftPadding").toInt(), 10);
+        QCOMPARE(textField->property("rightPadding").toInt(), 10);
+        QCOMPARE(textField->property("topInset").toInt(), 0);
+        QCOMPARE(phrase->property("topPadding").toInt(), 8);
+        QCOMPARE(phrase->property("leftPadding").toInt(), 10);
         auto *note = findItem(editor, QStringLiteral("shortcutsTriggerNote"));
         QVERIFY(note && note->isVisible());
         QVERIFY(textOf(note).contains(QStringLiteral("Two or three words are safer.")));
@@ -882,19 +932,20 @@ private slots:
                                              {{QStringLiteral("query"), QStringLiteral("sign")},
                                               {QStringLiteral("matchCount"), 2},
                                               {QStringLiteral("activeCount"), 3},
-                                              {QStringLiteral("activeLimit"), 500}}, QSize(720, 64));
+                                              {QStringLiteral("activeLimit"), 500}}, QSize(720, 88));
             QVERIFY(toolbar);
-            QVERIFY(grab(toolbar, QStringLiteral("ShortcutsToolbar"), 720, 64));
+            QVERIFY(grab(toolbar, QStringLiteral("ShortcutsToolbar"), 720, 88));
 
             QQuickItem *atLimit = createItem(engine, QStringLiteral("qrc:/shortcuts/ShortcutsAtLimitCallout.qml"),
                                              {{QStringLiteral("activeLimit"), 500}}, QSize(640, 48));
             QVERIFY(atLimit);
             QVERIFY(grab(atLimit, QStringLiteral("ShortcutsAtLimitCallout"), 640, 48));
 
+            const QString rowQuery = QStringLiteral("sign");
             const QVector<ShortcutHighlightSegment> tSegs =
-                shortcutHighlightSegments(QStringLiteral("My sign-off"), QStringLiteral("sign"));
+                shortcutHighlightSegments(QStringLiteral("My sign-off"), rowQuery);
             const QVector<ShortcutHighlightSegment> pSegs =
-                shortcutHighlightSegments(QStringLiteral("Warm regards,\nPranav"), QStringLiteral("warm"));
+                shortcutHighlightSegments(QStringLiteral("Warm regards,\nPranav"), rowQuery);
             QVariantList tList, pList;
             for (const auto &seg : tSegs)
                 tList.append(QVariantMap{{QStringLiteral("text"), seg.text}, {QStringLiteral("match"), seg.match}});
@@ -905,13 +956,16 @@ private slots:
                                           {QStringLiteral("index"), 0},
                                           {QStringLiteral("trigger"), QStringLiteral("My sign-off")},
                                           {QStringLiteral("preview"), QStringLiteral("Warm regards,\nPranav")},
+                                          {QStringLiteral("query"), rowQuery},
                                           {QStringLiteral("activeShortcut"), true},
                                           {QStringLiteral("selected"), false},
                                           {QStringLiteral("triggerSegments"), tList},
                                           {QStringLiteral("previewSegments"), pList}},
-                                         QSize(720, 64));
+                                         QSize(720, 96));
             QVERIFY(row);
-            QVERIFY(grab(row, QStringLiteral("ShortcutsRow"), 720, 52));
+            const int rowHeight = qMax(96, qCeil(row->implicitHeight()));
+            row->setHeight(rowHeight);
+            QVERIFY(grab(row, QStringLiteral("ShortcutsRow"), 720, rowHeight));
 
             QQuickItem *editor = createItem(engine, QStringLiteral("qrc:/shortcuts/ShortcutsEditor.qml"),
                                             {{QStringLiteral("isNew"), false},

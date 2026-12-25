@@ -7,7 +7,7 @@ import ".."
 Item {
     id: root
     objectName: "shortcutsToolbar"
-    implicitHeight: 64
+    implicitHeight: 78
     implicitWidth: 720
 
     property string query: ""
@@ -32,32 +32,50 @@ Item {
         anchors.bottomMargin: 8
         spacing: 12
 
-        TextField {
-            id: searchField
-            objectName: "shortcutsSearch"
+        ColumnLayout {
             visible: root.showSearch
             Layout.fillWidth: true
             Layout.preferredWidth: 420
-            implicitHeight: 42
-            Layout.alignment: Qt.AlignVCenter
-            placeholderText: "Search shortcuts"
-            placeholderTextColor: theme.colors.inkTertiary || theme.colors.muted || theme.foreground
-            text: root.query
-            selectByMouse: true
-            Accessible.name: "Search shortcuts"
-            Material.roundedScale: theme.radius
-            onTextEdited: root.queryEdited(text)
-            background: Rectangle {
-                radius: Math.min(20, Math.max(0, theme.radius))
-                color: theme.colors.surface1 || theme.background
-                border.width: 1
-                border.color: searchField.activeFocus
-                              ? theme.accent
-                              : (theme.colors.border1 || theme.colors.hairline || theme.colors.selection)
+            spacing: 4
+            Label {
+                objectName: "shortcutsSearchLabel"
+                visible: searchField.length > 0
+                text: "Search shortcuts"
+                color: theme.colors.inkTertiary || theme.colors.muted || theme.foreground
+                font.pixelSize: 12
+                Layout.leftMargin: 12
+                Layout.rightMargin: 12
             }
-            leftPadding: 18
-            rightPadding: 18
-            font.pixelSize: 14
+            TextField {
+                id: searchField
+                objectName: "shortcutsSearch"
+                Layout.fillWidth: true
+                implicitHeight: 42
+                placeholderText: "Search shortcuts"
+                placeholderTextColor: length > 0
+                                       ? "transparent"
+                                       : (theme.colors.inkTertiary || theme.colors.muted || theme.foreground)
+                text: root.query
+                selectByMouse: true
+                Accessible.name: "Search shortcuts"
+                topInset: 0
+                bottomInset: 0
+                topPadding: 8
+                bottomPadding: 8
+                leftPadding: 18
+                rightPadding: 18
+                font.pixelSize: 14
+                color: theme.foreground
+                onTextEdited: root.queryEdited(text)
+                background: Rectangle {
+                    radius: Math.min(20, Math.max(0, theme.radius))
+                    color: theme.colors.surface1 || theme.background
+                    border.width: 1
+                    border.color: searchField.activeFocus
+                                  ? theme.accent
+                                  : (theme.colors.border1 || theme.colors.hairline || theme.colors.selection)
+                }
+            }
         }
 
         Label {
@@ -86,7 +104,8 @@ Item {
             contentItem: Label {
                 id: addLabel
                 text: "＋  " + parent.text
-                color: parent.enabled ? "#ffffff" : (theme.colors.inkTertiary || theme.colors.muted || theme.foreground)
+                color: parent.enabled ? (theme.accentForeground || theme.background)
+                                       : (theme.colors.inkTertiary || theme.colors.muted || theme.foreground)
                 font.pixelSize: 14
                 font.weight: Font.Medium
                 horizontalAlignment: Text.AlignHCenter
