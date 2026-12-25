@@ -167,10 +167,13 @@ DeliveryResult Paster::pasteText(const Delivery &delivery, std::optional<Focused
     const bool terminal = current && isTerminalApp(current->appId);
     if (!m_keys.paste(current, terminal))
         return leaveOnClipboard(delivery.text);
-    if (!m_clipboard.reportsRequests()
-        || !waitUntil([&] { return m_clipboard.requests() > before; }, m_timings.confirm))
-        return leaveOnClipboard(delivery.text);
-    waitForReaders();
+    if (!m_clipboard.reportsRequests()) {
+        serveFor(m_timings.unconfirmed);
+    } else {
+        if (!waitUntil([&] { return m_clipboard.requests() > before; }, m_timings.confirm))
+            return leaveOnClipboard(delivery.text);
+        waitForReaders();
+    }
 
     if (!delivery.pressReturn) {
         restore(previous);
