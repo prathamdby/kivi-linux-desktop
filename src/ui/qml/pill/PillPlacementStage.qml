@@ -146,7 +146,7 @@ Item {
     Rectangle {
         objectName: "stagePlate"
         anchors.fill: parent
-        radius: Corners.orbStage
+        radius: Corners.dialog
         gradient: Gradient {
             GradientStop { position: 0.0; color: theme.colors.background }
             GradientStop { position: 0.56; color: theme.colors.surface1 || theme.background }

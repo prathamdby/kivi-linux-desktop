@@ -201,7 +201,7 @@ ColumnLayout {
             implicitHeight: shapeContent.implicitHeight + 32
             color: theme.colors.surface1 || theme.background
             border.color: theme.colors.border1 || theme.colors.hairline || theme.colors.selection
-            radius: Corners.settingsRow
+            radius: Corners.row
 
             ColumnLayout {
                 id: shapeContent
@@ -383,11 +383,11 @@ ColumnLayout {
                         textRole: "label"
                         valueRole: "value"
                         currentIndex: root.shownPosition === "top" ? 0 : 1
-                        Material.roundedScale: Corners.settingsMenu
+                        Material.roundedScale: Corners.menu
                         background: Rectangle {
                             implicitWidth: 120
                             implicitHeight: 40
-                            radius: Corners.settingsMenu
+                            radius: Corners.menu
                             color: theme.colors.surface1 || theme.background
                             border.width: 1
                             border.color: theme.colors.border1 || theme.colors.hairline || theme.foreground
@@ -458,7 +458,7 @@ ColumnLayout {
             implicitHeight: feedbackContent.implicitHeight + 32
             color: theme.colors.surface1 || theme.background
             border.color: theme.colors.border1 || theme.colors.hairline || theme.colors.selection
-            radius: Corners.settingsRow
+            radius: Corners.row
 
             ColumnLayout {
                 id: feedbackContent

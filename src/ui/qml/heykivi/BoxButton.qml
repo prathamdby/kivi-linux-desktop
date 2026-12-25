@@ -26,7 +26,7 @@ Button {
     ToolTip.text: control.hint
 
     background: Rectangle {
-        radius: Corners.narrationCancel
+        radius: Corners.control
         color: control.primary ? (theme.colors.accentWash || theme.colors.surface2)
                                : control.hovered ? (theme.colors.surface2 || theme.background) : "transparent"
         border.width: control.primary ? 1 : 0

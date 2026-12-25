@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls
-import "Corners.js" as Corners
 import QtQuick.Layouts
 import QtQuick.Window
 
@@ -96,7 +95,7 @@ Item {
             background: Rectangle {
                 implicitWidth: 148
                 implicitHeight: 34
-                radius: Corners.pillButton
+                radius: height / 2
                 color: !parent.enabled
                        ? (theme.colors.sideRowSelected || theme.colors.border1)
                        : confirm.armed ? (theme.colors.danger || theme.colors.error) : (theme.colors.surface2 || theme.background)

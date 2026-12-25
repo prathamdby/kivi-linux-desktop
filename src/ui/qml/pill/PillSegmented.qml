@@ -40,9 +40,9 @@ Rectangle {
                 topInset: 0
                 bottomInset: 0
                 focusPolicy: Qt.StrongFocus
-                Material.roundedScale: Corners.segmentedThumb
+                Material.roundedScale: Corners.thumb
                 background: Rectangle {
-                    radius: Corners.segmentedThumb
+                    radius: Corners.thumb
                     color: segment.selected ? theme.accent
                            : segment.hovered ? (theme.colors.sideRowHover || theme.colors.surface1 || "transparent")
                                              : "transparent"

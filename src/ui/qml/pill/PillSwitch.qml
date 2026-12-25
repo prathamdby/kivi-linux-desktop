@@ -1,18 +1,18 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
-import "Corners.js" as Corners
 
 Switch {
     id: control
 
     implicitHeight: 24
-    Material.roundedScale: Corners.switchTrack
+    Material.roundedScale: track.height / 2
 
     indicator: Rectangle {
+        id: track
         width: 30
         height: 18
-        radius: Corners.switchTrack
+        radius: height / 2
         y: (control.height - height) / 2
         color: !control.enabled
                ? (control.checked ? control.Material.switchDisabledCheckedTrackColor

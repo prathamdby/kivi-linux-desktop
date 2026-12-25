@@ -150,7 +150,7 @@ Item {
             y: 42
             width: 436
             height: 676
-            radius: Corners.signInPaper
+            radius: Corners.paper
             color: theme.colors.surface1 || theme.background
 
             Image {
@@ -240,7 +240,7 @@ Item {
                     visible: screen.partnerHeadline !== ""
                     width: form.width
                     implicitHeight: partnerColumn.implicitHeight + 24
-                    radius: Corners.authBanner
+                    radius: Corners.banner
                     color: theme.colors.accentWash || theme.colors.surface1
                     border.width: 1
                     border.color: theme.accent
@@ -300,7 +300,7 @@ Item {
                         rightInset: 0
                         onClicked: screen.googleRequested()
                         background: Rectangle {
-                            radius: Corners.authField
+                            radius: height / 2
                             color: theme.colors.surface2 || theme.background
                             border.width: 1
                             border.color: theme.colors.border1 || theme.foreground
@@ -406,7 +406,7 @@ Item {
                     MessageLine {}
                     PrimaryButton {
                         objectName: "signInButton"
-                        cornerRadius: 26
+                        cornerRadius: height / 2
                         width: parent.width
                         height: 52
                         text: screen.signInLabel()
@@ -487,7 +487,7 @@ Item {
                     MessageLine {}
                     PrimaryButton {
                         objectName: "emailCodeButton"
-                        cornerRadius: 26
+                        cornerRadius: height / 2
                         width: parent.width
                         height: 52
                         text: screen.busy && screen.busyWith === "verifying" ? qsTr("verifying…") : qsTr("Sign in")
@@ -512,7 +512,7 @@ Item {
                     MessageLine {}
                     PrimaryButton {
                         objectName: "verifyEmailButton"
-                        cornerRadius: 26
+                        cornerRadius: height / 2
                         width: parent.width
                         height: 52
                         text: screen.busy && screen.busyWith === "verifying" ? qsTr("verifying…") : qsTr("verify email")
@@ -578,7 +578,7 @@ Item {
                     MessageLine {}
                     PrimaryButton {
                         objectName: "verifyCodeButton"
-                        cornerRadius: 26
+                        cornerRadius: height / 2
                         width: parent.width
                         height: 52
                         text: {
@@ -654,7 +654,7 @@ Item {
                     MessageLine {}
                     PrimaryButton {
                         objectName: "setPasswordButton"
-                        cornerRadius: 26
+                        cornerRadius: height / 2
                         width: parent.width
                         height: 52
                         text: screen.recoveryPasswordLabel()
@@ -705,7 +705,7 @@ Item {
                     MessageLine {}
                     PrimaryButton {
                         objectName: "linkButton"
-                        cornerRadius: 26
+                        cornerRadius: height / 2
                         width: parent.width
                         height: 52
                         text: {

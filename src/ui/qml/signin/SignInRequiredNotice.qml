@@ -57,8 +57,9 @@ Rectangle {
             }
             PrimaryButton {
                 objectName: "tryAgainButton"
-                height: 34
-                cornerRadius: Corners.pillButton
+                Layout.preferredHeight: 34
+                Layout.maximumHeight: 34
+                cornerRadius: height / 2
                 text: notice.lowercaseButtons ? qsTr("try again") : qsTr("Try again")
                 onClicked: notice.tryAgain()
             }

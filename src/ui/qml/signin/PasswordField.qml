@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls
-import "Corners.js" as Corners
 
 Item {
     id: field
@@ -18,7 +17,7 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        radius: Corners.authField
+        radius: height / 2
         color: theme.colors.surface2 || theme.background
         border.width: input.activeFocus ? 2 : 1
         border.color: input.activeFocus ? (theme.accent || theme.foreground) : (theme.colors.border1 || theme.foreground)

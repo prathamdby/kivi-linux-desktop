@@ -53,7 +53,7 @@ Rectangle {
     color: theme.colors.surface1 || theme.background
     border.width: 1
     border.color: theme.colors.border1 || theme.colors.hairline || theme.accent
-    radius: Corners.transcriptBox
+    radius: Corners.control
 
     function inputIdentity(rows) {
         const list = rows || sections;
@@ -454,7 +454,7 @@ Rectangle {
                         background: Rectangle {
                             implicitWidth: 120
                             implicitHeight: 40
-                            radius: Corners.phraseField
+                            radius: Corners.control
                             color: "transparent"
                             border.width: 1
                             border.color: editor.activeFocus ? theme.accent
@@ -480,7 +480,7 @@ Rectangle {
                     background: Rectangle {
                         implicitWidth: 120
                         implicitHeight: 40
-                        radius: Corners.phraseField
+                        radius: Corners.control
                         color: "transparent"
                         border.width: 1
                         border.color: instructionField.activeFocus ? theme.accent
@@ -693,7 +693,7 @@ Rectangle {
                     background: Rectangle {
                         implicitWidth: 120
                         implicitHeight: 40
-                        radius: Corners.phraseField
+                        radius: Corners.control
                         color: "transparent"
                         border.width: 1
                         border.color: answer.activeFocus ? theme.accent
