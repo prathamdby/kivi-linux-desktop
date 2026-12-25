@@ -66,6 +66,7 @@ struct Timings {
         int roundingProcessExit = 1000;
         int themeReconnect = 1000;
         int themeReconnectMax = 60000;
+        int confirmDisarm = 5000;
     } ui;
     struct {
         int busCall = 400;
@@ -83,6 +84,9 @@ struct Timings {
         int captureFormat = 2000; // for parec to say how many channels it sends
         int captureStop = 500;
         int captureKill = 200;
+        int micTestPacket = 8000;
+        int micTestRetry = 300;
+        int micTestPoll = 80;
     } audio;
     struct {
         int secretStart = 800;
