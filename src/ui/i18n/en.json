@@ -537,5 +537,18 @@
   "or %1 to answer by voice": "or %1 to answer by voice",
   "or answer by voice": "or answer by voice",
   "the app": "the app",
-  "this field is protected — text is in the bar": "this field is protected — text is in the bar"
+  "this field is protected — text is in the bar": "this field is protected — text is in the bar",
+  "Answer Kivi's clarification": "Answer Kivi's clarification",
+  "Copy selected Kivi output": "Copy selected Kivi output",
+  "Edit Kivi's text": "Edit Kivi's text",
+  "Enter sends. Shift Enter adds a line. Escape closes without sending.": "Enter sends. Shift Enter adds a line. Escape closes without sending.",
+  "Follow up": "Follow up",
+  "Send answer": "Send answer",
+  "ask kivi to edit — enter to send": "ask kivi to edit — enter to send",
+  "cancel request": "cancel request",
+  "next result": "next result",
+  "previous result": "previous result",
+  "result %1 of %2": "result %1 of %2",
+  "show just this": "show just this",
+  "show recent conversation": "show recent conversation"
 }
