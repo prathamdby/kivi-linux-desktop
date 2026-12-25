@@ -31,7 +31,7 @@ Applied exchange(const Conversation &conversation, const Ask &asked, QJsonObject
     const Request request = buildRequest(conversation, asked);
     const auto reply = parseReply(replyJson(request.requestId, envelope));
     if (!reply)
-        return {"unreadable", {}, OutcomeKind::Author, {}, {}, {}, {}, {}, {}, false};
+        return {"unreadable", {}, OutcomeKind::Author, {}, {}, {}, {}, {}, {}, false, {}};
     return applyReply(request, *reply);
 }
 
