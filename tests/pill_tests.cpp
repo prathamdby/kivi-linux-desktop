@@ -1173,6 +1173,30 @@ private slots:
         QVERIFY2(qml.warnings.isEmpty(), qPrintable(qml.warnings.join('\n')));
     }
 
+    void aFocusedSwitchLightsItsHandle() {
+        QTemporaryDir dir;
+        Theme theme(dir.path() + "/theme");
+        QmlView settings(theme);
+        QVERIFY2(settings.load(QUrl(QStringLiteral("qrc:/pill/PillSettings.qml"))),
+                 qPrintable(settings.warnings.join('\n')));
+        QVERIFY(!grab(settings.view).isNull());
+        settings.view.requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(&settings.view));
+        QQuickItem *control = settings.item("tooltipsSwitch");
+        QVERIFY(control);
+        const auto lit = [control] {
+            QQuickItem *track = control->property("indicator").value<QQuickItem *>();
+            for (QQuickItem *child : track->childItems()) {
+                if (child->property("active").toBool())
+                    return true;
+            }
+            return false;
+        };
+        QVERIFY(!lit());
+        control->forceActiveFocus(Qt::TabFocusReason);
+        QTRY_VERIFY(lit());
+    }
+
     void windowsCornersIgnoreTheDesktopRadius() {
         QTemporaryDir dir;
         support::RoundedCompositor compositor;
@@ -1198,7 +1222,7 @@ private slots:
         QCOMPARE(menu->property("radius").toDouble(), 17.0);
         QQuickItem *track = settings.item("pasteVisibilityBoxSwitch")->property("indicator").value<QQuickItem *>();
         QVERIFY(track);
-        QCOMPARE(track->property("radius").toDouble(), 9.0);
+        QCOMPARE(track->property("radius").toDouble(), track->height() / 2.0);
         QQuickItem *reset = settings.item("pillSizeResetButton")->property("background").value<QQuickItem *>();
         QVERIFY(reset);
         QCOMPARE(reset->property("radius").toDouble(), 0.0);

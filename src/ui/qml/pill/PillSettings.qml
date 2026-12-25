@@ -407,7 +407,7 @@ ColumnLayout {
                     caption: qsTr("Open the box when Kivi cannot confirm a paste landed.")
                     info: qsTr("The copy key remains available either way.")
 
-                    PillSwitch {
+                    Switch {
                         id: pasteVisibilitySwitch
                         objectName: "pasteVisibilityBoxSwitch"
                         Layout.alignment: Qt.AlignLeft
@@ -426,7 +426,7 @@ ColumnLayout {
                     title: qsTr("Free to drag")
                     caption: qsTr("Turn off to pin the orb in place.")
 
-                    PillSwitch {
+                    Switch {
                         id: movableSwitch
                         objectName: "movableSwitch"
                         Layout.alignment: Qt.AlignLeft
@@ -474,7 +474,7 @@ ColumnLayout {
                     title: qsTr("Tooltips")
                     caption: qsTr("The hint pill under the orb.")
 
-                    PillSwitch {
+                    Switch {
                         id: tooltipsSwitch
                         objectName: "tooltipsSwitch"
                         Layout.alignment: Qt.AlignLeft
@@ -493,7 +493,7 @@ ColumnLayout {
                     title: qsTr("Sounds")
                     caption: qsTr("Tones when recording starts, stops, or finishes.")
 
-                    PillSwitch {
+                    Switch {
                         id: soundsSwitch
                         objectName: "soundsSwitch"
                         Layout.alignment: Qt.AlignLeft
