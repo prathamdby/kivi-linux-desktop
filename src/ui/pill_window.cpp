@@ -52,18 +52,28 @@ void followCapsule(QQuickWindow &window, kivi::desktop::PillSurface &surface) {
     QQuickItem *capsule = root->findChild<QQuickItem *>(QStringLiteral("capsule"));
     if (!capsule)
         return;
-    auto push = [&surface, capsule] {
+    QQuickItem *pill = capsule->parentItem();
+    auto push = [&surface, capsule, pill] {
+        // Empty the shape only at opacity 0, so a fade-out stays visible until it ends.
+        const bool shown = !pill || !qFuzzyIsNull(pill->opacity());
+        if (!shown) {
+            surface.setCapsule(QRect(), 0, false);
+            return;
+        }
         if (capsule->width() <= 0 || capsule->height() <= 0)
             return;
         const QPointF topLeft = capsule->mapToScene(QPointF(0, 0));
-        const QRect rect(qRound(topLeft.x()), qRound(topLeft.y()), qRound(capsule->width()), qRound(capsule->height()));
-        surface.setCapsule(rect, qRound(capsule->property("radius").toReal()));
+        const QRect rect(qRound(topLeft.x()), qRound(topLeft.y()), qRound(capsule->width()),
+                         qRound(capsule->height()));
+        surface.setCapsule(rect, qRound(capsule->property("radius").toReal()), true);
     };
     push();
     QObject::connect(capsule, &QQuickItem::widthChanged, &window, push);
     QObject::connect(capsule, &QQuickItem::heightChanged, &window, push);
     QObject::connect(capsule, &QQuickItem::xChanged, &window, push);
     QObject::connect(capsule, &QQuickItem::yChanged, &window, push);
+    if (pill)
+        QObject::connect(pill, &QQuickItem::opacityChanged, &window, push);
 }
 
 int runPill(QGuiApplication &app) {

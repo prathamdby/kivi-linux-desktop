@@ -198,24 +198,28 @@ void clearInput(xcb_connection_t *connection, xcb_window_t id) {
                          nullptr);
 }
 
+void setBounding(xcb_connection_t *connection, xcb_window_t id, const QList<xcb_rectangle_t> &rows) {
+    // Zero rectangles is an empty region. Clearing the mask would show the whole window.
+    xcb_shape_rectangles(connection, XCB_SHAPE_SO_SET, XCB_SHAPE_SK_BOUNDING, XCB_CLIP_ORDERING_UNSORTED, id, 0, 0,
+                         uint32_t(rows.size()), rows.isEmpty() ? nullptr : rows.constData());
+}
+
 // Without a compositor, clear pixels in the window paint black. The bounding
-// shape has to follow the capsule. A compositor blends the edges itself.
-void clipWindow(QWindow *window, const QRect &rect, int radius, bool compositor) {
+// shape follows the capsule, and is empty once the pill has faded out. A
+// compositor blends the edges itself.
+void clipWindow(QWindow *window, const QRect &rect, int radius, bool compositor, bool shown) {
     const X11Window x11 = x11Window(window);
-    if (!x11.connection || rect.isEmpty())
+    if (!x11.connection)
         return;
     if (compositor) {
         xcb_shape_mask(x11.connection, XCB_SHAPE_SO_SET, XCB_SHAPE_SK_BOUNDING, x11.id, 0, 0, XCB_NONE);
+    } else if (!shown || rect.isEmpty()) {
+        setBounding(x11.connection, x11.id, {});
     } else {
         const qreal scale = window->devicePixelRatio();
         const QRect device(qRound(rect.x() * scale), qRound(rect.y() * scale), qRound(rect.width() * scale),
                            qRound(rect.height() * scale));
-        const QList<xcb_rectangle_t> rows = capsuleRows(device, qRound(radius * scale));
-        if (rows.isEmpty())
-            xcb_shape_mask(x11.connection, XCB_SHAPE_SO_SET, XCB_SHAPE_SK_BOUNDING, x11.id, 0, 0, XCB_NONE);
-        else
-            xcb_shape_rectangles(x11.connection, XCB_SHAPE_SO_SET, XCB_SHAPE_SK_BOUNDING, XCB_CLIP_ORDERING_UNSORTED,
-                                 x11.id, 0, 0, uint32_t(rows.size()), rows.constData());
+        setBounding(x11.connection, x11.id, capsuleRows(device, qRound(radius * scale)));
     }
     clearInput(x11.connection, x11.id);
     xcb_flush(x11.connection);
@@ -254,29 +258,33 @@ public:
         });
     }
 
-    void setCapsule(const QRect &rect, int radius) override {
-        if (m_hasCapsule && rect == m_rect && radius == m_radius)
+    void setCapsule(const QRect &rect, int radius, bool shown) override {
+        if (m_hasCapsule && rect == m_rect && radius == m_radius && shown == m_shown)
             return;
         m_rect = rect;
         m_radius = radius;
+        m_shown = shown;
         m_hasCapsule = true;
         apply(false);
     }
 
 private:
     void apply(bool mappedAgain) {
-        if (!m_hasCapsule || !m_window || !m_window->winId() || m_rect.isEmpty())
+        if (!m_hasCapsule || !m_window || !m_window->winId())
+            return;
+        if (m_shown && m_rect.isEmpty())
             return;
         const X11Window x11 = x11Window(m_window);
         if (!x11.connection)
             return;
         const bool compositor = compositorRunning(x11.connection, x11.id);
         if (!mappedAgain && m_applied && m_appliedRect == m_rect && m_appliedRadius == m_radius
-            && m_compositor == compositor)
+            && m_shown == m_appliedShown && m_compositor == compositor)
             return;
-        clipWindow(m_window, m_rect, m_radius, compositor);
+        clipWindow(m_window, m_rect, m_radius, compositor, m_shown);
         m_appliedRect = m_rect;
         m_appliedRadius = m_radius;
+        m_appliedShown = m_shown;
         m_compositor = compositor;
         m_applied = true;
     }
@@ -286,6 +294,8 @@ private:
     QRect m_appliedRect;
     int m_radius = 0;
     int m_appliedRadius = 0;
+    bool m_shown = true;
+    bool m_appliedShown = true;
     bool m_hasCapsule = false;
     bool m_applied = false;
     bool m_compositor = false;

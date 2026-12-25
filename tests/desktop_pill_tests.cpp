@@ -231,11 +231,12 @@ Item {
     property bool talking: false
     property bool shown: false
     property real uiScale: 1.3
+    property real veil: 1
     readonly property real restW: 39 * uiScale
     readonly property real restH: 15 * uiScale
     readonly property real takeW: 57 * uiScale
     readonly property real takeH: 18 * uiScale
-    opacity: shown ? 1 : 0
+    opacity: shown ? veil : 0
     Rectangle {
         objectName: "capsule"
         anchors.centerIn: parent
@@ -292,10 +293,13 @@ int runX11Capsule(int argc, char **argv) {
     }, Qt::QueuedConnection);
     auto apply = [&] {
         const QByteArray command = readFile(commandPath).trimmed();
-        if (command == "show")
+        if (command == "show") {
+            root->setProperty("veil", 1);
             root->setProperty("shown", true);
-        else if (command == "hide")
+        } else if (command == "hide")
             root->setProperty("shown", false);
+        else if (command == "dim")
+            root->setProperty("veil", 0.4);
         else if (command == "take")
             root->setProperty("talking", true);
         else if (command == "rest")
@@ -1127,6 +1131,79 @@ private slots:
             return nearColor(body, kPillColor);
         };
         QTRY_VERIFY2_WITH_TIMEOUT(appeared(), qPrintable(detail), 3000);
+        xcb_disconnect(connection);
+    }
+
+    void x11HiddenPillShowsTheWindowBehind() {
+        requireTool(missingTool({QStringLiteral("Xvfb"), QStringLiteral("openbox")}));
+        X11Session session;
+        QVERIFY2(session.start(), qPrintable(session.error));
+        xcb_connection_t *connection = connectDisplay(session.display);
+        QVERIFY2(!xcb_connection_has_error(connection), "Xvfb connection");
+        const xcb_window_t root = rootWindow(connection);
+        const QString statusPath = session.dir.filePath(QStringLiteral("capsule.json"));
+        const QString commandPath = session.dir.filePath(QStringLiteral("capsule.cmd"));
+        writeFile(commandPath, "hide");
+        HeldProcess pill;
+        startCapsule(session, pill, statusPath, commandPath);
+
+        const QString targetFile = session.dir.filePath(QStringLiteral("cover.json"));
+        HeldProcess target;
+        target.process().setProcessEnvironment(session.helperEnv());
+        target.process().start(QCoreApplication::applicationFilePath(),
+                               {QStringLiteral("--x11-target"), targetFile, QStringLiteral("fullscreen")});
+        QTRY_VERIFY_WITH_TIMEOUT(readJson(targetFile).value(QStringLiteral("id")).toInteger() > 0, 8000);
+        QTRY_VERIFY_WITH_TIMEOUT(readJson(statusPath).value(QStringLiteral("frames")).toInt() >= 1, 8000);
+        const QJsonObject placed = readJson(statusPath);
+        QVERIFY2(!placed.contains(QStringLiteral("error")),
+                 qPrintable(placed.value(QStringLiteral("error")).toString()
+                            + QString::fromUtf8(readFile(session.dir.filePath(QStringLiteral("capsule.err"))))));
+        const int x = placed.value(QStringLiteral("x")).toInt();
+        const int y = placed.value(QStringLiteral("y")).toInt();
+        const int cx = x + placed.value(QStringLiteral("w")).toInt() / 2;
+        const int cy = y + placed.value(QStringLiteral("h")).toInt() / 2;
+
+        QString detail;
+        auto hiddenShowsBehind = [&] {
+            const QImage shot = grabRoot(connection, root);
+            if (shot.isNull() || !shot.rect().contains(cx, cy) || !shot.rect().contains(x, y)) {
+                detail = QStringLiteral("no grab");
+                return false;
+            }
+            const QColor body = shot.pixelColor(cx, cy);
+            const QColor corner = shot.pixelColor(x, y);
+            detail = QStringLiteral("hidden body %1 corner %2").arg(body.name(), corner.name());
+            return nearColor(body, kCoverColor) && nearColor(corner, kCoverColor);
+        };
+        QTRY_VERIFY2_WITH_TIMEOUT(hiddenShowsBehind(), qPrintable(detail), 3000);
+
+        writeFile(commandPath, "show");
+        auto shown = [&] {
+            const QImage shot = grabRoot(connection, root);
+            if (shot.isNull() || !shot.rect().contains(cx, cy))
+                return false;
+            const QColor body = shot.pixelColor(cx, cy);
+            detail = QStringLiteral("shown body %1").arg(body.name());
+            return nearColor(body, kPillColor);
+        };
+        QTRY_VERIFY2_WITH_TIMEOUT(shown(), qPrintable(detail), 3000);
+
+        writeFile(commandPath, "dim");
+        auto fading = [&] {
+            const QImage shot = grabRoot(connection, root);
+            if (shot.isNull() || !shot.rect().contains(cx, cy) || !shot.rect().contains(x, y))
+                return false;
+            const QColor body = shot.pixelColor(cx, cy);
+            const QColor corner = shot.pixelColor(x, y);
+            detail = QStringLiteral("fading body %1 corner %2").arg(body.name(), corner.name());
+            return !nearColor(body, kCoverColor) && nearColor(corner, kCoverColor);
+        };
+        QTRY_VERIFY2_WITH_TIMEOUT(fading(), qPrintable(detail), 3000);
+
+        writeFile(commandPath, "hide");
+        QTRY_VERIFY2_WITH_TIMEOUT(hiddenShowsBehind(), qPrintable(detail), 3000);
+        const auto pillId = static_cast<xcb_window_t>(readJson(statusPath).value(QStringLiteral("id")).toInteger());
+        QCOMPARE(inputRectangles(connection, pillId), 0);
         xcb_disconnect(connection);
     }
 

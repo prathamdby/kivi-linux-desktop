@@ -21,8 +21,9 @@ public:
     // centres it; the other one is its distance from that edge.
     virtual void place(QScreen *screen, bool top, const QSize &size, const QMargins &margins) = 0;
     // Drawn capsule in window coordinates. X11 clips to it when no compositor
-    // is blending the edges. Other desktops leave the window alone.
-    virtual void setCapsule(const QRect &, int) {}
+    // is blending the edges. `shown` is false once opacity has reached 0, so
+    // clear pixels do not leave a black capsule. Other desktops ignore it.
+    virtual void setCapsule(const QRect &, int, bool = true) {}
 };
 
 // Null when this desktop has no way to show the pill.
