@@ -96,6 +96,51 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(rig.account->signInState().signedIn, 8000);
         QCOMPARE(rig.notices.history, QStringList());
     }
+
+    // A workspace taken away moves the account to another; what takes record
+    // there is what a deletion of that workspace removes.
+    void takesFollowTheWorkspaceAfterLosingOne() {
+        const QString org = QStringLiteral("11111111-1111-1111-1111-111111111111");
+        const QString removed = QStringLiteral("22222222-2222-2222-2222-222222222222");
+        const QString fallback = QStringLiteral("33333333-3333-3333-3333-333333333333");
+        AccountRig rig;
+        QVERIFY(rig.seedSession(org, removed, -60));
+        QByteArray privacy = "{}";
+        rig.sarvam.respond = [&](const FakeSarvam::Request &request) {
+            if (request.path == "/api/v2/auth/jwt") {
+                if (!QJsonDocument::fromJson(request.body).object().isEmpty())
+                    return FakeSarvam::Response{403, compactJson({{"error", "WORKSPACE_ACCESS_DENIED"}})};
+                return FakeSarvam::Response{
+                    200, compactJson({{"token", fakeOrgJwt({{"org_id", org}, {"workspace_id", fallback}})},
+                                      {"expires_at", "2099-01-01T00:00:00Z"}})};
+            }
+            if (request.path == "/v1/privacy-settings")
+                return FakeSarvam::Response{200, privacy};
+            return fakeKivi(request);
+        };
+        QVERIFY(rig.start());
+        QTRY_COMPARE(rig.history->workspaceId(), fallback);
+        QCOMPARE(rig.account->scope()->workspaceId, fallback);
+        QVERIFY(rig.take.scopeChanges > 0);
+        QTRY_VERIFY(rig.topic("privacy").value("loaded").toBool());
+
+        TakeRecord record;
+        record.id = QStringLiteral("after-the-move");
+        record.createdAt = QDateTime::currentDateTimeUtc();
+        record.formattedText = QStringLiteral("New words");
+        QVERIFY(rig.history->add(record));
+        privacy = compactJson(
+            {{"latest_completed_deletion",
+              QJsonObject{{"id", "receipt-7"},
+                          {"user_id", "user-1"},
+                          {"org_id", org},
+                          {"workspace_id", fallback},
+                          {"completed_at", QDateTime::currentDateTimeUtc().addSecs(120).toString(Qt::ISODateWithMs)},
+                          {"status", "completed"}}}});
+        const auto read = rig.call("privacy_get");
+        QTRY_COMPARE(read->count, 1);
+        QCOMPARE(rig.history->count(), 0);
+    }
 };
 
 QTEST_MAIN(AccountModuleTests)
