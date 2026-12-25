@@ -1,0 +1,23 @@
+{
+    "appearance": "dark",
+    "audioWhenDictating": "muffle",
+    "autoPaste": false,
+    "clipboardHistory": true,
+    "idleTimeoutSecs": 600,
+    "incognito": true,
+    "inputDevice": "alsa_input.made_up",
+    "languageHint": "hi-IN",
+    "pillPosition": "top",
+    "pillScale": 1.5,
+    "pillVisibility": "auto",
+    "retainFailedTakeAudio": false,
+    "screenContext": true,
+    "sounds": false,
+    "stylePreset": "casual",
+    "voiceSendAllowTerminals": true,
+    "voiceSendAllowUnverifiedFocus": true,
+    "voiceSendAutoStop": false,
+    "voiceSendEnabled": true,
+    "voiceSendPressEnter": false,
+    "voiceSendTrigger": "ship it"
+}
