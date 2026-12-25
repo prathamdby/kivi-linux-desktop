@@ -1,7 +1,9 @@
 #include "desktop/x11/connection.h"
 
 #include <QAbstractEventDispatcher>
+#include <QPointer>
 
+#include <algorithm>
 #include <cstdlib>
 
 namespace kivi::desktop {
@@ -33,18 +35,47 @@ X11Connection::~X11Connection() {
     xcb_disconnect(m_connection);
 }
 
+void X11Connection::listen(Handler handler) { m_handlers.push_back({nullptr, std::move(handler)}); }
+
+void X11Connection::listen(QObject *context, Handler handler) {
+    if (!context || context == this) {
+        listen(std::move(handler));
+        return;
+    }
+    m_handlers.push_back({context, std::move(handler)});
+    connect(context, &QObject::destroyed, this, [this, context] { drop(context); });
+}
+
+void X11Connection::drop(QObject *context) {
+    const auto gone = [context](const Listener &listener) { return listener.context == context; };
+    m_handlers.erase(std::remove_if(m_handlers.begin(), m_handlers.end(), gone), m_handlers.end());
+}
+
 void X11Connection::dispatch() {
     // Handlers serve events themselves while waiting; they read the queue then.
-    while (xcb_generic_event_t *event = xcb_poll_for_event(m_connection)) {
+    const QPointer<X11Connection> self(this);
+    while (self) {
+        xcb_generic_event_t *event = xcb_poll_for_event(m_connection);
+        if (!event)
+            break;
         const uint8_t type = event->response_type & 0x7f;
         if (type == XCB_PROPERTY_NOTIFY)
             m_time = reinterpret_cast<xcb_property_notify_event_t *>(event)->time;
         else if (type == XCB_KEY_PRESS || type == XCB_KEY_RELEASE)
             m_time = reinterpret_cast<xcb_key_press_event_t *>(event)->time;
-        for (size_t i = 0; i < m_handlers.size(); ++i)
-            m_handlers[i](event);
+        std::vector<Handler> handlers;
+        handlers.reserve(m_handlers.size());
+        for (const Listener &listener : m_handlers)
+            handlers.push_back(listener.handler);
+        for (const Handler &handler : handlers) {
+            handler(event);
+            if (!self)
+                break;
+        }
         std::free(event);
     }
+    if (!self)
+        return;
     xcb_flush(m_connection);
     if (xcb_connection_has_error(m_connection))
         m_readable->setEnabled(false);

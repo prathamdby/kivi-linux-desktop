@@ -5,6 +5,7 @@
 #include "desktop/snapshot.h"
 
 #include <QElapsedTimer>
+#include <QPointer>
 #include <QStringList>
 #include <QTimer>
 
@@ -39,7 +40,7 @@ public:
             xcb_xfixes_select_selection_input(x.get(), m_window, x.atom("CLIPBOARD"),
                                               XCB_XFIXES_SELECTION_EVENT_MASK_SET_SELECTION_OWNER);
         }
-        x.listen([this](const xcb_generic_event_t *event) { handle(event); });
+        x.listen(this, [this](const xcb_generic_event_t *event) { handle(event); });
         x.flush();
     }
 
@@ -128,12 +129,17 @@ private:
         m_stamped = false;
         xcb_change_property(m_x.get(), XCB_PROP_MODE_APPEND, m_window, property, XCB_ATOM_INTEGER, 8, 0, nullptr);
         m_x.flush();
+        const QPointer<X11Clipboard> self(this);
         waitUntil(
-            [this] {
-                m_x.dispatch();
-                return m_stamped;
+            [self] {
+                if (!self)
+                    return true;
+                self->m_x.dispatch();
+                return self->m_stamped;
             },
             Kivi::kTimings.desktop.clipboardRead);
+        if (!self)
+            return XCB_CURRENT_TIME;
         return m_x.lastTime();
     }
 
@@ -159,16 +165,43 @@ private:
         xcb_delete_property(m_x.get(), m_window, property);
         xcb_convert_selection(m_x.get(), m_window, m_x.atom("CLIPBOARD"), target, property, m_x.lastTime());
         m_x.flush();
+        const QPointer<X11Clipboard> self(this);
         waitUntil(
-            [this] {
-                m_x.dispatch();
-                return m_read.done;
+            [self] {
+                if (!self)
+                    return true;
+                self->m_x.dispatch();
+                return self->m_read.done;
             },
             Kivi::kTimings.desktop.clipboardRead);
-        m_read.active = false;
-        if (!m_read.done || m_read.failed)
+        if (!self)
             return std::nullopt;
-        return m_read.data;
+        m_read.active = false;
+        const bool failed = !m_read.done || m_read.failed;
+        const QByteArray data = m_read.data;
+        if (m_probe)
+            QTimer::singleShot(0, this, [this] { probeForeignCopy(); });
+        if (failed)
+            return std::nullopt;
+        return data;
+    }
+
+    void noteForeignCopy() {
+        m_probe = true;
+        if (!m_read.active)
+            QTimer::singleShot(0, this, [this] { probeForeignCopy(); });
+    }
+
+    void probeForeignCopy() {
+        if (!m_probe || m_read.active)
+            return;
+        m_probe = false;
+        const QPointer<X11Clipboard> self(this);
+        const std::optional<QStringList> targets = offeredTargets();
+        if (!self || m_probe)
+            return;
+        if (targets && !targets->contains(QLatin1String("x-kde-passwordManagerHint")))
+            emit copied();
     }
 
     void handle(const xcb_generic_event_t *event) {
@@ -178,13 +211,8 @@ private:
             if (notify->selection == m_x.atom("CLIPBOARD"))
                 ++m_changes;
             if (notify->selection == m_x.atom("CLIPBOARD") && notify->owner != m_window
-                && notify->owner != XCB_WINDOW_NONE) {
-                QTimer::singleShot(0, this, [this] {
-                    const auto targets = offeredTargets();
-                    if (!targets || !targets->contains(QLatin1String("x-kde-passwordManagerHint")))
-                        emit copied();
-                });
-            }
+                && notify->owner != XCB_WINDOW_NONE)
+                noteForeignCopy();
         } else if (type == XCB_SELECTION_REQUEST) {
             serve(*reinterpret_cast<const xcb_selection_request_event_t *>(event));
         } else if (type == XCB_SELECTION_CLEAR) {
@@ -320,6 +348,7 @@ private:
     quint64 m_changes = 0;
     uint8_t m_selectionEvent = 0;
     bool m_stamped = false;
+    bool m_probe = false;
     Read m_read;
     std::list<Transfer> m_transfers;
 };

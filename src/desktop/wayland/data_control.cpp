@@ -152,12 +152,11 @@ public:
         if (!m_offer)
             return std::nullopt;
         for (const char *wanted : {"text/plain;charset=utf-8", "UTF8_STRING", "text/plain", "STRING", "TEXT"}) {
-            if (m_offer->mimes.contains(QLatin1String(wanted))) {
-                const std::optional<QByteArray> data = read(QLatin1String(wanted), kMaxFormatBytes);
-                if (data)
-                    return QString::fromUtf8(*data);
-                return std::nullopt;
-            }
+            if (!m_offer->mimes.contains(QLatin1String(wanted)))
+                continue;
+            const std::optional<QByteArray> data = read(QLatin1String(wanted), kMaxFormatBytes);
+            if (data)
+                return QString::fromUtf8(*data);
         }
         return std::nullopt;
     }

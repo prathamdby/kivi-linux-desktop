@@ -7,6 +7,7 @@
 
 #include <functional>
 #include <memory>
+#include <vector>
 
 #include <xcb/xcb.h>
 
@@ -29,7 +30,9 @@ public:
     // A window that is never shown, for owning and receiving things.
     xcb_window_t createWindow();
     // Every handler sees every event and picks its own.
-    void listen(Handler handler) { m_handlers.push_back(std::move(handler)); }
+    void listen(Handler handler);
+    // Dropped when context is destroyed, so a dead owner is never called.
+    void listen(QObject *context, Handler handler);
     // Asks for events of a window without dropping those already asked for.
     void select(xcb_window_t window, uint32_t events);
     QByteArray property(xcb_window_t window, xcb_atom_t property, xcb_atom_t *type = nullptr, bool take = false);
@@ -39,12 +42,18 @@ public:
     void dispatch();
 
 private:
+    struct Listener {
+        QObject *context = nullptr;
+        Handler handler;
+    };
+
     X11Connection(xcb_connection_t *connection, xcb_screen_t *screen);
+    void drop(QObject *context);
 
     xcb_connection_t *m_connection;
     xcb_screen_t *m_screen;
     QHash<QByteArray, xcb_atom_t> m_atoms;
-    std::vector<Handler> m_handlers;
+    std::vector<Listener> m_handlers;
     std::unique_ptr<QSocketNotifier> m_readable;
     xcb_timestamp_t m_time = XCB_CURRENT_TIME;
     bool m_dispatching = false;

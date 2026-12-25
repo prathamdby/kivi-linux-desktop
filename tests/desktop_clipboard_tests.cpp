@@ -4,6 +4,7 @@
 #include "desktop/wayland/connection.h"
 #include "desktop/wayland/data_control.h"
 #include "desktop/wayland/wl_clipboard.h"
+#include "core/timings.h"
 #include "desktop/x11/clipboard.h"
 #include "desktop/x11/connection.h"
 
@@ -289,6 +290,7 @@ class X11Peer {
 public:
     QList<QPair<QByteArray, QByteArray>> formats;
     bool silent = false;
+    bool password = false;
     std::atomic<bool> ready{false};
     QByteArray readBack;
     std::atomic<bool> readDone{false};
@@ -385,6 +387,8 @@ private:
                     QList<xcb_atom_t> atoms{targets};
                     for (const auto &format : formats)
                         atoms.append(intern(connection, format.first));
+                    if (password)
+                        atoms.append(intern(connection, "x-kde-passwordManagerHint"));
                     xcb_change_property(connection, XCB_PROP_MODE_REPLACE, request.requestor, property, XCB_ATOM_ATOM,
                                         32, uint32_t(atoms.size()), atoms.constData());
                     reply(connection, request, property);
@@ -767,6 +771,15 @@ private slots:
         auto clipboard = makeDataControlClipboard(*connection);
         QVERIFY(!clipboard->save().complete);
     }
+
+    void textFallsBackWhenAMimeDoesNotAnswer() {
+        ForeignOffer offer;
+        offer.items = {{"UTF8_STRING", "held", false}, {"text/plain", "ready"}};
+        QVERIFY(offer.start());
+        auto connection = WaylandConnection::open();
+        auto clipboard = makeDataControlClipboard(*connection);
+        QCOMPARE(clipboard->text(), QStringLiteral("ready"));
+    }
 };
 
 class X11ClipboardTests : public QObject {
@@ -864,6 +877,33 @@ private slots:
         auto connection = X11Connection::open();
         auto clipboard = makeX11Clipboard(*connection);
         QVERIFY(!clipboard->save().complete);
+    }
+
+    void silentOwnerIsNotAnnounced() {
+        auto connection = X11Connection::open();
+        QVERIFY(connection);
+        auto clipboard = makeX11Clipboard(*connection);
+        QSignalSpy copied(clipboard.get(), &Clipboard::copied);
+        X11Peer peer;
+        peer.silent = true;
+        peer.formats = {{"UTF8_STRING", "hidden"}};
+        QVERIFY(peer.start());
+        QVERIFY(!copied.wait(Kivi::kTimings.desktop.clipboardTransfer));
+        QCOMPARE(copied.count(), 0);
+    }
+
+    void passwordHintIsNotAnnounced() {
+        auto connection = X11Connection::open();
+        QVERIFY(connection);
+        auto clipboard = makeX11Clipboard(*connection);
+        QSignalSpy copied(clipboard.get(), &Clipboard::copied);
+        X11Peer peer;
+        peer.password = true;
+        peer.formats = {{"UTF8_STRING", "secret"}};
+        QVERIFY(peer.start());
+        QVERIFY(!copied.wait(Kivi::kTimings.desktop.clipboardRead));
+        QCOMPARE(copied.count(), 0);
+        QCOMPARE(clipboard->text(), QStringLiteral("secret"));
     }
 };
 

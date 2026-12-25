@@ -593,6 +593,10 @@ private slots:
         QVERIFY(!isVerifiable(window(QStringLiteral("foot"), {}, QStringLiteral("1"), 2)));
     }
 
+    void unnamedWindowsAreNotTheSameApp() {
+        QVERIFY(!isSameApp(window({}, {}, {}, 7), window({}, {}, {}, 7)));
+    }
+
     void swayIpcFraming() {
         const QByteArray payload = QByteArrayLiteral("{\"ok\":true}");
         QByteArray buffer = sway::frame(sway::kGetTree, payload);
@@ -778,6 +782,48 @@ private slots:
         tracker.reset();
         // load() drops any previous script, and the destructor drops the one it loaded.
         QCOMPARE(scripting.unloads, 2);
+        bus.unregisterObject(QStringLiteral("/Scripting"));
+        bus.unregisterObject(QStringLiteral("/Scripting/Script7"));
+        bus.unregisterService(QStringLiteral("org.kde.KWin"));
+    }
+
+    void kwinIgnoresACallerThatIsNotKWin() {
+        QDBusConnection bus = QDBusConnection::sessionBus();
+        QVERIFY(bus.isConnected());
+        KWinScripting scripting;
+        KWinScript script;
+        script.onRun = [&] {
+            QDBusMessage call = QDBusMessage::createMethodCall(
+                bus.baseService(), QStringLiteral("/io/github/prathamdby/kivi/Window"),
+                QStringLiteral("io.github.prathamdby.kivi.WindowReport"), QStringLiteral("Update"));
+            call << QStringLiteral("{uuid}") << QStringLiteral("org.kde.konsole") << QStringLiteral("Konsole") << 15;
+            bus.call(call, QDBus::NoBlock);
+        };
+        QVERIFY(bus.registerService(QStringLiteral("org.kde.KWin")));
+        QVERIFY(bus.registerObject(QStringLiteral("/Scripting"), &scripting, QDBusConnection::ExportAllSlots));
+        QVERIFY(bus.registerObject(QStringLiteral("/Scripting/Script7"), &script, QDBusConnection::ExportAllSlots));
+
+        auto tracker = makeKWinTracker();
+        QVERIFY(tracker);
+        QTRY_VERIFY(tracker->current());
+
+        const QString name = QStringLiteral("kivi-stranger");
+        QDBusConnection::disconnectFromBus(name);
+        QDBusConnection stranger = QDBusConnection::connectToBus(QDBusConnection::SessionBus, name);
+        QVERIFY(stranger.isConnected());
+        QDBusMessage stolen = QDBusMessage::createMethodCall(
+            bus.baseService(), QStringLiteral("/io/github/prathamdby/kivi/Window"),
+            QStringLiteral("io.github.prathamdby.kivi.WindowReport"), QStringLiteral("Update"));
+        stolen << QStringLiteral("stolen") << QStringLiteral("evil") << QStringLiteral("nope") << 99;
+        const QDBusMessage reply = stranger.call(stolen, QDBus::BlockWithGui);
+        QVERIFY2(reply.type() == QDBusMessage::ReplyMessage,
+                 qPrintable(reply.errorName() + QLatin1Char(' ') + reply.errorMessage()));
+        QCOMPARE(tracker->current()->id, QStringLiteral("{uuid}"));
+        QCOMPARE(tracker->current()->appId, QStringLiteral("org.kde.konsole"));
+        QCOMPARE(tracker->current()->pid, qint64(15));
+
+        tracker.reset();
+        QDBusConnection::disconnectFromBus(name);
         bus.unregisterObject(QStringLiteral("/Scripting"));
         bus.unregisterObject(QStringLiteral("/Scripting/Script7"));
         bus.unregisterService(QStringLiteral("org.kde.KWin"));
@@ -986,6 +1032,49 @@ private slots:
         x->flush();
         QTRY_VERIFY_WITH_TIMEOUT(notifies > 0, 3000);
         QCOMPARE(x->property(window, x->atom("KIVI_TEST")), next);
+    }
+
+    void listenerDiesWithItsContext() {
+        SKIP_IF_MISSING("Xvfb");
+        QString display;
+        for (int number = 40; number < 80 && display.isEmpty(); ++number) {
+            if (!QFile::exists(QStringLiteral("/tmp/.X11-unix/X%1").arg(number)))
+                display = QStringLiteral(":%1").arg(number);
+        }
+        QVERIFY(!display.isEmpty());
+        QProcess xvfb;
+        xvfb.start(QStringLiteral("Xvfb"), {display, QStringLiteral("-screen"), QStringLiteral("0"),
+                                            QStringLiteral("64x64x24"), QStringLiteral("-nolisten"),
+                                            QStringLiteral("tcp")});
+        QVERIFY(xvfb.waitForStarted(3000));
+        const QString socket = QStringLiteral("/tmp/.X11-unix/X%1").arg(display.mid(1));
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(socket), 5000);
+        const QByteArray saved = qgetenv("DISPLAY");
+        qputenv("DISPLAY", display.toUtf8());
+
+        auto x = X11Connection::open();
+        QVERIFY(x);
+        int calls = 0;
+        auto *context = new QObject;
+        x->listen(context, [&](const xcb_generic_event_t *) { ++calls; });
+        delete context;
+
+        const xcb_window_t window = x->createWindow();
+        const QByteArray payload("gone");
+        xcb_change_property(x->get(), XCB_PROP_MODE_REPLACE, window, x->atom("KIVI_TEST"), XCB_ATOM_STRING, 8,
+                            uint32_t(payload.size()), payload.constData());
+        x->flush();
+        QTRY_VERIFY_WITH_TIMEOUT(x->property(window, x->atom("KIVI_TEST")) == payload, 3000);
+        x->dispatch();
+        QCOMPARE(calls, 0);
+
+        x.reset();
+        if (saved.isEmpty())
+            qunsetenv("DISPLAY");
+        else
+            qputenv("DISPLAY", saved);
+        xvfb.kill();
+        xvfb.waitForFinished(1000);
     }
 
     void ewmhTrackerOnOpenbox() {

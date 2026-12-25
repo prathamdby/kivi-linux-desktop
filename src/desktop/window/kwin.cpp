@@ -6,6 +6,7 @@
 #include <QCoreApplication>
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
+#include <QDBusContext>
 #include <QDBusInterface>
 #include <QDBusReply>
 #include <QTemporaryDir>
@@ -16,7 +17,7 @@ namespace kivi::desktop {
 namespace {
 
 // Receives what the script reports. Only KWin may report.
-class KWinReport : public QObject {
+class KWinReport : public QObject, protected QDBusContext {
     Q_OBJECT
     Q_CLASSINFO("D-Bus Interface", "io.github.prathamdby.kivi.WindowReport")
 
@@ -26,6 +27,12 @@ public:
 
 public slots:
     Q_SCRIPTABLE void Update(const QString &id, const QString &appId, const QString &title, int pid) {
+        const QString sender = message().service();
+        const QDBusConnection bus = connection();
+        const QString owner =
+            bus.interface() ? bus.interface()->serviceOwner(QStringLiteral("org.kde.KWin")) : QString();
+        if (sender.isEmpty() || owner.isEmpty() || (sender != owner && sender != QStringLiteral("org.kde.KWin")))
+            return;
         reported = true;
         if (id.isEmpty()) {
             window.reset();

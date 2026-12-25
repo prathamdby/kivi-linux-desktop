@@ -10,7 +10,7 @@ class EwmhTracker : public WindowTracker {
 public:
     explicit EwmhTracker(X11Connection &x) : m_x(x) {
         x.select(x.root(), XCB_EVENT_MASK_PROPERTY_CHANGE);
-        x.listen([this](const xcb_generic_event_t *event) {
+        x.listen(this, [this](const xcb_generic_event_t *event) {
             if ((event->response_type & 0x7f) != XCB_PROPERTY_NOTIFY)
                 return;
             const auto *notify = reinterpret_cast<const xcb_property_notify_event_t *>(event);

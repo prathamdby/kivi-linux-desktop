@@ -18,6 +18,10 @@ bool equalIgnoringCase(const QString &a, const QString &b) {
     return a.compare(b, Qt::CaseInsensitive) == 0;
 }
 
+bool isNamed(const FocusedWindow &window) {
+    return !window.appId.isEmpty() || !window.title.isEmpty();
+}
+
 } // namespace
 
 bool isTerminalApp(const QString &appId) {
@@ -54,6 +58,8 @@ bool isSensitiveWindow(const FocusedWindow &window) {
 }
 
 bool isSameApp(const FocusedWindow &expected, const FocusedWindow &current) {
+    if (!isNamed(expected) || !isNamed(current))
+        return false;
     if (expected.pid > 0 && current.pid > 0) {
         if (expected.pid != current.pid)
             return false;
