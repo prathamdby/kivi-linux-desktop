@@ -4,7 +4,7 @@
 
 #include <optional>
 
-// The answer to every command in every stage of a take (architecture 4.2).
+// The answer to every command in every stage of a take.
 namespace kivi::take {
 
 enum class Kind {

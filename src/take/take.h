@@ -103,8 +103,7 @@ private:
     std::unique_ptr<QObject> m_waiting = std::make_unique<QObject>();
     std::unique_ptr<Session> m_session;
     QString m_id;
-    QString m_bearer;
-    bool m_hasBearer = false;
+    std::optional<QString> m_bearer;
     bool m_hasWindow = false; // and what voice send has to know about it
     std::optional<FocusedWindow> m_window;
     bool m_windowIsKivi = false;

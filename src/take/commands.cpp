@@ -59,7 +59,7 @@ Answer duringDictation(TakeCommand command, Stage stage) {
     }
 }
 
-// The dictation key submits an edit, as on Windows.
+// The dictation key submits an edit too.
 Answer duringEdit(TakeCommand command, Stage stage) {
     switch (command) {
     case TakeCommand::Start:
