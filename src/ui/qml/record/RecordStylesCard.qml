@@ -8,7 +8,7 @@ Rectangle {
     objectName: cardState.id || "Record.Space.Styles"
     implicitWidth: 240
     implicitHeight: layout.implicitHeight + 32
-    radius: Math.min(16, Math.max(0, theme.radius))
+    radius: 16
     color: cardHover.hovered
            ? (theme.colors.surface2 || theme.colors.selection || theme.colors.surface1 || theme.background)
            : (theme.colors.surface1 || theme.background)
@@ -31,9 +31,9 @@ Rectangle {
         const motionMs = reduceMotion ? 0 : 700
         barGrow.duration = motionMs
         if (motionMs === 0 || !(cardState.today === true))
-            bar.scale = 1
+            barScale.xScale = 1
         else {
-            bar.scale = 0.001
+            barScale.xScale = 0.001
             barGrow.start()
         }
     }
@@ -64,8 +64,8 @@ Rectangle {
 
     NumberAnimation {
         id: barGrow
-        target: bar
-        property: "scale"
+        target: barScale
+        property: "xScale"
         from: 0.001
         to: 1
         duration: 700
@@ -204,7 +204,14 @@ Rectangle {
                 id: bar
                 objectName: "recordSpaceStylesBar"
                 anchors.fill: parent
-                transformOrigin: Item.Left
+                transform: Scale {
+                    id: barScale
+                    objectName: "recordSpaceStylesBarScale"
+                    origin.x: 0
+                    origin.y: bar.height / 2
+                    xScale: 1
+                    yScale: 1
+                }
                 Accessible.role: Accessible.StaticText
                 Accessible.name: (card.cardState.bar && card.cardState.bar.accessibleName) || ""
 
@@ -221,8 +228,10 @@ Rectangle {
                             required property int index
                             objectName: "recordStylesSegment" + index
                             height: 10
-                            radius: index === 0 || index === barRepeater.count - 1
-                                    ? (modelData.radiusLeft || 5) : (modelData.radiusRight || 2)
+                            topLeftRadius: modelData.radiusLeft
+                            bottomLeftRadius: modelData.radiusLeft
+                            topRightRadius: modelData.radiusRight
+                            bottomRightRadius: modelData.radiusRight
                             color: modelData.color || theme.accent
                             width: {
                                 const segments = (card.cardState.bar && card.cardState.bar.segments) || []
@@ -247,7 +256,7 @@ Rectangle {
         Column {
             visible: (card.cardState.legend || []).length > 0
             Layout.fillWidth: true
-            Layout.topMargin: card.cardState.today === true ? 12 : 0
+            Layout.topMargin: card.cardState.today === true ? 12 : 14
             spacing: 6
 
             Repeater {
@@ -343,8 +352,8 @@ Rectangle {
             Layout.topMargin: visible ? 14 : 0
             Layout.alignment: Qt.AlignLeft
             Layout.preferredWidth: footRow.implicitWidth + 24
-            Layout.preferredHeight: visible ? 32 : 0
-            radius: Math.min(10, Math.max(0, theme.radius))
+            Layout.preferredHeight: visible ? 28 : 0
+            radius: 6
             color: footHover.hovered
                    ? (theme.light ? (theme.colors.selection || theme.colors.surface1) : (theme.colors.background || theme.background))
                    : (theme.colors.surface2 || theme.colors.selection || theme.background)

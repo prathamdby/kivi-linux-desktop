@@ -3,16 +3,21 @@
 #include "core/record_space_view.h"
 #include "ui/theme.h"
 
+#include <algorithm>
+#include <cmath>
+
 #include <QAccessible>
 #include <QFontDatabase>
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlEngine>
+#include <QQmlListReference>
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QVector3D>
 #include <QtMath>
 #include <QtTest>
 
@@ -117,6 +122,32 @@ QStringList textsNamed(QQuickItem *root, const QString &prefix) {
     for (QQuickItem *child : root->childItems())
         found += textsNamed(child, prefix);
     return found;
+}
+
+QObject *barGrowScale(QQuickItem *bar) {
+    if (!bar)
+        return nullptr;
+    if (QObject *named = bar->findChild<QObject *>(QStringLiteral("recordSpaceStylesBarScale")))
+        return named;
+    QQmlListReference transforms(bar, "transform");
+    if (!transforms.isValid())
+        return nullptr;
+    for (int i = 0; i < transforms.count(); ++i) {
+        QObject *entry = transforms.at(i);
+        if (entry && entry->objectName() == QLatin1String("recordSpaceStylesBarScale"))
+            return entry;
+    }
+    return nullptr;
+}
+
+bool near(qreal actual, qreal expected) {
+    return std::abs(actual - expected) <= 0.5;
+}
+
+qreal gapBetween(QQuickItem *above, QQuickItem *below, QQuickItem *space) {
+    const qreal aboveBottom = above->mapToItem(space, QPointF(0, above->height())).y();
+    const qreal belowTop = below->mapToItem(space, QPointF(0, 0)).y();
+    return belowTop - aboveBottom;
 }
 
 } // namespace
@@ -270,9 +301,13 @@ private slots:
         QCOMPARE(fixes.at(1).toMap().value(QStringLiteral("right")).toString(), QStringLiteral("Older"));
         QCOMPARE(fixes.at(2).toMap().value(QStringLiteral("right")).toString(), QStringLiteral("Edge"));
         QCOMPARE(fixes.at(0).toMap().value(QStringLiteral("accessibleName")).toString(),
-                 QStringLiteral("Kivi heard new form and now writes Newest"));
+                 QStringLiteral("Kivi heard new form and writes Newest"));
+        QVERIFY(!fixes.at(0).toMap().value(QStringLiteral("accessibleName")).toString().contains(
+            QStringLiteral("now")));
         QCOMPARE(fixes.at(0).toMap().value(QStringLiteral("tip")).toString(),
                  QStringLiteral("Kivi heard \u201cnew form\u201d and now writes Newest"));
+        QVERIFY(fixes.at(0).toMap().value(QStringLiteral("tip")).toString().contains(QChar(0x201C)));
+        QVERIFY(fixes.at(0).toMap().value(QStringLiteral("tip")).toString().contains(QChar(0x201D)));
 
         RecordSpaceFacts oneNew;
         oneNew.now = now;
@@ -483,7 +518,11 @@ private slots:
         window.show();
         QTest::qWait(30);
         QCOMPARE(accessibleText(row, QAccessible::Name),
-                 QStringLiteral("Kivi heard nama metro and now writes Namma Metro"));
+                 QStringLiteral("Kivi heard nama metro and writes Namma Metro"));
+        QVERIFY(!accessibleText(row, QAccessible::Name).contains(QStringLiteral("now")));
+        row->setProperty("tip", QStringLiteral("Kivi heard \u201cnama metro\u201d and now writes Namma Metro"));
+        QCOMPARE(row->property("tip").toString(),
+                 QStringLiteral("Kivi heard \u201cnama metro\u201d and now writes Namma Metro"));
         auto *strike = findItem(row, QStringLiteral("recordSpaceFixStrike"));
         QVERIFY(strike);
         QVERIFY(strike->isVisible());
@@ -660,6 +699,10 @@ private slots:
         auto *bar = findItem(styles, QStringLiteral("recordSpaceStylesBar"));
         QVERIFY(bar);
         QCOMPARE(bar->scale(), 1.0);
+        QObject *grow = barGrowScale(bar);
+        QVERIFY(grow);
+        QCOMPARE(grow->property("xScale").toDouble(), 1.0);
+        QCOMPARE(grow->property("yScale").toDouble(), 1.0);
         QCOMPARE(accessibleText(bar, QAccessible::Name), QStringLiteral("Email 67%, Work Messaging 33%"));
         QCOMPARE(textOf(findItem(styles, QStringLiteral("recordStylesLegendPercent0"))), QStringLiteral("67%"));
         QVERIFY(!findItem(styles, QStringLiteral("recordStylesFoot"))->isVisible());
@@ -668,7 +711,16 @@ private slots:
         styles->setProperty("reduceMotion", false);
         QTest::qWait(10);
         QCOMPARE(styles->property("barMotionMs").toInt(), 700);
-        QVERIFY(bar->scale() < 1.0);
+        QCOMPARE(bar->scale(), 1.0);
+        const double started = grow->property("xScale").toDouble();
+        QVERIFY(started < 1.0);
+        QCOMPARE(grow->property("yScale").toDouble(), 1.0);
+        const QVector3D origin = grow->property("origin").value<QVector3D>();
+        QCOMPARE(origin.x(), 0.0);
+        QCOMPARE(origin.y(), bar->height() / 2.0);
+        QTRY_VERIFY(grow->property("xScale").toDouble() > started);
+        QCOMPARE(grow->property("yScale").toDouble(), 1.0);
+        QCOMPARE(bar->scale(), 1.0);
 
         QTest::mousePress(&window, Qt::LeftButton, Qt::NoModifier, voice->mapToScene(QPointF(20, 20)).toPoint());
         QTRY_COMPARE(voice->scale(), 0.985);
@@ -676,6 +728,276 @@ private slots:
 
         section->setParentItem(nullptr);
         delete section;
+    }
+
+    void cardsKeepWindowsRadiiFeetAndBubbles() {
+        QTemporaryDir dir;
+        Theme theme(dir.path());
+        theme.setAppearance(QStringLiteral("light"));
+        QCOMPARE(theme.radius(), 0);
+        QVERIFY(theme.light());
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
+        RecordSpaceFacts facts;
+        facts.now = at("2026-12-25T12:00:00Z");
+        facts.night = false;
+        facts.heyKiviKeys = {QStringLiteral("Ctrl"), QStringLiteral("K")};
+        const QVariantMap space = recordSpaceView(facts);
+        QQuickItem *section = createItem(engine, QStringLiteral("qrc:/record/RecordSpaceSection.qml"),
+                                         {{QStringLiteral("space"), space}, {QStringLiteral("reduceMotion"), true}},
+                                         QSize(900, 560));
+        QVERIFY(section);
+        QQuickWindow window;
+        window.resize(900, 560);
+        window.setColor(theme.background());
+        section->setParentItem(createThemedHost(engine, window.contentItem(), 900, 560));
+        window.show();
+        QTest::qWait(40);
+
+        auto *voice = findItem(section, QStringLiteral("Record.Space.Voice"));
+        auto *dictionary = findItem(section, QStringLiteral("Record.Space.Dictionary"));
+        auto *styles = findItem(section, QStringLiteral("Record.Space.Styles"));
+        QVERIFY(voice && dictionary && styles);
+        QCOMPARE(voice->property("radius").toDouble(), 16.0);
+        QCOMPARE(dictionary->property("radius").toDouble(), 16.0);
+        QCOMPARE(styles->property("radius").toDouble(), 16.0);
+
+        auto *voiceFoot = findItem(voice, QStringLiteral("recordVoiceFoot"));
+        auto *dictionaryFoot = findItem(dictionary, QStringLiteral("recordDictionaryFoot"));
+        auto *stylesFoot = findItem(styles, QStringLiteral("recordStylesFoot"));
+        QVERIFY(voiceFoot && voiceFoot->isVisible());
+        QVERIFY(dictionaryFoot && dictionaryFoot->isVisible());
+        QVERIFY(stylesFoot && stylesFoot->isVisible());
+        QCOMPARE(voiceFoot->height(), 28.0);
+        QCOMPARE(dictionaryFoot->height(), 28.0);
+        QCOMPARE(stylesFoot->height(), 28.0);
+        QCOMPARE(voiceFoot->property("radius").toDouble(), 6.0);
+        QCOMPARE(dictionaryFoot->property("radius").toDouble(), 6.0);
+        QCOMPARE(stylesFoot->property("radius").toDouble(), 6.0);
+
+        auto *bubble = findItem(voice, QStringLiteral("recordVoiceBubble0"));
+        auto *bubbleText = findItem(voice, QStringLiteral("recordVoiceBubbleText0"));
+        QVERIFY(bubble && bubbleText);
+        QCOMPARE(bubble->property("color").value<QColor>(), QColor(0x06, 0x07, 0x0E));
+        QCOMPARE(bubbleText->property("color").value<QColor>(), QColor(0xFA, 0xFA, 0xFA));
+        QCOMPARE(bubble->property("radius").toDouble(), bubble->height() / 2.0);
+        QCOMPARE(findItem(voice, QStringLiteral("recordVoiceBubble1"))->property("color").value<QColor>(),
+                 QColor(0x06, 0x07, 0x0E));
+
+        theme.setAppearance(QStringLiteral("dark"));
+        QVERIFY(!theme.light());
+        QTRY_COMPARE(bubble->property("color").value<QColor>(), QColor(0x30, 0x30, 0x30));
+        QTRY_COMPARE(bubbleText->property("color").value<QColor>(), QColor(0xF5, 0xF5, 0xF5));
+        QCOMPARE(bubble->property("radius").toDouble(), bubble->height() / 2.0);
+        QCOMPARE(voice->property("radius").toDouble(), 16.0);
+        QCOMPARE(voiceFoot->property("radius").toDouble(), 6.0);
+
+        section->setParentItem(nullptr);
+        delete section;
+    }
+
+    void stylesBarKeepsEndRadiiAndLegendGap() {
+        QTemporaryDir dir;
+        Theme theme(dir.path());
+        theme.setAppearance(QStringLiteral("light"));
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
+
+        RecordSpaceFacts quiet;
+        quiet.now = at("2026-12-25T12:00:00Z");
+        quiet.night = false;
+        quiet.stylesLoaded = true;
+        quiet.spokeToday = false;
+        quiet.styles = {style(QStringLiteral("Email"), QStringLiteral("Email"), 0, {QStringLiteral("olk.exe")})};
+        quiet.appLabels.insert(QStringLiteral("olk.exe"), QStringLiteral("Outlook"));
+        QQuickItem *quietCard = createItem(engine, QStringLiteral("qrc:/record/RecordStylesCard.qml"),
+                                           {{QStringLiteral("cardState"),
+                                             recordSpaceView(quiet).value(QStringLiteral("styles"))},
+                                            {QStringLiteral("reduceMotion"), true}},
+                                           QSize(280, 360));
+        QVERIFY(quietCard);
+        QQuickWindow quietWindow;
+        quietWindow.resize(280, 360);
+        quietWindow.setColor(theme.background());
+        quietCard->setParentItem(createThemedHost(engine, quietWindow.contentItem(), 280, 360));
+        quietWindow.show();
+        QTest::qWait(40);
+        auto *quietSub = findItem(quietCard, QStringLiteral("recordStylesSub"));
+        auto *quietLegend = findItem(quietCard, QStringLiteral("recordStylesLegend0"));
+        QVERIFY(quietSub && quietSub->isVisible());
+        QVERIFY(quietLegend && quietLegend->isVisible());
+        QVERIFY(!findItem(quietCard, QStringLiteral("recordSpaceStylesBar"))->isVisible());
+        QVERIFY2(near(gapBetween(quietSub, quietLegend, quietCard), 14.0),
+                 qPrintable(QString::number(gapBetween(quietSub, quietLegend, quietCard))));
+        quietCard->setParentItem(nullptr);
+        delete quietCard;
+
+        RecordSpaceFacts today;
+        today.now = at("2026-12-25T12:00:00Z");
+        today.night = true;
+        today.stylesLoaded = true;
+        today.spokeToday = true;
+        today.styles = {style(QStringLiteral("Work Messaging"), QStringLiteral("Work Messaging"), 3,
+                              {QStringLiteral("slack.exe")}),
+                        style(QStringLiteral("Email"), QStringLiteral("Email"), 2, {QStringLiteral("olk.exe")}),
+                        style(QStringLiteral("Developer"), QStringLiteral("Developer"), 1,
+                              {QStringLiteral("code.exe")})};
+        QQuickItem *card = createItem(engine, QStringLiteral("qrc:/record/RecordStylesCard.qml"),
+                                      {{QStringLiteral("cardState"),
+                                        recordSpaceView(today).value(QStringLiteral("styles"))},
+                                       {QStringLiteral("reduceMotion"), true}},
+                                      QSize(280, 420));
+        QVERIFY(card);
+        QQuickWindow window;
+        window.resize(280, 420);
+        window.setColor(theme.background());
+        card->setParentItem(createThemedHost(engine, window.contentItem(), 280, 420));
+        window.show();
+        QTest::qWait(40);
+
+        auto *sub = findItem(card, QStringLiteral("recordStylesSub"));
+        auto *bar = findItem(card, QStringLiteral("recordSpaceStylesBar"));
+        auto *legend = findItem(card, QStringLiteral("recordStylesLegend0"));
+        QVERIFY(sub && bar && legend);
+        QVERIFY(bar->isVisible());
+        QVERIFY2(near(gapBetween(sub, bar, card), 14.0),
+                 qPrintable(QString::number(gapBetween(sub, bar, card))));
+        QVERIFY2(near(gapBetween(bar, legend, card), 12.0),
+                 qPrintable(QString::number(gapBetween(bar, legend, card))));
+
+        auto *first = findItem(card, QStringLiteral("recordStylesSegment0"));
+        auto *middle = findItem(card, QStringLiteral("recordStylesSegment1"));
+        auto *last = findItem(card, QStringLiteral("recordStylesSegment2"));
+        QVERIFY(first && middle && last);
+        QCOMPARE(first->property("topLeftRadius").toDouble(), 5.0);
+        QCOMPARE(first->property("bottomLeftRadius").toDouble(), 5.0);
+        QCOMPARE(first->property("topRightRadius").toDouble(), 2.0);
+        QCOMPARE(first->property("bottomRightRadius").toDouble(), 2.0);
+        QCOMPARE(middle->property("topLeftRadius").toDouble(), 2.0);
+        QCOMPARE(middle->property("topRightRadius").toDouble(), 2.0);
+        QCOMPARE(middle->property("bottomRightRadius").toDouble(), 2.0);
+        QCOMPARE(middle->property("bottomLeftRadius").toDouble(), 2.0);
+        QCOMPARE(last->property("topLeftRadius").toDouble(), 2.0);
+        QCOMPARE(last->property("bottomLeftRadius").toDouble(), 2.0);
+        QCOMPARE(last->property("topRightRadius").toDouble(), 5.0);
+        QCOMPARE(last->property("bottomRightRadius").toDouble(), 5.0);
+
+        card->setParentItem(nullptr);
+        delete card;
+    }
+
+    void fixRowGivesWrittenFirstShare() {
+        QTemporaryDir dir;
+        Theme theme(dir.path());
+        theme.setAppearance(QStringLiteral("light"));
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
+        const QString longHeard = QStringLiteral("supercalifragilistic heard phrase that must ellipsize");
+        const QString longWritten = QStringLiteral("antidisestablishmentarianism written word that must ellipsize");
+        QQuickItem *row = createItem(engine, QStringLiteral("qrc:/record/RecordSpaceFixRow.qml"),
+                                     {{QStringLiteral("heard"), longHeard},
+                                      {QStringLiteral("written"), longWritten},
+                                      {QStringLiteral("spacing"), 6}},
+                                     QSize(140, 24));
+        QVERIFY(row);
+        QQuickWindow window;
+        window.resize(140, 24);
+        window.setColor(theme.background());
+        row->setParentItem(createThemedHost(engine, window.contentItem(), 140, 24));
+        window.show();
+        QTest::qWait(30);
+
+        auto *heard = findItem(row, QStringLiteral("recordSpaceFixHeard"));
+        auto *right = findItem(row, QStringLiteral("recordSpaceFixRight"));
+        auto *arrow = findItem(row, QStringLiteral("recordSpaceFixArrow"));
+        QVERIFY(heard && right && arrow);
+        QCOMPARE(heard->property("elide").toInt(), int(Qt::ElideRight));
+        QCOMPARE(right->property("elide").toInt(), int(Qt::ElideRight));
+        const double heardNatural = heard->property("implicitWidth").toDouble();
+        const double writtenNatural = right->property("implicitWidth").toDouble();
+        QVERIFY(heardNatural > 140.0);
+        QVERIFY(writtenNatural > 140.0);
+        const double reserved = 2.0 * 6.0 + 22.0;
+        const double writtenSlot = std::min(writtenNatural, std::max(0.0, 140.0 - reserved));
+        const double heardSlot = std::min(heardNatural, std::max(0.0, 140.0 - reserved - writtenSlot));
+        QVERIFY(writtenSlot > 40.0);
+        QVERIFY(heardSlot < 1.0);
+        QVERIFY2(near(right->width(), writtenSlot), qPrintable(QString::number(right->width())));
+        QVERIFY2(near(heard->width(), heardSlot), qPrintable(QString::number(heard->width())));
+        QVERIFY(right->mapToItem(row, QPointF(right->width(), 0)).x() <= row->width() + 0.5);
+        QVERIFY(arrow->mapToItem(row, QPointF(arrow->width(), 0)).x() <= row->width() + 0.5);
+        row->setParentItem(nullptr);
+        delete row;
+
+        QQuickItem *shortWritten = createItem(engine, QStringLiteral("qrc:/record/RecordSpaceFixRow.qml"),
+                                              {{QStringLiteral("heard"), longHeard},
+                                               {QStringLiteral("written"), QStringLiteral("Ok")},
+                                               {QStringLiteral("spacing"), 8}},
+                                              QSize(220, 24));
+        QVERIFY(shortWritten);
+        QQuickWindow shortWindow;
+        shortWindow.resize(220, 24);
+        shortWindow.setColor(theme.background());
+        shortWritten->setParentItem(createThemedHost(engine, shortWindow.contentItem(), 220, 24));
+        shortWindow.show();
+        QTest::qWait(30);
+        auto *shortHeard = findItem(shortWritten, QStringLiteral("recordSpaceFixHeard"));
+        auto *shortRight = findItem(shortWritten, QStringLiteral("recordSpaceFixRight"));
+        QVERIFY(shortHeard && shortRight);
+        const double shortNatural = shortRight->property("implicitWidth").toDouble();
+        const double shortHeardNatural = shortHeard->property("implicitWidth").toDouble();
+        const double shortReserved = 2.0 * 8.0 + 22.0;
+        const double shortWrittenSlot = std::min(shortNatural, std::max(0.0, 220.0 - shortReserved));
+        const double shortHeardSlot =
+            std::min(shortHeardNatural, std::max(0.0, 220.0 - shortReserved - shortWrittenSlot));
+        QVERIFY(shortNatural < shortWrittenSlot + 1.0);
+        QVERIFY(shortHeardNatural > shortHeardSlot + 10.0);
+        QVERIFY2(near(shortRight->width(), shortNatural), qPrintable(QString::number(shortRight->width())));
+        QVERIFY2(near(shortHeard->width(), shortHeardSlot), qPrintable(QString::number(shortHeard->width())));
+        QVERIFY(shortRight->mapToItem(shortWritten, QPointF(shortRight->width(), 0)).x()
+                <= shortWritten->width() + 0.5);
+        shortWritten->setParentItem(nullptr);
+        delete shortWritten;
+
+        QVariantMap fix;
+        fix.insert(QStringLiteral("heard"), longHeard);
+        fix.insert(QStringLiteral("right"), longWritten);
+        fix.insert(QStringLiteral("spacing"), 6);
+        fix.insert(QStringLiteral("accessibleName"),
+                   QStringLiteral("Kivi heard ") + longHeard + QStringLiteral(" and writes ") + longWritten);
+        fix.insert(QStringLiteral("tip"),
+                   QStringLiteral("Kivi heard \u201c") + longHeard + QStringLiteral("\u201d and now writes ")
+                       + longWritten);
+        QVariantMap cardState;
+        cardState.insert(QStringLiteral("id"), QStringLiteral("Record.Space.Dictionary"));
+        cardState.insert(QStringLiteral("name"), QStringLiteral("Dictionary"));
+        cardState.insert(QStringLiteral("headline"), QStringLiteral("Your words"));
+        cardState.insert(QStringLiteral("sub"), QStringLiteral("Kivi spells names and phrases your way"));
+        cardState.insert(QStringLiteral("mode"), QStringLiteral("empty"));
+        cardState.insert(QStringLiteral("fixes"), QVariantList{fix});
+        cardState.insert(QStringLiteral("foot"), QStringLiteral("Add word"));
+        QQuickItem *card = createItem(engine, QStringLiteral("qrc:/record/RecordDictionaryCard.qml"),
+                                      {{QStringLiteral("cardState"), cardState}}, QSize(240, 280));
+        QVERIFY(card);
+        QQuickWindow cardWindow;
+        cardWindow.resize(240, 280);
+        cardWindow.setColor(theme.background());
+        card->setParentItem(createThemedHost(engine, cardWindow.contentItem(), 240, 280));
+        cardWindow.show();
+        QTest::qWait(40);
+        auto *cardFix = findItem(card, QStringLiteral("recordDictionaryFix0"));
+        auto *cardRight = findItem(card, QStringLiteral("recordSpaceFixRight"));
+        QVERIFY(cardFix && cardRight);
+        QCOMPARE(accessibleText(cardFix, QAccessible::Name),
+                 QStringLiteral("Kivi heard ") + longHeard + QStringLiteral(" and writes ") + longWritten);
+        QCOMPARE(cardFix->property("tip").toString(),
+                 QStringLiteral("Kivi heard \u201c") + longHeard + QStringLiteral("\u201d and now writes ")
+                     + longWritten);
+        QVERIFY(cardFix->width() <= card->width() - 16.0 + 0.5);
+        QVERIFY2(cardRight->mapToItem(card, QPointF(cardRight->width(), 0)).x() <= card->width() - 16.0 + 0.5,
+                 qPrintable(QString::number(cardRight->mapToItem(card, QPointF(cardRight->width(), 0)).x())));
+        card->setParentItem(nullptr);
+        delete card;
     }
 
     void screenshotsRenderWhenRequested() {

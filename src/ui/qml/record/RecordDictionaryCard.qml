@@ -8,7 +8,7 @@ Rectangle {
     objectName: cardState.id || "Record.Space.Dictionary"
     implicitWidth: 240
     implicitHeight: layout.implicitHeight + 32
-    radius: Math.min(16, Math.max(0, theme.radius))
+    radius: 16
     color: cardHover.hovered
            ? (theme.colors.surface2 || theme.colors.selection || theme.colors.surface1 || theme.background)
            : (theme.colors.surface1 || theme.background)
@@ -169,8 +169,8 @@ Rectangle {
             Layout.topMargin: visible ? 14 : 0
             Layout.alignment: Qt.AlignLeft
             Layout.preferredWidth: footRow.implicitWidth + 24
-            Layout.preferredHeight: visible ? 32 : 0
-            radius: Math.min(10, Math.max(0, theme.radius))
+            Layout.preferredHeight: visible ? 28 : 0
+            radius: 6
             color: footHover.hovered
                    ? (theme.light ? (theme.colors.selection || theme.colors.surface1) : (theme.colors.background || theme.background))
                    : (theme.colors.surface2 || theme.colors.selection || theme.background)

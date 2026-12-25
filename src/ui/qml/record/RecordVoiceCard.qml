@@ -8,7 +8,7 @@ Rectangle {
     objectName: cardState.id || "Record.Space.Voice"
     implicitWidth: 240
     implicitHeight: layout.implicitHeight + 32
-    radius: Math.min(16, Math.max(0, theme.radius))
+    radius: 16
     color: cardHover.hovered
            ? (theme.colors.surface2 || theme.colors.selection || theme.colors.surface1 || theme.background)
            : (theme.colors.surface1 || theme.background)
@@ -20,8 +20,8 @@ Rectangle {
     readonly property real pressedScale: 0.985
     readonly property bool pressAnimates: !reduceMotion
     readonly property color secondaryColor: theme.colors.inkSecondary || theme.colors.muted || theme.foreground
-    readonly property color bubbleFill: theme.colors.surface2 || theme.colors.selection || theme.background
-    readonly property color bubbleInk: theme.foreground
+    readonly property color bubbleFill: theme.light ? "#06070E" : "#303030"
+    readonly property color bubbleInk: theme.light ? "#FAFAFA" : "#F5F5F5"
 
     signal clicked()
     signal footClicked()
@@ -196,8 +196,8 @@ Rectangle {
             Layout.topMargin: visible ? 14 : 0
             Layout.alignment: Qt.AlignLeft
             Layout.preferredWidth: footRow.implicitWidth + 24
-            Layout.preferredHeight: visible ? 32 : 0
-            radius: Math.min(10, Math.max(0, theme.radius))
+            Layout.preferredHeight: visible ? 28 : 0
+            radius: 6
             color: footHover.hovered
                    ? (theme.light ? (theme.colors.selection || theme.colors.surface1) : (theme.colors.background || theme.background))
                    : (theme.colors.surface2 || theme.colors.selection || theme.background)

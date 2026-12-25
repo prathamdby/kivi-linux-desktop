@@ -18,7 +18,14 @@ Item {
 
     readonly property string spokenName: accessibleName.length > 0
                                           ? accessibleName
-                                          : (heard.length === 0 ? written : ("Kivi heard " + heard + " and now writes " + written))
+                                          : (heard.length === 0 ? written : ("Kivi heard " + heard + " and writes " + written))
+    readonly property real reservedWidth: heard.length > 0 ? spacing * 2 + 22 : 0
+    readonly property real slotBudget: Math.max(0, width)
+    readonly property real writtenShare: Math.max(0, Math.min(rightText.implicitWidth, slotBudget - reservedWidth))
+    readonly property real heardShare: heard.length > 0
+                                       ? Math.max(0, Math.min(heardText.implicitWidth,
+                                                              slotBudget - reservedWidth - writtenShare))
+                                       : 0
     readonly property color dangerColor: theme.colors.danger || theme.colors.red
     readonly property color secondaryColor: theme.colors.inkSecondary || theme.colors.muted || theme.foreground
     readonly property color accentInk: theme.colors.accentText || theme.accent
@@ -38,15 +45,16 @@ Item {
 
         Item {
             visible: row.heard.length > 0
-            implicitWidth: heardText.implicitWidth
+            implicitWidth: row.heardShare
             implicitHeight: Math.max(20, heardText.implicitHeight)
-            width: implicitWidth
+            width: row.heardShare
             height: implicitHeight
 
             Label {
                 id: heardText
                 objectName: "recordSpaceFixHeard"
                 anchors.verticalCenter: parent.verticalCenter
+                width: parent.width
                 text: row.heard
                 color: row.secondaryColor
                 font.pixelSize: 15
@@ -93,7 +101,9 @@ Item {
         }
 
         Label {
+            id: rightText
             objectName: "recordSpaceFixRight"
+            width: row.writtenShare
             text: row.written
             color: theme.foreground
             font.pixelSize: 15

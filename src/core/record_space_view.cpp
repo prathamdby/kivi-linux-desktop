@@ -485,7 +485,7 @@ QString recordSpaceAppLabel(const QString &appKey, const QHash<QString, QString>
 QString recordSpaceFixName(const QString &heard, const QString &right) {
     if (heard.isEmpty())
         return right;
-    return QStringLiteral("Kivi heard ") + heard + QStringLiteral(" and now writes ") + right;
+    return QStringLiteral("Kivi heard ") + heard + QStringLiteral(" and writes ") + right;
 }
 
 QString recordSpaceFixTip(const QString &heard, const QString &right) {
