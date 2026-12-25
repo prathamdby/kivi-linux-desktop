@@ -24,7 +24,26 @@ QStringList storedDictionaryCategories(const QStringList &categories);
 QStringList normalizedDictionaryCategories(const QStringList &categories);
 
 QString foldDictionaryText(const QString &text);
+
+struct DictionaryTermMeta {
+    QStringList categories;
+    int usage = 0;
+    bool labelsEditable = true;
+};
+
+// A parsed dictionary_metadata block. unavailable is true only for JSON null,
+// which is the signal to keep the previous block (DictionaryData.MetadataOf).
+struct DictionaryMetadataSnapshot {
+    bool available = false;
+    bool unavailable = false;
+    bool labelsEditable = true;
+    QHash<QString, DictionaryTermMeta> terms;
+};
+
 bool dictionaryMetadataAvailable(const QJsonObject &forest);
+DictionaryMetadataSnapshot dictionaryMetadataSnapshot(const QJsonObject &forest);
+DictionaryMetadataSnapshot dictionaryMetadataResolved(const QJsonObject &forest,
+                                                      const DictionaryMetadataSnapshot &kept);
 
 struct DictionaryItem {
     QString id;
@@ -50,6 +69,8 @@ struct DictionaryItem {
 };
 
 QVector<DictionaryItem> dictionaryItems(const QJsonObject &forest, const QStringList &importedIds = {});
+QVector<DictionaryItem> dictionaryItems(const QJsonObject &forest, const DictionaryMetadataSnapshot &metadata,
+                                        const QStringList &importedIds);
 
 struct DictionaryOrderInfo {
     QString id;
@@ -103,5 +124,19 @@ struct DictionaryRowView {
 DictionaryRowView dictionaryRowView(const DictionaryItem &item);
 
 QStringList dictionaryCategoryMenu();
+
+// Memory page sort, search and category state, including the order held while
+// metadata is missing and the reset on account change (MemoryPage.Install / Reset).
+struct DictionaryViewMemory {
+    QString query;
+    QStringList categories;
+    bool categoriesOpen = false;
+    QString order = QStringLiteral("recent");
+    QString held;
+
+    void chooseOrder(const QString &next);
+    void noteMetadata(bool available);
+    void resetAccount();
+};
 
 } // namespace Kivi

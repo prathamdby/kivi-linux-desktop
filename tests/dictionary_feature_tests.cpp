@@ -207,6 +207,18 @@ QString textOf(QQuickItem *item) {
     return item ? item->property("text").toString() : QString();
 }
 
+bool treeHasText(QQuickItem *item, const QString &text) {
+    if (!item)
+        return false;
+    if (item->property("text").toString() == text)
+        return true;
+    for (QQuickItem *child : item->childItems()) {
+        if (treeHasText(child, text))
+            return true;
+    }
+    return false;
+}
+
 } // namespace
 
 class DictionaryFeatureTests : public QObject {
@@ -257,7 +269,7 @@ private slots:
         QVERIFY(namma->taught());
         QCOMPARE(namma->usage, 5);
         QVERIFY(canon->readOnly);
-        QVERIFY(!canon->labelsEditable);
+        QVERIFY(canon->labelsEditable);
         QCOMPARE(canon->scopeNames, strings({QStringLiteral("Acme team")}));
         QCOMPARE(tea->origin, QStringLiteral("kivi"));
         QVERIFY(tea->learned());
@@ -290,9 +302,23 @@ private slots:
         QVERIFY(found);
         forest.insert(QStringLiteral("dictionary_metadata"), QJsonObject{{QStringLiteral("version"), 2}});
         QVERIFY(!dictionaryMetadataAvailable(forest));
+        QVERIFY(!dictionaryMetadataSnapshot(forest).unavailable);
         items = dictionaryItems(forest);
         for (const DictionaryItem &item : items)
+            QVERIFY(item.labelsEditable);
+        QJsonObject versionTwo = makeForest().value(QStringLiteral("dictionary_metadata")).toObject();
+        versionTwo.insert(QStringLiteral("version"), 2);
+        forest.insert(QStringLiteral("dictionary_metadata"), versionTwo);
+        QVERIFY(dictionaryMetadataAvailable(forest));
+        QVERIFY(!dictionaryMetadataSnapshot(forest).labelsEditable);
+        items = dictionaryItems(forest);
+        for (const DictionaryItem &item : items) {
             QVERIFY(!item.labelsEditable);
+            if (item.id == QLatin1String("w2")) {
+                QCOMPARE(item.usage, 9);
+                QCOMPARE(item.categories, strings({QStringLiteral("people")}));
+            }
+        }
         QCOMPARE(effectiveDictionaryOrder(QStringLiteral("frequent"), false), QStringLiteral("recent"));
         QCOMPARE(effectiveDictionaryOrder(QStringLiteral("frequent"), true), QStringLiteral("frequent"));
         QCOMPARE(effectiveDictionaryOrder(QStringLiteral("alphabetical"), false), QStringLiteral("alphabetical"));
@@ -488,8 +514,29 @@ private slots:
 
         auto *search = findItem(toolbar, QStringLiteral("dictionarySearch"));
         QVERIFY(search);
-        QCOMPARE(search->property("placeholderText").toString(), QStringLiteral("Search words"));
+        QCOMPARE(search->property("placeholderText").toString(), QString());
         QCOMPARE(accessibleText(search, QAccessible::Name), QStringLiteral("Search dictionary"));
+        auto *clear = findItem(toolbar, QStringLiteral("dictionarySearchClear"));
+        QVERIFY(clear && clear->isVisible());
+        QCOMPARE(accessibleText(clear, QAccessible::Name), QStringLiteral("Clear search"));
+        auto *clearGlyph = qobject_cast<QQuickItem *>(clear->property("contentItem").value<QObject *>());
+        QVERIFY(clearGlyph);
+        QVERIFY(clearGlyph->width() >= 8);
+        QVERIFY(clearGlyph->height() >= 8);
+        const QPointF glyphInSearch = clearGlyph->mapToItem(search, 0, 0);
+        QVERIFY(glyphInSearch.x() >= 8);
+        QVERIFY(glyphInSearch.y() >= 0);
+        QVERIFY(glyphInSearch.x() + clearGlyph->width() <= search->width());
+        QVERIFY(glyphInSearch.y() + clearGlyph->height() <= search->height());
+        QSignalSpy clearSpy(toolbar, SIGNAL(queryEdited(QString)));
+        QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier,
+                          clear->mapToScene(QPointF(clear->width() / 2, clear->height() / 2)).toPoint());
+        QCOMPARE(clearSpy.count(), 1);
+        QCOMPARE(clearSpy.at(0).at(0).toString(), QString());
+        toolbar->setProperty("query", QString());
+        QTest::qWait(20);
+        QCOMPARE(search->property("placeholderText").toString(), QStringLiteral("Search words"));
+        QVERIFY(!clear->isVisible());
 
         auto *sort = findItem(toolbar, QStringLiteral("dictionarySortPill"));
         QVERIFY(sort);
@@ -497,7 +544,21 @@ private slots:
 
         auto *allWords = findItem(toolbar, QStringLiteral("dictionaryAllWords"));
         QVERIFY(allWords);
-        QCOMPARE(textOf(allWords), QStringLiteral("All words"));
+        QCOMPARE(textOf(allWords), QStringLiteral("All words  0"));
+        QCOMPARE(accessibleText(sort, QAccessible::Name), QStringLiteral("Sort words"));
+        const QVariantList sortOptions = toolbar->property("sortOptions").toList();
+        QCOMPARE(sortOptions.size(), 5);
+        QCOMPARE(sortOptions.at(0).toMap().value(QStringLiteral("id")).toString(), QStringLiteral("recent"));
+        QCOMPARE(sortOptions.at(1).toMap().value(QStringLiteral("id")).toString(), QStringLiteral("alphabetical"));
+        QCOMPARE(sortOptions.at(1).toMap().value(QStringLiteral("title")).toString(), QStringLiteral("A–Z"));
+        QCOMPARE(sortOptions.at(2).toMap().value(QStringLiteral("id")).toString(), QStringLiteral("frequent"));
+        QVERIFY(sortOptions.at(2).toMap().value(QStringLiteral("enabled")).toBool());
+        toolbar->setProperty("metadataAvailable", false);
+        const QVariantList disabledOrders = toolbar->property("sortOptions").toList();
+        QVERIFY(disabledOrders.at(1).toMap().value(QStringLiteral("enabled")).toBool());
+        QVERIFY(!disabledOrders.at(2).toMap().value(QStringLiteral("enabled")).toBool());
+        QVERIFY(!disabledOrders.at(3).toMap().value(QStringLiteral("enabled")).toBool());
+        QVERIFY(!disabledOrders.at(4).toMap().value(QStringLiteral("enabled")).toBool());
         QSignalSpy allSpy(toolbar, SIGNAL(allWordsRequested()));
         QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier,
                           allWords->mapToScene(QPointF(allWords->width() / 2, allWords->height() / 2)).toPoint());
@@ -621,8 +682,249 @@ private slots:
         QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier,
                           close->mapToScene(QPointF(close->width() / 2, close->height() / 2)).toPoint());
         QCOMPARE(closeSpy.count(), 1);
+        auto *description = findItem(card, QStringLiteral("dictionaryDescriptionField"));
+        QVERIFY(description);
+        QCOMPARE(description->property("placeholderText").toString(), QString());
+        QCOMPARE(description->property("text").toString(), QStringLiteral("team writing guide"));
+        QVERIFY(description->property("topPadding").toDouble() >= 8);
+        auto *noteText = findItem(description, QStringLiteral("dictionaryDescriptionText"));
+        QVERIFY(noteText);
+        QVERIFY(noteText->y() >= 6);
+        QVERIFY(noteText->y() + noteText->height() <= description->height());
+        QCOMPARE(textOf(noteText), QStringLiteral("team writing guide"));
+        QVERIFY(!treeHasText(card, QStringLiteral("No description")));
+        QVERIFY(!treeHasText(card, QStringLiteral("No wrong forms yet.")));
+        card->setProperty("item", QVariantMap{});
+        QTest::qWait(30);
+        QCOMPARE(description->property("placeholderText").toString(), QStringLiteral("e.g. my teammate"));
+        auto *preview = findItem(card, QStringLiteral("dictionaryCardPreview"));
+        QVERIFY(preview);
+        QCOMPARE(accessibleText(preview, QAccessible::Name),
+                 QStringLiteral("Kivi writes Aaditya instead of Aditya"));
+        termField = findItem(card, QStringLiteral("dictionaryTermField"));
+        QCOMPARE(termField->property("placeholderText").toString(), QStringLiteral("e.g. Aaditya"));
         card->setParentItem(nullptr);
         delete card;
+    }
+
+    void sourceGaps() {
+        const QVector<DictionaryOrderInfo> orders = dictionaryOrders();
+        QCOMPARE(orders.at(0).id, QStringLiteral("recent"));
+        QCOMPARE(orders.at(1).id, QStringLiteral("alphabetical"));
+        QCOMPARE(orders.at(2).id, QStringLiteral("frequent"));
+        QCOMPARE(orders.at(3).id, QStringLiteral("taught"));
+        QCOMPARE(orders.at(4).id, QStringLiteral("learned"));
+
+        const QVector<DictionaryItem> wide{
+            DictionaryItem::fromVariantMap({{QStringLiteral("id"), QStringLiteral("ten")},
+                                            {QStringLiteral("term"), QStringLiteral("A10")}}),
+            DictionaryItem::fromVariantMap({{QStringLiteral("id"), QStringLiteral("full")},
+                                            {QStringLiteral("term"), QStringLiteral("A\uFF12")}}),
+            DictionaryItem::fromVariantMap({{QStringLiteral("id"), QStringLiteral("b")},
+                                            {QStringLiteral("term"), QStringLiteral("cafe")}}),
+            DictionaryItem::fromVariantMap({{QStringLiteral("id"), QStringLiteral("a")},
+                                            {QStringLiteral("term"), QStringLiteral("Café")}}),
+        };
+        DictionaryFilter filter;
+        filter.order = QStringLiteral("alphabetical");
+        const auto sorted = applyDictionaryFilter(wide, filter);
+        QStringList ids;
+        for (const DictionaryItem &item : sorted.rows)
+            ids.append(item.id);
+        QCOMPARE(ids, strings({QStringLiteral("ten"), QStringLiteral("full"), QStringLiteral("a"),
+                               QStringLiteral("b")}));
+
+        QJsonObject forest = makeForest();
+        const QVector<DictionaryItem> imported = dictionaryItems(forest, strings({QStringLiteral("W4")}));
+        bool sawImported = false;
+        for (const DictionaryItem &item : imported) {
+            if (item.id == QLatin1String("w4")) {
+                sawImported = true;
+                QVERIFY(item.imported);
+            }
+        }
+        QVERIFY(sawImported);
+
+        QJsonArray trees = forest.value(QStringLiteral("trees")).toArray();
+        QJsonObject suppression = trees.at(2).toObject();
+        QJsonObject suppressionNode = suppression.value(QStringLiteral("node")).toObject();
+        suppressionNode.insert(QStringLiteral("id"), QStringLiteral("sup-1"));
+        suppressionNode.insert(QStringLiteral("kind"), QStringLiteral("suppression"));
+        suppressionNode.insert(QStringLiteral("canonical_words"), QStringLiteral("Hidden kind"));
+        suppression.insert(QStringLiteral("node"), suppressionNode);
+        trees.append(suppression);
+        QJsonObject unstated = trees.at(3).toObject();
+        QJsonObject unstatedNode = unstated.value(QStringLiteral("node")).toObject();
+        unstatedNode.insert(QStringLiteral("id"), QStringLiteral("no-state"));
+        unstatedNode.remove(QStringLiteral("state"));
+        unstatedNode.insert(QStringLiteral("canonical_words"), QStringLiteral("No state"));
+        unstatedNode.insert(QStringLiteral("origin"), QStringLiteral("Kivi"));
+        unstated.insert(QStringLiteral("node"), unstatedNode);
+        trees.append(unstated);
+        forest.insert(QStringLiteral("trees"), trees);
+        const QVector<DictionaryItem> extra = dictionaryItems(forest);
+        bool sawSuppression = false;
+        for (const DictionaryItem &item : extra) {
+            QVERIFY(item.id != QLatin1String("no-state"));
+            if (item.id == QLatin1String("sup-1")) {
+                sawSuppression = true;
+                QCOMPARE(item.term, QStringLiteral("Hidden kind"));
+            }
+        }
+        QVERIFY(sawSuppression);
+
+        QJsonObject titled = makeForest();
+        QJsonArray titledTrees = titled.value(QStringLiteral("trees")).toArray();
+        QJsonObject titledTree = titledTrees.at(1).toObject();
+        QJsonObject titledNode = titledTree.value(QStringLiteral("node")).toObject();
+        titledNode.insert(QStringLiteral("origin"), QStringLiteral("Kivi"));
+        titledTree.insert(QStringLiteral("node"), titledNode);
+        titledTrees[1] = titledTree;
+        titled.insert(QStringLiteral("trees"), titledTrees);
+        for (const DictionaryItem &item : dictionaryItems(titled)) {
+            if (item.id == QLatin1String("w2")) {
+                QVERIFY(!item.learned());
+                QVERIFY(!item.taught());
+            }
+        }
+
+        QJsonObject emptyScope{{QStringLiteral("scope_catalog"), forest.value(QStringLiteral("scope_catalog"))},
+                               {QStringLiteral("trees"), QJsonArray{QJsonObject{
+                                   {QStringLiteral("node"), QJsonObject{
+                                       {QStringLiteral("id"), QStringLiteral("blank-scope")},
+                                       {QStringLiteral("canonical_words"), QStringLiteral("Blank")},
+                                       {QStringLiteral("description"), QString()},
+                                       {QStringLiteral("origin"), QStringLiteral("manual")},
+                                       {QStringLiteral("state"), QStringLiteral("active")},
+                                       {QStringLiteral("created_at"), QStringLiteral("2026-01-01T00:00:00Z")},
+                                       {QStringLiteral("scopes"), QJsonArray{QJsonObject{{QStringLiteral("scope_node_id"), QString()}}}}}},
+                                   {QStringLiteral("aliases"), QJsonArray{}},
+                                   {QStringLiteral("children"), QJsonArray{}}}}}};
+        QCOMPARE(dictionaryItems(emptyScope).at(0).readOnly, true);
+        QVERIFY(memoryTermIsReadOnly(emptyScope, QStringLiteral("blank-scope")));
+
+        QJsonObject metadata = makeForest().value(QStringLiteral("dictionary_metadata")).toObject();
+        QJsonArray terms = metadata.value(QStringLiteral("terms")).toArray();
+        terms.append(QJsonObject{{QStringLiteral("object_id"), QStringLiteral("w2")},
+                                 {QStringLiteral("categories"), QJsonArray{QStringLiteral("places")}},
+                                 {QStringLiteral("usage_count"), 99}});
+        terms.append(QJsonObject{{QStringLiteral("object_id"), QStringLiteral("bad-cat")},
+                                 {QStringLiteral("categories"), QJsonArray{QStringLiteral("people"), 1}},
+                                 {QStringLiteral("usage_count"), 4}});
+        terms.append(QJsonObject{{QStringLiteral("object_id"), QStringLiteral("unknown-cat")},
+                                 {QStringLiteral("categories"), QJsonArray{QStringLiteral("people"), QString()}},
+                                 {QStringLiteral("usage_count"), -3}});
+        metadata.insert(QStringLiteral("terms"), terms);
+        metadata.remove(QStringLiteral("version"));
+        QJsonObject parsedForest = makeForest();
+        parsedForest.insert(QStringLiteral("dictionary_metadata"), metadata);
+        QJsonArray parsedTrees = parsedForest.value(QStringLiteral("trees")).toArray();
+        QJsonObject unknownTree = parsedTrees.at(0).toObject();
+        QJsonObject unknownNode = unknownTree.value(QStringLiteral("node")).toObject();
+        unknownNode.insert(QStringLiteral("id"), QStringLiteral("unknown-cat"));
+        unknownTree.insert(QStringLiteral("node"), unknownNode);
+        parsedTrees.append(unknownTree);
+        QJsonObject badTree = parsedTrees.at(0).toObject();
+        QJsonObject badNode = badTree.value(QStringLiteral("node")).toObject();
+        badNode.insert(QStringLiteral("id"), QStringLiteral("bad-cat"));
+        badTree.insert(QStringLiteral("node"), badNode);
+        parsedTrees.append(badTree);
+        parsedForest.insert(QStringLiteral("trees"), parsedTrees);
+        QVERIFY(dictionaryMetadataSnapshot(parsedForest).labelsEditable);
+        for (const DictionaryItem &item : dictionaryItems(parsedForest)) {
+            if (item.id == QLatin1String("w2")) {
+                QCOMPARE(item.usage, 9);
+                QCOMPARE(item.categories, strings({QStringLiteral("people")}));
+            }
+            if (item.id == QLatin1String("bad-cat")) {
+                QVERIFY(item.labelsEditable);
+                QCOMPARE(item.categories, strings({QStringLiteral("other")}));
+                QCOMPARE(item.usage, 4);
+            }
+            if (item.id == QLatin1String("unknown-cat")) {
+                QVERIFY(!item.labelsEditable);
+                QCOMPARE(item.usage, 0);
+            }
+        }
+
+        const DictionaryMetadataSnapshot kept = dictionaryMetadataSnapshot(makeForest());
+        QJsonObject dropped = makeForest();
+        dropped.insert(QStringLiteral("dictionary_metadata"), QJsonValue::Null);
+        QVERIFY(dictionaryMetadataSnapshot(dropped).unavailable);
+        QVERIFY(!dictionaryMetadataSnapshot(dropped).available);
+        const DictionaryMetadataSnapshot remembered = dictionaryMetadataResolved(dropped, kept);
+        QVERIFY(remembered.available);
+        QCOMPARE(remembered.terms.value(QStringLiteral("w2")).usage, 9);
+        const QVector<DictionaryItem> rememberedItems = dictionaryItems(dropped, remembered, {});
+        bool rememberedUsage = false;
+        for (const DictionaryItem &item : rememberedItems) {
+            if (item.id == QLatin1String("w2")) {
+                rememberedUsage = true;
+                QCOMPARE(item.usage, 9);
+            }
+        }
+        QVERIFY(rememberedUsage);
+        QJsonObject absent = makeForest();
+        absent.remove(QStringLiteral("dictionary_metadata"));
+        QVERIFY(!dictionaryMetadataResolved(absent, kept).available);
+
+        DictionaryViewMemory memory;
+        memory.order = QStringLiteral("frequent");
+        memory.query = QStringLiteral("nama");
+        memory.categories = strings({QStringLiteral("places")});
+        memory.categoriesOpen = true;
+        memory.noteMetadata(false);
+        QCOMPARE(memory.order, QStringLiteral("recent"));
+        QCOMPARE(memory.held, QStringLiteral("frequent"));
+        memory.noteMetadata(true);
+        QCOMPARE(memory.order, QStringLiteral("frequent"));
+        QVERIFY(memory.held.isEmpty());
+        memory.noteMetadata(false);
+        memory.chooseOrder(QStringLiteral("alphabetical"));
+        QVERIFY(memory.held.isEmpty());
+        memory.noteMetadata(true);
+        QCOMPARE(memory.order, QStringLiteral("alphabetical"));
+        memory.resetAccount();
+        QCOMPARE(memory.query, QString());
+        QVERIFY(memory.categories.isEmpty());
+        QVERIFY(!memory.categoriesOpen);
+        QCOMPARE(memory.order, QStringLiteral("recent"));
+        QVERIFY(memory.held.isEmpty());
+
+        QJsonObject guarded = makeForest();
+        QJsonArray guardedTrees = guarded.value(QStringLiteral("trees")).toArray();
+        QJsonObject teamTree = guardedTrees.at(4).toObject();
+        teamTree.insert(QStringLiteral("aliases"), QJsonArray{QJsonObject{
+            {QStringLiteral("id"), QStringLiteral("team-alias")},
+            {QStringLiteral("heard_form"), QStringLiteral("cannon")},
+            {QStringLiteral("alias_source"), QStringLiteral("user")}}});
+        guardedTrees[4] = teamTree;
+        QJsonObject personalTree = guardedTrees.at(0).toObject();
+        QJsonArray personalAliases = personalTree.value(QStringLiteral("aliases")).toArray();
+        personalAliases.append(QJsonObject{{QStringLiteral("id"), QStringLiteral("personal-alias")},
+                                           {QStringLiteral("heard_form"), QStringLiteral("extra")},
+                                           {QStringLiteral("alias_source"), QStringLiteral("user")}});
+        personalTree.insert(QStringLiteral("aliases"), personalAliases);
+        guardedTrees[0] = personalTree;
+        guarded.insert(QStringLiteral("trees"), guardedTrees);
+        guarded.insert(QStringLiteral("tombstones"), QJsonArray{
+            QJsonObject{{QStringLiteral("id"), QStringLiteral("tomb-team")},
+                        {QStringLiteral("scopes"), QJsonArray{QJsonObject{{QStringLiteral("scope_node_id"), QStringLiteral("scope-team")}}}}},
+            QJsonObject{{QStringLiteral("id"), QStringLiteral("tomb-personal")},
+                        {QStringLiteral("scopes"), QJsonArray{QJsonObject{{QStringLiteral("scope_node_id"), QStringLiteral("scope-everywhere")}}}}},
+        });
+        const MemoryGuardResult aliasTeam = checkMemoryMutation(guarded, QStringLiteral("team-alias"), QStringLiteral("alias"));
+        QVERIFY(!aliasTeam.allowed);
+        QCOMPARE(aliasTeam.error, QStringLiteral("Your team shares this term. You can’t change it here."));
+        const MemoryGuardResult aliasPersonal = checkMemoryMutation(guarded, QStringLiteral("personal-alias"), QStringLiteral("alias"));
+        QVERIFY(aliasPersonal.allowed);
+        const MemoryGuardResult restoreTeam = checkMemoryMutation(guarded, QStringLiteral("tomb-team"), QStringLiteral("restore"));
+        QVERIFY(!restoreTeam.allowed);
+        const MemoryGuardResult restorePersonal = checkMemoryMutation(guarded, QStringLiteral("tomb-personal"), QStringLiteral("restore"));
+        QVERIFY(restorePersonal.allowed);
+        const MemoryGuardResult restoreMissing = checkMemoryMutation(guarded, QStringLiteral("tomb-missing"), QStringLiteral("restore"));
+        QVERIFY(!restoreMissing.allowed);
+        QCOMPARE(restoreMissing.error, QStringLiteral("The term no longer exists."));
     }
 
     void screenshotsRenderWhenRequested() {
@@ -643,7 +945,8 @@ private slots:
                                               {QStringLiteral("order"), QStringLiteral("recent")},
                                               {QStringLiteral("categoryCounts"), counts},
                                               {QStringLiteral("selectedCategories"), strings({QStringLiteral("places")})},
-                                              {QStringLiteral("categoriesOpen"), true}},
+                                              {QStringLiteral("categoriesOpen"), true},
+                                              {QStringLiteral("allCount"), 6}},
                                              QSize(900, 110));
             QVERIFY(toolbar);
             QQuickWindow window;
@@ -692,11 +995,13 @@ private slots:
             QQuickWindow cardWindow;
             cardWindow.resize(352, 620);
             cardWindow.setColor(theme.background());
-            card->setParentItem(createThemedHost(engine, cardWindow.contentItem(), 352, 620));
+            QQuickItem *cardHost = createThemedHost(engine, cardWindow.contentItem(), 352, 620);
+            card->setParentItem(cardHost);
             cardWindow.show();
             QTest::qWait(100);
             const int fullHeight = qMax(620, qCeil(card->implicitHeight()));
             cardWindow.resize(352, fullHeight);
+            cardHost->setHeight(fullHeight);
             card->setHeight(fullHeight);
             QTest::qWait(60);
             QVERIFY(cardWindow.grabWindow().save(QStringLiteral("%1/dictionary/DictionaryReadOnlyCard-%2.png").arg(dir, mode)));

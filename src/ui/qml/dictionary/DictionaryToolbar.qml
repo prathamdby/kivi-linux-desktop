@@ -12,16 +12,31 @@ Item {
 
     property string query: ""
     property string order: "recent"
+    property int allCount: 0
+    property bool metadataAvailable: true
     property var categoryCounts: ({})
     property var selectedCategories: []
     property bool categoriesOpen: false
     property var orders: [
         { id: "recent", title: "Recently added" },
-        { id: "frequent", title: "Frequently used" },
         { id: "alphabetical", title: "A–Z" },
+        { id: "frequent", title: "Frequently used" },
         { id: "taught", title: "Taught by you" },
         { id: "learned", title: "Learned by Kivi" }
     ]
+    readonly property var sortOptions: {
+        const out = []
+        for (let i = 0; i < orders.length; ++i) {
+            const id = orders[i].id
+            const needsMetadata = id === "frequent" || id === "taught" || id === "learned"
+            out.push({
+                id: id,
+                title: orders[i].title,
+                enabled: !needsMetadata || metadataAvailable
+            })
+        }
+        return out
+    }
     readonly property var categoryInfo: [
         { wire: "people", label: "People", about: "Names of people, fictional characters, bots, and AI assistants." },
         { wire: "entities", label: "Entities", about: "Organizations, products, projects, and named works such as documents and courses." },
@@ -67,19 +82,52 @@ Item {
             Layout.fillWidth: true
             spacing: 10
 
-            TextField {
-                id: searchField
-                objectName: "dictionarySearch"
+            Item {
                 Layout.preferredWidth: 340
                 Layout.minimumWidth: 180
                 Layout.preferredHeight: 40
-                placeholderText: "Search words"
-                Accessible.name: "Search dictionary"
-                text: toolbar.query
-                selectByMouse: true
-                Material.roundedScale: theme.radius
-                font.pixelSize: 14
-                onTextEdited: toolbar.queryEdited(text)
+
+                TextField {
+                    id: searchField
+                    objectName: "dictionarySearch"
+                    anchors.fill: parent
+                    placeholderText: text.length > 0 ? "" : "Search words"
+                    placeholderTextColor: theme.colors.inkTertiary || theme.colors.muted || theme.foreground
+                    Accessible.name: "Search dictionary"
+                    text: toolbar.query
+                    selectByMouse: true
+                    Material.roundedScale: theme.radius
+                    font.pixelSize: 14
+                    leftPadding: 12
+                    rightPadding: clearSearch.visible ? 36 : 12
+                    onTextEdited: toolbar.queryEdited(text)
+                }
+
+                Button {
+                    id: clearSearch
+                    objectName: "dictionarySearchClear"
+                    z: 2
+                    visible: toolbar.query.length > 0
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.rightMargin: 6
+                    width: 24
+                    height: 24
+                    padding: 0
+                    leftPadding: 0
+                    rightPadding: 0
+                    topPadding: 0
+                    bottomPadding: 0
+                    leftInset: 0
+                    rightInset: 0
+                    topInset: 0
+                    bottomInset: 0
+                    flat: true
+                    font.pixelSize: 16
+                    text: "×"
+                    Accessible.name: "Clear search"
+                    onClicked: toolbar.queryEdited("")
+                }
             }
 
             Item { Layout.fillWidth: true }
@@ -90,7 +138,8 @@ Item {
                 implicitHeight: 40
                 flat: true
                 text: toolbar.orderTitle(toolbar.order) + " ▾"
-                Accessible.name: "Sort words: " + toolbar.orderTitle(toolbar.order)
+                Accessible.name: "Sort words"
+                Accessible.description: toolbar.orderTitle(toolbar.order)
                 Material.roundedScale: theme.radius
                 onClicked: sortPopup.opened ? sortPopup.close() : sortPopup.open()
             }
@@ -100,7 +149,7 @@ Item {
                 objectName: "dictionaryAllWords"
                 implicitHeight: 40
                 flat: true
-                text: "All words"
+                text: "All words  " + toolbar.allCount
                 highlighted: toolbar.selectedCategories.length === 0
                 Material.roundedScale: theme.radius
                 Accessible.name: "All words"
@@ -156,7 +205,7 @@ Item {
                     ToolTip.visible: hover.hovered
                     ToolTip.delay: 400
                     Accessible.role: Accessible.Button
-                    Accessible.name: modelData.label + ", " + pill.count + " words"
+                    Accessible.name: modelData.label
                     Accessible.description: modelData.about
                     Accessible.checkable: true
                     Accessible.checked: active
@@ -188,11 +237,13 @@ Item {
         contentItem: ColumnLayout {
             spacing: 2
             Repeater {
-                model: toolbar.orders
+                model: toolbar.sortOptions
                 delegate: Button {
+                    objectName: "dictionarySortOption_" + modelData.id
                     Layout.fillWidth: true
                     implicitHeight: 34
                     flat: true
+                    enabled: modelData.enabled
                     text: (toolbar.order === modelData.id ? "✓  " : "    ") + modelData.title
                     Accessible.name: modelData.title
                     Accessible.checkable: true

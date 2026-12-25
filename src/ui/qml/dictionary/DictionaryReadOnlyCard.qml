@@ -34,7 +34,7 @@ Rectangle {
     readonly property var categories: item && item.categories && item.categories.length > 0
                                       ? item.categories : ["other"]
     readonly property bool labelsEditable: item && item.labelsEditable !== undefined ? item.labelsEditable : true
-    readonly property string heardPreview: forms.length > 0 ? forms[0] : (term.length > 0 ? term.toLowerCase() : "Aaditya")
+    readonly property string heardPreview: forms.length > 0 ? forms[0] : (term.length > 0 ? term.toLowerCase() : "Aditya")
     readonly property string writtenPreview: term.length > 0 ? term : "Aaditya"
 
     signal closeRequested()
@@ -162,10 +162,6 @@ Rectangle {
                         elide: Text.ElideRight
                     }
                 }
-                Label {
-                    text: "Play again"
-                    visible: false
-                }
             }
         }
 
@@ -186,7 +182,8 @@ Rectangle {
                 readOnly: true
                 focusPolicy: Qt.NoFocus
                 enabled: false
-                Accessible.name: "Write it like this"
+                placeholderText: text.length > 0 ? "" : "e.g. Aaditya"
+                Accessible.name: "Write it like this, required"
                 Material.roundedScale: theme.radius
                 font.pixelSize: 14
                 opacity: 1.0
@@ -225,12 +222,7 @@ Rectangle {
                         }
                     }
                 }
-                Label {
-                    visible: card.forms.length === 0
-                    text: "No wrong forms yet."
-                    color: theme.colors.inkTertiary || theme.colors.muted || theme.foreground
-                    font.pixelSize: 12
-                }
+
             }
         }
 
@@ -245,23 +237,35 @@ Rectangle {
                 font.weight: Font.Medium
             }
             Rectangle {
+                id: noteArea
+                objectName: "dictionaryDescriptionField"
+                property string text: card.note
+                property string placeholderText: text.length > 0 ? "" : "e.g. my teammate"
+                property real topPadding: 10
+                property real leftPadding: 12
                 Layout.fillWidth: true
-                implicitHeight: Math.max(64, noteArea.implicitHeight + 20)
+                implicitHeight: Math.max(64, noteText.implicitHeight + topPadding + 10)
                 radius: Math.min(8, theme.radius)
                 color: theme.colors.surface2 || theme.background
                 border.width: 1
                 border.color: theme.colors.hairline || theme.colors.border1 || theme.colors.selection
+                clip: true
+                Accessible.role: Accessible.EditableText
+                Accessible.name: "Description"
+                Accessible.readOnly: true
+
                 Label {
-                    id: noteArea
-                    anchors.fill: parent
-                    anchors.margins: 10
-                    text: card.note.length > 0 ? card.note : "No description"
-                    color: card.note.length > 0
+                    id: noteText
+                    objectName: "dictionaryDescriptionText"
+                    x: noteArea.leftPadding
+                    y: noteArea.topPadding
+                    width: parent.width - noteArea.leftPadding - 12
+                    text: noteArea.text.length > 0 ? noteArea.text : noteArea.placeholderText
+                    color: noteArea.text.length > 0
                            ? theme.foreground
                            : (theme.colors.inkTertiary || theme.colors.muted || theme.foreground)
-                    font.pixelSize: 13
                     wrapMode: Text.Wrap
-                    Accessible.name: "Description"
+                    font.pixelSize: 13
                 }
             }
         }

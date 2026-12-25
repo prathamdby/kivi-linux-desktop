@@ -2,11 +2,12 @@
 
 #include <QJsonArray>
 #include <QJsonValue>
+#include <QLocale>
 #include <QRegularExpression>
 #include <QSet>
-#include <QUrl>
 
 #include <algorithm>
+#include <cmath>
 #include <functional>
 #include <limits>
 
@@ -19,11 +20,6 @@ bool isKnownCategory(const QString &wire) {
         if (category.wire == wire)
             return true;
     return false;
-}
-
-QString parseWireCategory(const QJsonValue &value) {
-    const QString wire = value.toString().trimmed();
-    return isKnownCategory(wire) ? wire : QString();
 }
 
 QDateTime parseAddedAt(const QString &value) {
@@ -58,90 +54,156 @@ QStringList scopeNamesOf(const QJsonValue &scopesValue, const QHash<QString, QSt
     return names;
 }
 
-QString foldCaseWidth(const QString &text) {
+bool asciiDigit(QChar ch) {
+    return ch.unicode() < 128 && ch.isDigit();
+}
+
+// Text runs use IgnoreCase | IgnoreNonSpace | IgnoreWidth, not a full compatibility fold.
+// Fullwidth digits must stay text: IsAsciiDigit does not treat them as numbers.
+QString foldCompareSlice(const QString &text) {
     const QString decomposed = text.normalized(QString::NormalizationForm_KD);
     QString out;
     out.reserve(decomposed.size());
-    for (const QChar ch : decomposed) {
+    for (QChar ch : decomposed) {
         if (ch.category() == QChar::Mark_NonSpacing)
             continue;
-        out.append((ch == QChar(0x2018) || ch == QChar(0x2019)) ? QLatin1Char('\'') : ch);
+        const ushort code = ch.unicode();
+        if (code >= 0xFF01 && code <= 0xFF5E)
+            ch = QChar(static_cast<ushort>(code - 0xFEE0));
+        else if (code == 0x3000)
+            ch = QLatin1Char(' ');
+        out.append(ch);
     }
-    return out.normalized(QString::NormalizationForm_KC).toLower();
+    return QLocale::c().toLower(out);
+}
+
+QString trimLeadingZeros(const QString &digits) {
+    int index = 0;
+    while (index < digits.size() && digits.at(index) == QLatin1Char('0'))
+        ++index;
+    return digits.mid(index);
 }
 
 int naturalCompare(const QString &left, const QString &right) {
-    const QString a = foldCaseWidth(left);
-    const QString b = foldCaseWidth(right);
     int i = 0;
     int j = 0;
-    while (i < a.size() && j < b.size()) {
-        if (a.at(i).isDigit() && b.at(j).isDigit() && a.at(i).unicode() < 128 && b.at(j).unicode() < 128) {
-            int ai = i;
-            int bj = j;
-            while (i < a.size() && a.at(i).unicode() < 128 && a.at(i).isDigit())
+    while (i < left.size() && j < right.size()) {
+        if (asciiDigit(left.at(i)) && asciiDigit(right.at(j))) {
+            const int ai = i;
+            const int bj = j;
+            while (i < left.size() && asciiDigit(left.at(i)))
                 ++i;
-            while (j < b.size() && b.at(j).unicode() < 128 && b.at(j).isDigit())
+            while (j < right.size() && asciiDigit(right.at(j)))
                 ++j;
-            QString an = a.mid(ai, i - ai);
-            QString bn = b.mid(bj, j - bj);
-            while (an.size() > 1 && an.startsWith(QLatin1Char('0')))
-                an.remove(0, 1);
-            while (bn.size() > 1 && bn.startsWith(QLatin1Char('0')))
-                bn.remove(0, 1);
+            const QString an = trimLeadingZeros(left.mid(ai, i - ai));
+            const QString bn = trimLeadingZeros(right.mid(bj, j - bj));
             if (an.size() != bn.size())
                 return an.size() < bn.size() ? -1 : 1;
-            const int cmp = an.compare(bn);
+            const int cmp = QString::compare(an, bn, Qt::CaseSensitive);
             if (cmp != 0)
                 return cmp;
             continue;
         }
         int ai = i;
         int bj = j;
-        while (ai < a.size() && !(a.at(ai).unicode() < 128 && a.at(ai).isDigit()))
+        while (ai < left.size() && !asciiDigit(left.at(ai)))
             ++ai;
-        while (bj < b.size() && !(b.at(bj).unicode() < 128 && b.at(bj).isDigit()))
+        while (bj < right.size() && !asciiDigit(right.at(bj)))
             ++bj;
-        const int cmp = QString::compare(a.mid(i, ai - i), b.mid(j, bj - j));
+        const int cmp = QString::compare(foldCompareSlice(left.mid(i, ai - i)),
+                                         foldCompareSlice(right.mid(j, bj - j)), Qt::CaseSensitive);
         if (cmp != 0)
             return cmp;
         i = ai;
         j = bj;
     }
-    return (a.size() - i) - (b.size() - j);
+    return (left.size() - i) - (right.size() - j);
 }
 
 bool lessById(const DictionaryItem &a, const DictionaryItem &b) {
     return a.id < b.id;
 }
 
-struct ParsedMetadata {
-    bool available = false;
-    bool labelsEditable = true;
-    QHash<QString, QJsonObject> terms;
-};
+int clampedUsage(const QJsonValue &value) {
+    if (!value.isDouble())
+        return 0;
+    const double number = value.toDouble();
+    if (!std::isfinite(number) || std::floor(number) != number || number < 0)
+        return 0;
+    if (number > static_cast<double>(std::numeric_limits<int>::max()))
+        return std::numeric_limits<int>::max();
+    return static_cast<int>(number);
+}
 
-ParsedMetadata parseMetadata(const QJsonObject &forest) {
-    ParsedMetadata metadata;
+DictionaryTermMeta parseTermMeta(const QJsonObject &term) {
+    DictionaryTermMeta meta;
+    QStringList raw;
+    bool wipe = false;
+    const QJsonValue categories = term.value(QStringLiteral("categories"));
+    if (categories.isArray()) {
+        for (const QJsonValue &categoryValue : categories.toArray()) {
+            if (!categoryValue.isString()) {
+                wipe = true;
+                break;
+            }
+            raw.append(categoryValue.toString());
+        }
+    }
+    if (wipe)
+        raw.clear();
+    QStringList unknown;
+    for (const QString &wire : raw) {
+        if (wire == QLatin1String("other"))
+            continue;
+        if (isKnownCategory(wire)) {
+            if (!meta.categories.contains(wire))
+                meta.categories.append(wire);
+        } else {
+            unknown.append(wire);
+        }
+    }
+    meta.labelsEditable = unknown.isEmpty();
+    meta.usage = clampedUsage(term.value(QStringLiteral("usage_count")));
+    return meta;
+}
+
+DictionaryMetadataSnapshot parseMetadata(const QJsonObject &forest) {
+    DictionaryMetadataSnapshot metadata;
+    if (!forest.contains(QStringLiteral("dictionary_metadata")))
+        return metadata;
     const QJsonValue value = forest.value(QStringLiteral("dictionary_metadata"));
-    if (!value.isObject()) {
-        metadata.available = false;
-        metadata.labelsEditable = true;
+    if (value.isNull()) {
+        metadata.unavailable = true;
         return metadata;
     }
-    const QJsonObject block = value.toObject();
-    if (block.value(QStringLiteral("version")).toInt(-1) != 1) {
-        metadata.available = false;
-        metadata.labelsEditable = false;
+    if (!value.isObject())
         return metadata;
+    const QJsonObject block = value.toObject();
+    const QJsonValue terms = block.value(QStringLiteral("terms"));
+    if (!terms.isArray())
+        return metadata;
+    const QJsonValue versionValue = block.value(QStringLiteral("version"));
+    int version = 1;
+    if (versionValue.isDouble()) {
+        const double number = versionValue.toDouble();
+        if (std::isfinite(number) && std::floor(number) == number
+            && number >= static_cast<double>(std::numeric_limits<int>::min())
+            && number <= static_cast<double>(std::numeric_limits<int>::max()))
+            version = static_cast<int>(number);
     }
     metadata.available = true;
-    metadata.labelsEditable = block.value(QStringLiteral("labels_editable")).toBool(true);
-    for (const QJsonValue &termValue : block.value(QStringLiteral("terms")).toArray()) {
+    metadata.labelsEditable = version == 1;
+    for (const QJsonValue &termValue : terms.toArray()) {
+        if (!termValue.isObject())
+            continue;
         const QJsonObject term = termValue.toObject();
-        const QString id = term.value(QStringLiteral("object_id")).toString();
-        if (!id.isEmpty())
-            metadata.terms.insert(id, term);
+        const QJsonValue idValue = term.value(QStringLiteral("object_id"));
+        if (!idValue.isString())
+            continue;
+        const QString id = idValue.toString();
+        if (id.isEmpty() || metadata.terms.contains(id))
+            continue;
+        metadata.terms.insert(id, parseTermMeta(term));
     }
     return metadata;
 }
@@ -210,11 +272,25 @@ QString foldDictionaryText(const QString &text) {
             continue;
         out.append((ch == QChar(0x2018) || ch == QChar(0x2019)) ? QLatin1Char('\'') : ch);
     }
-    return out.normalized(QString::NormalizationForm_C).toLower();
+    return QLocale::c().toLower(out.normalized(QString::NormalizationForm_C));
 }
 
 bool dictionaryMetadataAvailable(const QJsonObject &forest) {
-    return parseMetadata(forest).available;
+    return dictionaryMetadataSnapshot(forest).available;
+}
+
+DictionaryMetadataSnapshot dictionaryMetadataSnapshot(const QJsonObject &forest) {
+    return parseMetadata(forest);
+}
+
+DictionaryMetadataSnapshot dictionaryMetadataResolved(const QJsonObject &forest,
+                                                      const DictionaryMetadataSnapshot &kept) {
+    const DictionaryMetadataSnapshot parsed = parseMetadata(forest);
+    if (parsed.available)
+        return parsed;
+    if (parsed.unavailable)
+        return kept;
+    return {};
 }
 
 QString DictionaryItem::leadCategory() const {
@@ -265,8 +341,16 @@ DictionaryItem DictionaryItem::fromVariantMap(const QVariantMap &map) {
     return item;
 }
 
-QVector<DictionaryItem> dictionaryItems(const QJsonObject &forest, const QStringList &importedIds) {
-    const ParsedMetadata metadata = parseMetadata(forest);
+bool importedIdMatches(const QStringList &importedIds, const QString &id) {
+    for (const QString &imported : importedIds) {
+        if (QString::compare(imported, id, Qt::CaseInsensitive) == 0)
+            return true;
+    }
+    return false;
+}
+
+QVector<DictionaryItem> dictionaryItemsFrom(const QJsonObject &forest, const DictionaryMetadataSnapshot &metadata,
+                                            const QStringList &importedIds) {
     QSet<QString> personalScopes;
     QHash<QString, QString> catalogNames;
     QString rootScope;
@@ -307,39 +391,23 @@ QVector<DictionaryItem> dictionaryItems(const QJsonObject &forest, const QString
         for (const QJsonValue &treeValue : trees) {
             const QJsonObject tree = treeValue.toObject();
             const QJsonObject node = tree.value(QStringLiteral("node")).toObject();
-            const QString state = node.value(QStringLiteral("state")).toString(QStringLiteral("active"));
-            const QString kind = node.value(QStringLiteral("kind")).toString();
-            if (state == QLatin1String("active") && kind != QLatin1String("suppression")) {
+            const QString state = node.value(QStringLiteral("state")).toString();
+            if (state == QLatin1String("active")) {
                 const QString id = node.value(QStringLiteral("id")).toString();
-                const QJsonObject termMeta = metadata.terms.value(id);
-                const bool hasTermMeta = !termMeta.isEmpty();
-                QStringList rawCategories;
-                bool unknownCategory = false;
-                if (hasTermMeta) {
-                    for (const QJsonValue &categoryValue : termMeta.value(QStringLiteral("categories")).toArray()) {
-                        const QString raw = categoryValue.toString().trimmed();
-                        if (!raw.isEmpty() && parseWireCategory(categoryValue).isEmpty())
-                            unknownCategory = true;
-                        if (!parseWireCategory(categoryValue).isEmpty())
-                            rawCategories.append(parseWireCategory(categoryValue));
-                    }
-                }
+                const bool hasTermMeta = metadata.available && metadata.terms.contains(id);
+                const DictionaryTermMeta termMeta = hasTermMeta ? metadata.terms.value(id) : DictionaryTermMeta{};
                 DictionaryItem item;
                 item.id = id;
                 item.term = node.value(QStringLiteral("canonical_words")).toString();
                 item.note = node.value(QStringLiteral("description")).toString();
-                item.categories = normalizedDictionaryCategories(rawCategories);
-                item.origin = node.value(QStringLiteral("origin")).toString().trimmed().toLower();
-                item.usage = termMeta.value(QStringLiteral("usage_count")).toInt(0);
+                item.categories = normalizedDictionaryCategories(hasTermMeta ? termMeta.categories : QStringList{});
+                item.origin = node.value(QStringLiteral("origin")).toString();
+                item.usage = hasTermMeta ? termMeta.usage : 0;
                 item.addedAt = parseAddedAt(node.value(QStringLiteral("created_at")).toString());
                 item.scopeNames = scopeNamesOf(node.value(QStringLiteral("scopes")), catalogNames);
-                item.imported = importedIds.contains(id);
-                item.labelsEditable = !metadata.available
-                                          ? (metadata.labelsEditable || hasTermMeta)
-                                          : (metadata.labelsEditable && !unknownCategory
-                                             && termMeta.value(QStringLiteral("labels_editable")).toBool(true));
-                if (metadata.available && !hasTermMeta)
-                    item.labelsEditable = metadata.labelsEditable;
+                item.imported = importedIdMatches(importedIds, id);
+                item.labelsEditable = (!metadata.available || metadata.labelsEditable)
+                                      && (hasTermMeta ? termMeta.labelsEditable : true);
 
                 for (const QJsonValue &aliasValue : tree.value(QStringLiteral("aliases")).toArray()) {
                     const QJsonObject alias = aliasValue.toObject();
@@ -364,7 +432,7 @@ QVector<DictionaryItem> dictionaryItems(const QJsonObject &forest, const QString
                 bool readOnly = false;
                 for (const QJsonValue &scopeValue : node.value(QStringLiteral("scopes")).toArray()) {
                     const QString scopeId = scopeValue.toObject().value(QStringLiteral("scope_node_id")).toString();
-                    if (!scopeId.isEmpty() && !personalScopes.contains(scopeId)) {
+                    if (!personalScopes.contains(scopeId)) {
                         readOnly = true;
                         break;
                     }
@@ -382,11 +450,20 @@ QVector<DictionaryItem> dictionaryItems(const QJsonObject &forest, const QString
     return result;
 }
 
+QVector<DictionaryItem> dictionaryItems(const QJsonObject &forest, const QStringList &importedIds) {
+    return dictionaryItemsFrom(forest, parseMetadata(forest), importedIds);
+}
+
+QVector<DictionaryItem> dictionaryItems(const QJsonObject &forest, const DictionaryMetadataSnapshot &metadata,
+                                        const QStringList &importedIds) {
+    return dictionaryItemsFrom(forest, metadata, importedIds);
+}
+
 const QVector<DictionaryOrderInfo> &dictionaryOrders() {
     static const QVector<DictionaryOrderInfo> orders{
         {QStringLiteral("recent"), QStringLiteral("Recently added"), false},
-        {QStringLiteral("frequent"), QStringLiteral("Frequently used"), true},
         {QStringLiteral("alphabetical"), QStringLiteral("A–Z"), false},
+        {QStringLiteral("frequent"), QStringLiteral("Frequently used"), true},
         {QStringLiteral("taught"), QStringLiteral("Taught by you"), true},
         {QStringLiteral("learned"), QStringLiteral("Learned by Kivi"), true},
     };
@@ -535,5 +612,29 @@ QStringList dictionaryCategoryMenu() {
     return wires;
 }
 
+void DictionaryViewMemory::chooseOrder(const QString &next) {
+    held.clear();
+    order = next.isEmpty() ? QStringLiteral("recent") : next;
+}
+
+void DictionaryViewMemory::noteMetadata(bool available) {
+    if (!available && dictionaryOrderNeedsMetadata(order)) {
+        held = order;
+        order = QStringLiteral("recent");
+    } else if (available && !held.isEmpty()) {
+        const QString saved = held;
+        held.clear();
+        if (order == QLatin1String("recent"))
+            order = saved;
+    }
+}
+
+void DictionaryViewMemory::resetAccount() {
+    query.clear();
+    categories.clear();
+    categoriesOpen = false;
+    order = QStringLiteral("recent");
+    held.clear();
+}
 
 } // namespace Kivi
