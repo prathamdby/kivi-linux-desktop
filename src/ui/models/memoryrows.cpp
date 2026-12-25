@@ -9,23 +9,39 @@ namespace kivi::ui {
 
 namespace {
 
-// The "everywhere" scope and everything under it belongs to the person.
-QSet<QString> personalScopes(const QJsonObject &forest) {
-    const QJsonArray catalog = forest.value(QStringLiteral("scope_catalog")).toArray();
-    QString root = catalog.first().toObject().value(QStringLiteral("id")).toString();
+// The everywhere scope, or the first non-empty id when the catalog has none,
+// and everything listed under it, belongs to the person.
+QString rootScope(const QJsonArray &catalog) {
+    QString first;
     for (const QJsonValue &value : catalog) {
         const QJsonObject scope = value.toObject();
-        if (scope.value(QStringLiteral("scope_type")).toString() == QLatin1String("everywhere")) {
-            root = scope.value(QStringLiteral("id")).toString();
-            break;
-        }
+        const QString id = scope.value(QStringLiteral("id")).toString();
+        if (first.isEmpty())
+            first = id;
+        if (scope.value(QStringLiteral("scope_type")).toString() == QLatin1String("everywhere"))
+            return id;
     }
+    return first;
+}
+
+bool listedUnder(const QJsonArray &ancestors, const QString &root) {
+    for (const QJsonValue &ancestor : ancestors) {
+        if (ancestor.toString() == root)
+            return true;
+    }
+    return false;
+}
+
+QSet<QString> personalScopes(const QJsonObject &forest) {
+    const QJsonArray catalog = forest.value(QStringLiteral("scope_catalog")).toArray();
+    const QString root = rootScope(catalog);
     QSet<QString> personal;
     for (const QJsonValue &value : catalog) {
         const QJsonObject scope = value.toObject();
         const QString id = scope.value(QStringLiteral("id")).toString();
-        const QJsonArray ancestors = scope.value(QStringLiteral("ancestor_scope_node_ids")).toArray();
-        if (!id.isEmpty() && (id == root || ancestors.contains(root)))
+        if (id.isEmpty())
+            continue;
+        if (id == root || listedUnder(scope.value(QStringLiteral("ancestor_scope_node_ids")).toArray(), root))
             personal.insert(id);
     }
     return personal;

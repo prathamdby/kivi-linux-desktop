@@ -8,6 +8,21 @@ Item {
     objectName: "memoryPage"
     required property var shell
 
+    function confirmForget(id) {
+        shell.confirm({
+            title: qsTr("Forget this memory?"),
+            body: qsTr("Kivi will stop using this memory. You can restore forgotten items from Memory."),
+            acceptLabel: qsTr("Forget"),
+            accept: function() {
+                if (id === "")
+                    return;
+                if (shell.dictionary.editingId === id)
+                    shell.dictionary.resetForm();
+                memoryModel.forget(id);
+            }
+        });
+    }
+
     Flickable {
         id: memoryFlick
         anchors.fill: parent
@@ -178,16 +193,7 @@ Item {
                                     flat: true
                                     focusPolicy: Qt.NoFocus
                                     Material.roundedScale: theme.radius
-                                    onClicked: shell.confirm({
-                                        title: qsTr("Forget this memory?"),
-                                        body: qsTr("Kivi will stop using this memory. You can restore forgotten items from Memory."),
-                                        acceptLabel: qsTr("Forget"),
-                                        accept: function() {
-                                            if (shell.dictionary.editingId === modelData.id)
-                                                shell.dictionary.resetForm();
-                                            memoryModel.forget(modelData.id || "");
-                                        }
-                                    })
+                                    onClicked: memoryPage.confirmForget(modelData.id || "")
                                 }
                             }
                             Label {

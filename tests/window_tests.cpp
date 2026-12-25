@@ -797,6 +797,17 @@ private slots:
         QVERIFY(body);
         auto *accept = findButtonByText(content, QStringLiteral("Delete dictation"));
         QVERIFY(accept);
+        ui.service.publish(QStringLiteral("history"),
+                           QJsonObject{{QStringLiteral("items"),
+                                        QJsonArray{QJsonObject{{QStringLiteral("id"), QStringLiteral("t2")},
+                                                               {QStringLiteral("formatted_text"),
+                                                                QStringLiteral("Later")},
+                                                               {QStringLiteral("app_name"), QStringLiteral("App")},
+                                                               {QStringLiteral("created_at"),
+                                                                QStringLiteral("2020-01-02T10:00:00Z")},
+                                                               {QStringLiteral("canRead"), true},
+                                                               {QStringLiteral("canRetry"), false}}}}});
+        QTRY_VERIFY_WITH_TIMEOUT(findItemByText(ui.window->contentItem(), QStringLiteral("Later")) != nullptr, 2000);
         QVERIFY(QMetaObject::invokeMethod(accept, "clicked"));
         QTRY_VERIFY_WITH_TIMEOUT(ui.service.count(QStringLiteral("history_delete")) == 1, 2000);
         QCOMPARE(ui.service.lastParams(QStringLiteral("history_delete")).value(QStringLiteral("takeId")).toString(),

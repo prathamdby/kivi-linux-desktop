@@ -64,6 +64,22 @@ Item {
         return (app && (app.personaName || app.personaSlug)) || qsTr("Other Apps");
     }
 
+    function confirmUseAcross(app) {
+        const bundleId = app && app.bundleId ? app.bundleId : "";
+        const appName = (app && (app.name || app.bundleId)) || "";
+        const personaName = stylesPage.styleAppPersonaName(app);
+        shell.confirm({
+            title: qsTr("Use across %1?").arg(personaName),
+            body: qsTr("Kivi will copy %1's tone and custom rules to %2 and clear %1's own style. Apps in %2 will use them too. This can't be undone.")
+                  .arg(appName).arg(personaName),
+            acceptLabel: qsTr("Use across %1").arg(personaName),
+            accept: function() {
+                if (bundleId !== "")
+                    stylesModel.applyAppToStyle(bundleId);
+            }
+        });
+    }
+
     function styleAppOwnSummary(app) {
         if (!app)
             return "";
@@ -973,18 +989,7 @@ Item {
                                     enabled: stylesModel.loaded && !stylesModel.loading
                                     focusPolicy: Qt.NoFocus
                                     Material.roundedScale: theme.radius
-                                    onClicked: {
-                                        const bundleId = modelData.bundleId || "";
-                                        const appName = modelData.name || modelData.bundleId || "";
-                                        const personaName = stylesPage.styleAppPersonaName(modelData);
-                                        shell.confirm({
-                                            title: qsTr("Use across %1?").arg(personaName),
-                                            body: qsTr("Kivi will copy %1's tone and custom rules to %2 and clear %1's own style. Apps in %2 will use them too. This can't be undone.")
-                                                  .arg(appName).arg(personaName),
-                                            acceptLabel: qsTr("Use across %1").arg(personaName),
-                                            accept: function() { stylesModel.applyAppToStyle(bundleId); }
-                                        });
-                                    }
+                                    onClicked: stylesPage.confirmUseAcross(modelData)
                                 }
                             }
                         }
