@@ -15,6 +15,7 @@
 #include "support/fake_servers.h"
 #include "support/files.h"
 
+using namespace Qt::StringLiterals;
 using namespace support;
 
 namespace {
@@ -133,6 +134,103 @@ QMap<QString, bool> translatables(const QString &folder, QStringList *problems) 
     return found;
 }
 
+bool hasLetter(const QString &text) {
+    for (const QChar ch : text)
+        if (ch.isLetter())
+            return true;
+    return false;
+}
+
+QString readQuoted(const QString &code, qsizetype *i) {
+    const QChar quote = code[*i];
+    QString text;
+    for (++*i; *i < code.size() && code[*i] != quote; ++*i) {
+        if (code[*i] == '\\' && *i + 1 < code.size()) {
+            const QChar escaped = code[++*i];
+            text += escaped == 'n' ? QChar('\n') : escaped == 't' ? QChar('\t') : escaped;
+            continue;
+        }
+        text += code[*i];
+    }
+    if (*i < code.size())
+        ++*i;
+    return text;
+}
+
+// The product name is not a sentence. Every other quoted sentence given straight is.
+QStringList straightSentences(const QString &folder) {
+    const QStringList names{u"ToolTip.text"_s, u"Accessible.description"_s, u"Accessible.name"_s, u"placeholderText"_s,
+                            u"text"_s};
+    QStringList problems;
+    auto ident = [](QChar ch) { return ch.isLetterOrNumber() || ch == u'_'; };
+    for (QDirIterator it(folder, {"*.qml"}, QDir::Files, QDirIterator::Subdirectories); it.hasNext();) {
+        const QFileInfo info = it.nextFileInfo();
+        QFile file(info.filePath());
+        if (!file.open(QIODevice::ReadOnly))
+            continue;
+        const QString code = QString::fromUtf8(file.readAll());
+        for (qsizetype i = 0; i < code.size();) {
+            if (code.mid(i, 2) == u"//"_s) {
+                i = code.indexOf('\n', i);
+                if (i < 0)
+                    break;
+                continue;
+            }
+            if (code.mid(i, 2) == u"/*"_s) {
+                i = code.indexOf(u"*/"_s, i + 2);
+                if (i < 0)
+                    break;
+                i += 2;
+                continue;
+            }
+            if (code[i] == '"' || code[i] == '\'') {
+                readQuoted(code, &i);
+                continue;
+            }
+            bool consumed = false;
+            for (const QString &name : names) {
+                if (!code.mid(i).startsWith(name))
+                    continue;
+                if (i > 0 && (ident(code[i - 1]) || code[i - 1] == '.'))
+                    continue;
+                const qsizetype end = i + name.size();
+                if (end < code.size() && ident(code[end]))
+                    continue;
+                consumed = true;
+                qsizetype j = end;
+                while (j < code.size() && code[j].isSpace())
+                    ++j;
+                if (j >= code.size() || code[j] != ':') {
+                    i = end;
+                    break;
+                }
+                ++j;
+                while (j < code.size() && code[j].isSpace())
+                    ++j;
+                if (j >= code.size() || (code[j] != '"' && code[j] != '\'')) {
+                    i = j;
+                    break;
+                }
+                const QString literal = readQuoted(code, &j);
+                while (j < code.size() && code[j].isSpace() && code[j] != '\n')
+                    ++j;
+                const bool straight = j >= code.size() || code[j] == '\n' || code[j] == ';' || code[j] == ','
+                                      || code[j] == '}' || code[j] == ']' || code[j] == ')'
+                                      || code.mid(j, 2) == u"//"_s || code.mid(j, 2) == u"/*"_s;
+                if (straight && literal != u"Kivi" && hasLetter(literal)) {
+                    problems << info.fileName() + ":" + QString::number(code.left(i).count('\n') + 1) + ": " + name
+                                    + ": " + literal;
+                }
+                i = j;
+                break;
+            }
+            if (!consumed)
+                ++i;
+        }
+    }
+    return problems;
+}
+
 } // namespace
 
 class StringsTests : public QObject {
@@ -244,6 +342,30 @@ private slots:
                 }
             }
         }
+        QVERIFY2(problems.isEmpty(), qPrintable(problems.join('\n')));
+    }
+
+    void quotedSentenceIsNotGivenStraight() {
+        QTemporaryDir dir;
+        QVERIFY(write(dir.path() + "/Bad.qml",
+                      "Item { text: \"Sign in please\"\n placeholderText: \"Add a rule\" }\n"));
+        QVERIFY(write(dir.path() + "/Tip.qml",
+                      "Item { ToolTip.text: \"Copy this take\"\n Accessible.name: \"Save\" }\n"));
+        QVERIFY(write(dir.path() + "/Good.qml",
+                      "Item { text: qsTr(\"Sign in please\")\n text: \"• \" + model.text }\n"));
+        QVERIFY(write(dir.path() + "/Name.qml", "Item { text: \"Kivi\"\n Accessible.name: \"Kivi\" }\n"));
+        QVERIFY(write(dir.path() + "/Script.qml",
+                      "Item { function f() { const text = row.text : \"Save the day\"; } }\n"));
+
+        const QStringList bad = straightSentences(dir.path());
+        QVERIFY(bad.filter(u"Bad.qml"_s).size() >= 2);
+        QVERIFY(bad.filter(u"Tip.qml"_s).size() >= 2);
+        QVERIFY(bad.filter(u"Good.qml"_s).isEmpty());
+        QVERIFY(bad.filter(u"Name.qml"_s).isEmpty());
+        QVERIFY(bad.filter(u"Script.qml"_s).isEmpty());
+
+        const QString sources = QStringLiteral(KIVI_TEST_DATA_DIR "/../src/ui/qml");
+        const QStringList problems = straightSentences(sources);
         QVERIFY2(problems.isEmpty(), qPrintable(problems.join('\n')));
     }
 };

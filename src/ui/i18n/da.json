@@ -466,5 +466,9 @@
   "This keyboard has no Right Alt key.": "Dette tastatur har ingen højre Alt-tast.",
   "Right Alt is already used by another program.": "Højre Alt bruges allerede af et andet program.",
   "Kivi could not grab Right Alt.": "Kivi kunne ikke opfange højre Alt.",
-  "Hold Right Alt to dictate. Bind Alt+Space to kivi --dictation toggle and Super+Alt+E to kivi --edit toggle.": "Hold højre Alt nede for at diktere. Bind Alt+Space til kivi --dictation toggle og Super+Alt+E til kivi --edit toggle."
+  "Hold Right Alt to dictate. Bind Alt+Space to kivi --dictation toggle and Super+Alt+E to kivi --edit toggle.": "Hold højre Alt nede for at diktere. Bind Alt+Space til kivi --dictation toggle og Super+Alt+E til kivi --edit toggle.",
+  "AM": "AM",
+  "PM": "PM",
+  "Today": "I dag",
+  "Yesterday": "I går"
 }
