@@ -702,6 +702,39 @@ private slots:
         QCOMPARE(app.practice()->property("banner").toString(), QString());
         QCOMPARE(app.warnings, QStringList());
     }
+    void clearedWarningKeepsSoundSettings() {
+        Walkthrough app(QVariantMap{{"settings", QVariantMap{{"onboardingScene", "Meet"}}},
+                                    {"micStatus", "allowed"},
+                                    {"micHint", "muted"},
+                                    {"micDevices", QVariantList{QVariantMap{{"id", "usb"}, {"name", "USB"}}}}});
+        QVERIFY(app.active);
+        QVERIFY(app.shown(QStringLiteral("permissionsHint")));
+        QVERIFY(app.shown(QStringLiteral("permissionsDevices")));
+        app.flow()->setProperty("micHint", QString());
+        QTest::qWait(50);
+        QCOMPARE(app.screen(), QStringLiteral("permissions"));
+        QVERIFY(app.shown(QStringLiteral("permissionsAction")));
+        QCOMPARE(app.text(QStringLiteral("permissionsAction")), QStringLiteral("Continue"));
+        QVERIFY(!app.shown(QStringLiteral("permissionsHint")));
+        QVERIFY(!app.shown(QStringLiteral("permissionsDevices")));
+        QVERIFY(app.shown(QStringLiteral("permissionsSound")));
+        QVERIFY(app.item(QStringLiteral("permissionsSound"))->y()
+                > app.item(QStringLiteral("permissionsAction"))->y());
+        QCOMPARE(app.warnings, QStringList());
+    }
+
+    void lateMicWarningStopsThePage() {
+        Walkthrough app(QVariantMap{{"settings", QVariantMap{{"onboardingScene", "Meet"}}},
+                                    {"micStatus", "checking"}});
+        QVERIFY(app.active);
+        app.flow()->setProperty("micStatus", QStringLiteral("allowed"));
+        app.flow()->setProperty("micHint", QStringLiteral("muted"));
+        QTest::qWait(50);
+        QCOMPARE(app.screen(), QStringLiteral("permissions"));
+        QVERIFY(app.shown(QStringLiteral("permissionsHint")));
+        QCOMPARE(app.text(QStringLiteral("permissionsAction")), QStringLiteral("Continue"));
+        QCOMPARE(app.warnings, QStringList());
+    }
 };
 
 QTEST_MAIN(WelcomeTests)

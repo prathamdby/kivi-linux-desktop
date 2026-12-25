@@ -12,28 +12,34 @@ Item {
     property bool reducedMotion: false
     property bool devicesOpen: false
 
+    property string shownStatus: "checking" // the last result, "checking" until there is one
+    property string shownHint // its hint, empty unless allowed
+    property bool running: true // a check is in progress
+    property bool waiting: false // allowed, and holding for Continue
     property bool connected: false
     property bool slow: false
-    property bool warned: false
-    property bool rechecking: false
-    property string settledStatus
-    property string settledHint
-    property string shownCopy: "Checking your microphone.\nLet’s set up typing next."
 
-    readonly property bool allowed: status === "allowed"
-    readonly property bool checking: status === "checking"
-    readonly property bool skipVisible: rechecking || (!allowed && (!checking || slow))
-    readonly property bool pickerVisible: devices.length > 0 && (rechecking
-        ? settledStatus === "allowed" ? settledHint.length > 0 : settledStatus.length > 0
-        : allowed ? hint.length > 0 : !checking)
+    readonly property bool allowed: shownStatus === "allowed"
+    readonly property bool checking: shownStatus === "checking"
+    readonly property bool problem: !allowed && !checking
+    readonly property bool skipVisible: problem || (checking && slow)
+    readonly property bool pickerVisible: devices.length > 0 && (allowed ? shownHint.length > 0 : problem)
     readonly property var options: {
         const system = devices.find(entry => entry.isDefault);
         return [{ id: "", name: system ? "System default (" + system.name + ")" : "System default" }].concat(devices);
     }
-    readonly property string copy: shownCopy
-    readonly property bool soundLink: (rechecking ? settledStatus : status) === "failed"
-                                      || ((rechecking ? settledStatus : status) === "allowed"
-                                          && (rechecking ? settledHint : hint).length > 0)
+    readonly property string copy: {
+        switch (shownStatus) {
+        case "allowed": return "Microphone access is on.\nLet’s set up typing next.";
+        case "noDevice": return "Kivi can’t find a microphone.\nConnect one, then check again.";
+        case "busy": return "Another app is using your microphone.\nClose its recording, then check again.";
+        case "failed": return pickerVisible
+            ? "Kivi couldn’t start your microphone.\nChoose another one below, or check it in Sound settings."
+            : "Kivi couldn’t start your microphone.\nCheck it in Sound settings, then check again.";
+        default: return "Checking your microphone.\nLet’s set up typing next.";
+        }
+    }
+    readonly property bool soundLink: shownStatus === "failed" || waiting
 
     signal next()
     signal checkRequested()
@@ -43,78 +49,45 @@ Item {
     width: 1180
     height: 760
 
-    function copyFor(kind) {
-        const picker = devices.length > 0 && (kind === "allowed" ? hint.length > 0 : kind !== "checking");
-        switch (kind) {
-        case "allowed": return "Microphone access is on.\nLet’s set up typing next.";
-        case "noDevice": return "Kivi can’t find a microphone.\nConnect one, then check again.";
-        case "busy": return "Another app is using your microphone.\nClose its recording, then check again.";
-        case "failed": return picker
-            ? "Kivi couldn’t start your microphone.\nChoose another one below, or check it in Sound settings."
-            : "Kivi couldn’t start your microphone.\nCheck it in Sound settings, then check again.";
-        default: return "Checking your microphone.\nLet’s set up typing next.";
-        }
-    }
-
+    // A check after a problem keeps the card. Any other check starts over.
     function follow() {
-        // Read status itself. The allowed and checking bindings can still be
-        // the previous value while this runs from onStatusChanged.
-        const nowChecking = status === "checking";
-        const nowAllowed = status === "allowed";
-        rechecking = false;
-        connected = false;
-        slow = false;
-        connect.stop();
-        advance.stop();
-        shownCopy = copyFor(status);
-        if (!nowChecking) {
-            settledStatus = status;
-            settledHint = hint;
-        }
-        if (nowChecking) {
-            warned = false;
-            slowTimer.restart();
-        } else {
-            slowTimer.stop();
-            if (nowAllowed && reducedMotion)
-                settle();
-            else if (nowAllowed)
-                connect.restart();
-            else
-                warned = false;
-        }
-    }
-
-    // A later check keeps the card. Connecting… takes the button's place.
-    function beginRecheck() {
-        rechecking = true;
+        running = status === "checking";
         connect.stop();
         advance.stop();
         slowTimer.stop();
+        if (running && problem)
+            return;
+        shownStatus = status;
+        shownHint = status === "allowed" ? hint : "";
+        waiting = shownHint.length > 0;
+        connected = false;
+        slow = false;
+        if (running)
+            slowTimer.restart();
+        else if (status === "allowed" && reducedMotion)
+            settle();
+        else if (status === "allowed")
+            connect.restart();
     }
 
     // Allowed and working goes on by itself; a warning waits for Continue.
     function settle() {
         connected = true;
-        if (hint) {
-            warned = true;
-            return;
-        }
-        if (warned)
+        if (waiting)
             return;
         advance.interval = reducedMotion ? 0 : Journey.TIMINGS.micAllowed;
         advance.restart();
     }
 
-    onStatusChanged: status === "checking" && settledStatus.length > 0 ? beginRecheck() : follow()
+    onStatusChanged: follow()
     onHintChanged: {
-        if (rechecking)
+        if (running || !allowed)
             return;
-        if (allowed && connected) {
-            settledHint = hint;
-            return;
+        shownHint = hint;
+        if (hint) {
+            waiting = true;
+            advance.stop();
         }
-        follow();
     }
     Component.onCompleted: {
         follow();
@@ -208,7 +181,7 @@ Item {
             }
             StageText {
                 objectName: "permissionsStatus"
-                visible: !scene.rechecking && (scene.checking || scene.allowed)
+                visible: scene.checking || scene.allowed
                 width: parent.width
                 color: theme.accent
                 font.pixelSize: 16
@@ -216,14 +189,12 @@ Item {
             }
             StageText {
                 objectName: "permissionsHint"
-                visible: scene.rechecking
-                         ? scene.settledStatus === "allowed" && scene.settledHint.length > 0
-                         : scene.allowed && scene.hint.length > 0
+                visible: scene.shownHint.length > 0
                 x: 40
                 width: parent.width - 80
                 color: theme.colors.orange
                 font.pixelSize: 15
-                text: (scene.rechecking ? scene.settledHint : scene.hint) === "muted"
+                text: scene.shownHint === "muted"
                       ? "Your microphone is muted, so Kivi would hear silence."
                       : "Your microphone’s volume is at 0, so Kivi would hear silence."
             }
@@ -242,7 +213,7 @@ Item {
                 LanguagePicker {
                     y: 28
                     anchors.horizontalCenter: parent.horizontalCenter
-                    enabled: !scene.rechecking
+                    enabled: !scene.running
                     controlName: "permissionsDevices"
                     entries: scene.options
                     value: scene.device
@@ -260,7 +231,7 @@ Item {
             }
             ActionButton {
                 objectName: "permissionsAction"
-                visible: !scene.checking && (!scene.allowed || scene.hint.length > 0 || scene.warned)
+                visible: !scene.running && (scene.problem || scene.waiting)
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: 280
                 text: scene.allowed ? "Continue" : "Check again"
@@ -268,7 +239,7 @@ Item {
             }
             StageText {
                 objectName: "permissionsRecheck"
-                visible: scene.rechecking
+                visible: scene.running && scene.problem
                 width: parent.width
                 color: theme.accent
                 font.pixelSize: 16
@@ -277,7 +248,7 @@ Item {
             TextLink {
                 objectName: "permissionsSound"
                 visible: scene.soundLink
-                enabled: !scene.rechecking
+                enabled: !scene.running
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: "Open Sound settings"
                 onClicked: scene.soundSettingsRequested()
