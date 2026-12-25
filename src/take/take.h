@@ -105,7 +105,7 @@ private:
     QString m_id;
     QString m_bearer;
     bool m_hasBearer = false;
-    bool m_hasWindow = false;
+    bool m_hasWindow = false; // and what voice send has to know about it
     std::optional<FocusedWindow> m_window;
     bool m_windowIsKivi = false;
     QString m_appName;

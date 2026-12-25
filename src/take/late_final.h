@@ -4,6 +4,7 @@
 #include "take/session.h"
 #include "take/wire.h"
 
+#include <QDeadlineTimer>
 #include <QNetworkAccessManager>
 #include <QObject>
 #include <QTimer>
@@ -34,7 +35,7 @@ private:
     QString m_bearer;
     const Kivi::Timings &m_timings;
     QTimer m_nextAsk;
-    QTimer m_window;
+    const QDeadlineTimer m_window; // no question is asked after it; one already asked may still be answered
     int m_troubles = 0;
     // Last, so it goes first and takes its requests with it.
     QNetworkAccessManager m_network;

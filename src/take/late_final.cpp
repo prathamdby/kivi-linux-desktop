@@ -16,19 +16,20 @@ constexpr int kMaxTroubles = 6;
 
 LateFinal::LateFinal(const QString &restUrl, const QString &sessionId, const QString &bearer,
                      const Kivi::Timings &timings, QObject *parent)
-    : QObject(parent), m_url(restUrl), m_bearer(bearer), m_timings(timings) {
+    : QObject(parent), m_url(restUrl), m_bearer(bearer), m_timings(timings),
+      m_window(timings.dictation.lateFinalWindow) {
     m_url.setPath(u"/v1/sessions/%1/final"_s.arg(QString::fromLatin1(QUrl::toPercentEncoding(sessionId))));
     m_nextAsk.setSingleShot(true);
     connect(&m_nextAsk, &QTimer::timeout, this, &LateFinal::ask);
-    m_window.setSingleShot(true);
-    connect(&m_window, &QTimer::timeout, this, [this] {
-        giveUp("LATE_FINAL_TIMEOUT", {QT_TRANSLATE_NOOP("Kivi", "Kivi could not recover the final text.")});
-    });
+    m_network.setTransferTimeout(m_timings.dictation.lateFinalWindow);
     m_nextAsk.start(0);
-    m_window.start(m_timings.dictation.lateFinalWindow);
 }
 
 void LateFinal::ask() {
+    if (m_window.hasExpired()) {
+        giveUp("LATE_FINAL_TIMEOUT", {QT_TRANSLATE_NOOP("Kivi", "Kivi could not recover the final text.")});
+        return;
+    }
     QNetworkRequest request(m_url);
     request.setRawHeader("Authorization", "Bearer " + m_bearer.toUtf8());
     request.setRawHeader("Accept", "application/json");
@@ -59,7 +60,6 @@ void LateFinal::onReply(QNetworkReply *reply) {
         }
         QJsonObject final = answer;
         final.insert("type"_L1, "final"_L1);
-        m_window.stop();
         emit found(parseServerMessage(final));
     } else if (status == 401 || status == 403) {
         giveUp("UNAUTHORIZED", {QT_TRANSLATE_NOOP("Kivi", "Your Sarvam session expired. Sign in again.")});
@@ -75,8 +75,6 @@ void LateFinal::onReply(QNetworkReply *reply) {
 }
 
 void LateFinal::giveUp(const char *code, const Message &why) {
-    m_window.stop();
-    m_nextAsk.stop();
     emit failed({QString::fromLatin1(code), why});
 }
 
