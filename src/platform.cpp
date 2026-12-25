@@ -143,7 +143,7 @@ constexpr int kMaxClipboardTotalBytes = 8 * 1024 * 1024;
 
 bool runClipboardRead(const QString &mime, QByteArray *data) {
     QProcess process;
-    process.start(QStringLiteral("wl-paste"), {QStringLiteral("--type"), mime});
+    process.start(QStringLiteral("wl-paste"), {QStringLiteral("--no-newline"), QStringLiteral("--type"), mime});
     if (!process.waitForFinished(900)) {
         process.kill();
         return false;
@@ -402,9 +402,9 @@ bool pasteTargetsMatchStrict(const ActiveWindow &expected, const ActiveWindow &c
 
 QString captureClipboardSelection(const ActiveWindow &window, int timeoutMs) {
     const ClipboardSnapshot before = snapshotClipboard();
-    QString previous = before.text;
-    if (previous.isEmpty())
-        readClipboard(&previous);
+    QString previous;
+    if (!readClipboard(&previous))
+        previous = before.text;
     sendChord(window.valid && isTerminalClass(window.className), QStringLiteral("c"));
 
     QString selected;

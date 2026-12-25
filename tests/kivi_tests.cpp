@@ -150,6 +150,19 @@ bool writeExecutable(const QString &path, const QByteArray &contents) {
            && QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
 }
 
+QByteArray fakeWlPaste(const QString &clipboardFile, const QByteArray &types = "text/plain;charset=utf-8") {
+    const QByteArray file = "'" + clipboardFile.toUtf8() + "'";
+    return "#!/bin/bash\ntypes='" + types + "'\n"
+           "if [ \"$1\" = \"--list-types\" ]; then\n"
+           "  if [ -f " + file + " ]; then echo \"$types\"; fi\n"
+           "  exit 0\nfi\n"
+           "args=\"$*\"\n"
+           "type=$(grep -x 'text/plain;charset=utf-8' <<<\"$types\" || head -n 1 <<<\"$types\")\n"
+           "[[ $args == *'--type '* ]] && type=${args##*--type }\n"
+           "if [[ $type == text/html ]]; then printf '<b>rich</b>'; else cat " + file + " 2>/dev/null || exit 0; fi\n"
+           "if [[ $type == text/* && $args != *--no-newline* ]]; then echo; fi\n";
+}
+
 int lines(const QString &path) {
     QFile file(path);
     return file.open(QIODevice::ReadOnly) ? file.readAll().count('\n') : 0;
@@ -2892,11 +2905,7 @@ private slots:
         QVERIFY(write(hyprFile, R"({"address":"0xabc","class":"firefox","title":"Chat","pid":4242})"));
         QVERIFY(write(clipboardFile, "previous"));
         QVERIFY(writeExecutable(bin + "/hyprctl", "#!/bin/bash\ncat '" + hyprFile.toUtf8() + "'\n"));
-        QVERIFY(writeExecutable(
-            bin + "/wl-paste",
-            "#!/bin/bash\nif [ \"$1\" = \"--list-types\" ]; then\n"
-            "  if [ -f '" + clipboardFile.toUtf8() + "' ]; then echo 'text/plain;charset=utf-8'; fi\n"
-            "  exit 0\nfi\ncat '" + clipboardFile.toUtf8() + "' 2>/dev/null\nexit 0\n"));
+        QVERIFY(writeExecutable(bin + "/wl-paste", fakeWlPaste(clipboardFile)));
         QVERIFY(writeExecutable(bin + "/wl-copy",
                                 "#!/bin/bash\ncat > '" + clipboardFile.toUtf8() + "'\nexit 0\n"));
         QVERIFY(writeExecutable(bin + "/wtype",
@@ -3801,6 +3810,70 @@ private slots:
         QVERIFY(!pasteTargetsMatchStrict(addressed, current));
     }
 
+    void clipboardReadsKeepExactBytes() {
+        QTemporaryDir dir;
+        const QString clipboardFile = dir.path() + "/clipboard";
+        const QString slowCopy = dir.path() + "/slow-copy";
+        QVERIFY(writeExecutable(dir.path() + "/wl-paste", fakeWlPaste(clipboardFile)));
+        QVERIFY(writeExecutable(dir.path() + "/wl-copy",
+                                "#!/bin/bash\ncat > '" + clipboardFile.toUtf8() + "'\n"));
+        QVERIFY(writeExecutable(dir.path() + "/wtype",
+                                "#!/bin/bash\n[ -f '" + slowCopy.toUtf8() + "' ] || exit 0\n"
+                                "(sleep 0.2; printf copied > '" + clipboardFile.toUtf8() + "') >/dev/null 2>&1 &\n"));
+        ScopedEnv pathEnv("PATH", (dir.path() + ":" + qEnvironmentVariable("PATH")).toUtf8());
+        auto clipboard = [&] {
+            QFile file(clipboardFile);
+            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+        };
+
+        QVERIFY(write(clipboardFile, "previous"));
+        QCOMPARE(captureClipboardSelection(ActiveWindow{}), QString());
+        QCOMPARE(clipboard(), QByteArray("previous"));
+
+        QVERIFY(write(slowCopy, ""));
+        QCOMPARE(captureClipboardSelection(ActiveWindow{}, 2000), QStringLiteral("copied"));
+        QCOMPARE(clipboard(), QByteArray("previous"));
+
+        QVERIFY(write(clipboardFile, "line\n"));
+        QVERIFY(restoreClipboardSnapshot(snapshotClipboard()));
+        QCOMPARE(clipboard(), QByteArray("line\n"));
+
+        const QByteArray image("\x89PNG\r\n\x1a\n\0\xff\n", 11);
+        QVERIFY(writeExecutable(dir.path() + "/wl-paste", fakeWlPaste(clipboardFile, "image/png")));
+        QVERIFY(write(clipboardFile, image));
+        QVERIFY(restoreClipboardSnapshot(snapshotClipboard()));
+        QCOMPARE(clipboard(), image);
+    }
+
+    void clipboardSelectionIgnoresUnchangedClipboard_data() {
+        QTest::addColumn<QByteArray>("types");
+        QTest::addColumn<int>("size");
+        QByteArray sixteen = "text/html\n";
+        for (int i = 0; i < 15; ++i)
+            sixteen += "application/x-" + QByteArray::number(i) + "\n";
+        QTest::newRow("plain text after the 16th type") << sixteen + "text/plain;charset=utf-8" << 6;
+        QTest::newRow("plain text over 4 MB")
+            << QByteArray("text/html\ntext/plain;charset=utf-8") << 5 * 1024 * 1024;
+        QTest::newRow("plain text past 8 MB in total")
+            << QByteArray("application/x-a\napplication/x-b\ntext/html\ntext/plain;charset=utf-8")
+            << 3 * 1024 * 1024;
+        QTest::newRow("no plain text") << QByteArray("text/html") << 6;
+        QTest::newRow("image only") << QByteArray("image/png") << 6;
+    }
+
+    void clipboardSelectionIgnoresUnchangedClipboard() {
+        QFETCH(QByteArray, types);
+        QFETCH(int, size);
+        QTemporaryDir dir;
+        const QString clipboardFile = dir.path() + "/clipboard";
+        QVERIFY(write(clipboardFile, QByteArray(size, 's')));
+        QVERIFY(writeExecutable(dir.path() + "/wl-paste", fakeWlPaste(clipboardFile, types)));
+        QVERIFY(writeExecutable(dir.path() + "/wl-copy", "#!/bin/bash\ncat >/dev/null\n"));
+        QVERIFY(writeExecutable(dir.path() + "/wtype", "#!/bin/bash\n"));
+        ScopedEnv pathEnv("PATH", (dir.path() + ":" + qEnvironmentVariable("PATH")).toUtf8());
+        QVERIFY(captureClipboardSelection(ActiveWindow{}).isEmpty());
+    }
+
     void voiceSendPlatformPaste() {
         QTemporaryDir dir;
         QVERIFY(QDir(dir.path()).mkpath("bin"));
@@ -3832,11 +3905,7 @@ private slots:
             "  if [ \"$n\" -ge \"$threshold\" ]; then cat '" + hyprSwitchAfter.toUtf8() + "'; exit 0; fi\n"
             "fi\n"
             "cat '" + hyprFile.toUtf8() + "'\n"));
-        QVERIFY(writeExecutable(
-            bin + "/wl-paste",
-            "#!/bin/bash\nif [ \"$1\" = \"--list-types\" ]; then\n"
-            "  if [ -f '" + clipboardFile.toUtf8() + "' ]; then echo 'text/plain;charset=utf-8'; fi\n"
-            "  exit 0\nfi\ncat '" + clipboardFile.toUtf8() + "' 2>/dev/null\nexit 0\n"));
+        QVERIFY(writeExecutable(bin + "/wl-paste", fakeWlPaste(clipboardFile)));
         QVERIFY(writeExecutable(bin + "/wl-copy",
                                 "#!/bin/bash\ncat > '" + clipboardFile.toUtf8() + "'\nexit 0\n"));
         QVERIFY(writeExecutable(
