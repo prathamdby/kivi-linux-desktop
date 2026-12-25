@@ -167,7 +167,7 @@ void Account::registerCommands(Commands &commands) {
             if (m_scope)
                 command.run(*m_data, request, std::move(reply));
             else
-                reply(false, {}, {command.signedOut, {}, {}});
+                reply(false, {}, {command.signedOut});
         });
     }
     for (const QString &topic : {QStringLiteral("privacy"), QStringLiteral("styles"), QStringLiteral("memory"),

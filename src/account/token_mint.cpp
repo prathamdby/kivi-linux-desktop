@@ -43,13 +43,13 @@ void attempt(const Mint &mint, const QJsonObject &tenant, int tries) {
                 }
                 mint.done({false, {}, {},
                            {QT_TRANSLATE_NOOP("Kivi", "Could not start your Kivi session: %1"),
-                            {response.error.english()}, {}}});
+                            {response.error.english()}}});
                 return;
             }
             const QString token = response.json.value(QStringLiteral("token")).toString();
             if (token.isEmpty()) {
                 mint.done({false, {}, {},
-                           {QT_TRANSLATE_NOOP("Kivi", "Sarvam did not return a Kivi session token."), {}, {}}});
+                           {QT_TRANSLATE_NOOP("Kivi", "Sarvam did not return a Kivi session token.")}});
                 return;
             }
             mint.done({true, token, tokenExpiry(response.json.value(QStringLiteral("expires_at")).toString()), {}});

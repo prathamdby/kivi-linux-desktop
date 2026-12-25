@@ -55,7 +55,7 @@ void SignInAttempt::signInFrom(const IdentityResponse &response, const QString &
     }
     const QString token = response.json.value(QStringLiteral("session_token")).toString();
     if (token.isEmpty()) {
-        fail({QT_TRANSLATE_NOOP("Kivi", "Sarvam did not return a session token."), {}, {}});
+        fail({QT_TRANSLATE_NOOP("Kivi", "Sarvam did not return a session token.")});
         return;
     }
     signInWith(token, typedEmail);
@@ -96,13 +96,13 @@ PasswordSignIn::PasswordSignIn(const SignInContext &context, const QString &emai
 
 void PasswordSignIn::start() {
     if (m_email.isEmpty() || m_password.isEmpty()) {
-        fail({QT_TRANSLATE_NOOP("Kivi", "Enter your email and password."), {}, {}});
+        fail({QT_TRANSLATE_NOOP("Kivi", "Enter your email and password.")});
         return;
     }
     openLoginFlow(context().endpoints.kratos + QStringLiteral("self-service/login/api"),
                   [this](const IdentityResponse &response, const LoginFlow &flow) {
                       if (!response.ok || flow.actionUrl.isEmpty()) {
-                          fail(response.ok ? Message{QT_TRANSLATE_NOOP("Kivi", "Could not start sign-in with Sarvam."), {}, {}}
+                          fail(response.ok ? Message{QT_TRANSLATE_NOOP("Kivi", "Could not start sign-in with Sarvam.")}
                                            : response.error);
                           return;
                       }
@@ -119,13 +119,13 @@ EmailCodeRequest::EmailCodeRequest(const SignInContext &context, const QString &
 
 void EmailCodeRequest::start() {
     if (!m_email.contains(QLatin1Char('@'))) {
-        fail({QT_TRANSLATE_NOOP("Kivi", "Enter your email address first."), {}, {}});
+        fail({QT_TRANSLATE_NOOP("Kivi", "Enter your email address first.")});
         return;
     }
     openLoginFlow(context().endpoints.kratos + QStringLiteral("self-service/login/api"),
                   [this](const IdentityResponse &response, const LoginFlow &flow) {
                       if (!response.ok || flow.actionUrl.isEmpty()) {
-                          fail(response.ok ? Message{QT_TRANSLATE_NOOP("Kivi", "Could not start sign-in with Sarvam."), {}, {}}
+                          fail(response.ok ? Message{QT_TRANSLATE_NOOP("Kivi", "Could not start sign-in with Sarvam.")}
                                            : response.error);
                           return;
                       }
@@ -149,11 +149,11 @@ EmailCodeSignIn::EmailCodeSignIn(const SignInContext &context, const std::option
 
 void EmailCodeSignIn::start() {
     if (!m_flow) {
-        fail({QT_TRANSLATE_NOOP("Kivi", "Request a code first."), {}, {}});
+        fail({QT_TRANSLATE_NOOP("Kivi", "Request a code first.")});
         return;
     }
     if (m_code.isEmpty()) {
-        fail({QT_TRANSLATE_NOOP("Kivi", "Enter the code from your email."), {}, {}});
+        fail({QT_TRANSLATE_NOOP("Kivi", "Enter the code from your email.")});
         return;
     }
     post(m_flow->actionUrl,

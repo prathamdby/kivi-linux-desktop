@@ -35,7 +35,7 @@ void StylesResource::read(const Finish &finish) {
 bool StylesResource::ready(const Reply &reply) const {
     if (loaded())
         return true;
-    reply(false, {}, {QT_TRANSLATE_NOOP("Kivi", "Styles are still loading. Try again."), {}, {}});
+    reply(false, {}, {QT_TRANSLATE_NOOP("Kivi", "Styles are still loading. Try again.")});
     return false;
 }
 
@@ -52,7 +52,7 @@ std::function<Resource::Outcome(int, const QJsonObject &, const Message &)> Styl
         const QString text = error.english();
         if (status == 409 || text.contains(QStringLiteral("app_assignment_changed"))
             || (rulesToo && text.contains(QStringLiteral("rules_changed"))))
-            return Outcome{false, {}, {kMovedElsewhere, {}, {}}, true};
+            return Outcome{false, {}, {kMovedElsewhere}, true};
         return Outcome{false, {}, error};
     };
 }
@@ -73,7 +73,7 @@ void StylesResource::setPersonaCard(const QString &slug, const QString &card, Re
     if (!ready(reply))
         return;
     if (slug.isEmpty()) {
-        reply(false, {}, {QT_TRANSLATE_NOOP("Kivi", "Missing style id."), {}, {}});
+        reply(false, {}, {QT_TRANSLATE_NOOP("Kivi", "Missing style id.")});
         return;
     }
     change(request("PATCH",
@@ -95,7 +95,7 @@ void StylesResource::assignApp(const QString &bundleId, const QString &personaSl
     if (!ready(reply))
         return;
     if (bundleId.isEmpty() || personaSlug.isEmpty()) {
-        reply(false, {}, {QT_TRANSLATE_NOOP("Kivi", "Missing app assignment."), {}, {}});
+        reply(false, {}, {QT_TRANSLATE_NOOP("Kivi", "Missing app assignment.")});
         return;
     }
     change(request("PUT", QStringLiteral("v2/persona-styles/apps/assignment"),
@@ -114,7 +114,7 @@ void StylesResource::setAppTone(const QString &bundleId, const QString &personaS
     if (!ready(reply))
         return;
     if (bundleId.isEmpty() || personaSlug.isEmpty()) {
-        reply(false, {}, {QT_TRANSLATE_NOOP("Kivi", "Missing app assignment."), {}, {}});
+        reply(false, {}, {QT_TRANSLATE_NOOP("Kivi", "Missing app assignment.")});
         return;
     }
     change(request("PUT", QStringLiteral("v2/persona-styles/app"),
@@ -122,7 +122,7 @@ void StylesResource::setAppTone(const QString &bundleId, const QString &personaS
                    [this, bundleId, personaSlug, card](int, const QJsonObject &response) {
                        if (!response.value(QStringLiteral("saved")).toBool(true))
                            return Outcome{false, {},
-                                          {QT_TRANSLATE_NOOP("Kivi", "Kivi could not save this app's tone."), {}, {}}, true};
+                                          {QT_TRANSLATE_NOOP("Kivi", "Kivi could not save this app's tone.")}, true};
                        if (nothingReturned(response, QStringLiteral("page")))
                            return Outcome{true, response, {}, true};
                        m_styles = Kivi::applyStyleAppOverride(m_styles, response, bundleId, personaSlug, card);
@@ -137,7 +137,7 @@ void StylesResource::resetApp(const QString &bundleId, Reply reply) {
     if (!ready(reply))
         return;
     if (bundleId.isEmpty()) {
-        reply(false, {}, {QT_TRANSLATE_NOOP("Kivi", "Missing app id."), {}, {}});
+        reply(false, {}, {QT_TRANSLATE_NOOP("Kivi", "Missing app id.")});
         return;
     }
     change(request("DELETE", Kivi::styleAppResetPath(bundleId), std::nullopt,
@@ -155,7 +155,7 @@ void StylesResource::undoAppReset(const QString &bundleId, Reply reply) {
     if (!ready(reply))
         return;
     if (bundleId.isEmpty()) {
-        reply(false, {}, {QT_TRANSLATE_NOOP("Kivi", "Missing app id."), {}, {}});
+        reply(false, {}, {QT_TRANSLATE_NOOP("Kivi", "Missing app id.")});
         return;
     }
     change(request(
@@ -182,7 +182,7 @@ void StylesResource::undoAppReset(const QString &bundleId, Reply reply) {
                    m_undoBundleId.clear();
                    m_undoAvailable = false;
                    return Outcome{false, {},
-                                  {QT_TRANSLATE_NOOP("Kivi", "This reset can no longer be undone."), {}, {}}, true};
+                                  {QT_TRANSLATE_NOOP("Kivi", "This reset can no longer be undone.")}, true};
                }),
            std::move(reply));
 }
@@ -191,7 +191,7 @@ void StylesResource::applyAppToStyle(const QString &bundleId, Reply reply) {
     if (!ready(reply))
         return;
     if (bundleId.isEmpty()) {
-        reply(false, {}, {QT_TRANSLATE_NOOP("Kivi", "Missing app id."), {}, {}});
+        reply(false, {}, {QT_TRANSLATE_NOOP("Kivi", "Missing app id.")});
         return;
     }
     change(request("POST", QStringLiteral("v2/persona-styles/app/apply-to-style"),
@@ -209,11 +209,11 @@ void StylesResource::saveRules(const Rules &rules, Reply reply) {
         return;
     const QString scope = Kivi::normalizeStyleRuleScope(rules.scope);
     if (scope == QLatin1String("persona") && rules.personaSlug.trimmed().isEmpty()) {
-        reply(false, {}, {QT_TRANSLATE_NOOP("Kivi", "Missing style id."), {}, {}});
+        reply(false, {}, {QT_TRANSLATE_NOOP("Kivi", "Missing style id.")});
         return;
     }
     if (scope == QLatin1String("app") && rules.bundleId.trimmed().isEmpty()) {
-        reply(false, {}, {QT_TRANSLATE_NOOP("Kivi", "Missing app id."), {}, {}});
+        reply(false, {}, {QT_TRANSLATE_NOOP("Kivi", "Missing app id.")});
         return;
     }
     change(request("PUT", QStringLiteral("v2/persona-styles/rules"),
@@ -235,7 +235,7 @@ void StylesResource::adoptRules(const Rules &rules, const QJsonObject &response)
 
 Resource::Outcome StylesResource::rulesSaved(const Rules &rules, const QJsonObject &response) {
     if (!response.value(QStringLiteral("saved")).toBool(true) || !carriesRules(response))
-        return {false, {}, {QT_TRANSLATE_NOOP("Kivi", "Kivi could not save these rules."), {}, {}}, true};
+        return {false, {}, {QT_TRANSLATE_NOOP("Kivi", "Kivi could not save these rules.")}, true};
     adoptRules(rules, response);
     return {true, response, {}};
 }
@@ -249,8 +249,7 @@ Resource::Outcome StylesResource::rulesRefused(const Rules &rules, int status, c
         return {false, {}, error};
     const Message why{appMoved && !rulesChanged
                           ? kMovedElsewhere
-                          : QT_TRANSLATE_NOOP("Kivi", "These rules changed on another device, so Kivi refreshed them. Try again."),
-                      {}, {}};
+                          : QT_TRANSLATE_NOOP("Kivi", "These rules changed on another device, so Kivi refreshed them. Try again.")};
     if (!carriesRules(response))
         return {false, {}, why, true};
     adoptRules(rules, response);

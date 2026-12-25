@@ -14,15 +14,15 @@ qsizetype characters(const QString &text) {
 // Why the server would refuse it, checked here so nothing is sent.
 Message invalid(const QString &trigger, const QString &replacement, const QString &description) {
     if (trigger.trimmed().isEmpty())
-        return {QT_TRANSLATE_NOOP("Kivi", "Say what you'd speak. The trigger can't be empty."), {}, {}};
+        return {QT_TRANSLATE_NOOP("Kivi", "Say what you'd speak. The trigger can't be empty.")};
     if (replacement.trimmed().isEmpty())
-        return {QT_TRANSLATE_NOOP("Kivi", "add the text the trigger should expand to"), {}, {}};
+        return {QT_TRANSLATE_NOOP("Kivi", "add the text the trigger should expand to")};
     if (characters(trigger) > 120)
-        return {QT_TRANSLATE_NOOP("Kivi", "triggers max out at 120 characters"), {}, {}};
+        return {QT_TRANSLATE_NOOP("Kivi", "triggers max out at 120 characters")};
     if (characters(replacement) > 16000)
-        return {QT_TRANSLATE_NOOP("Kivi", "replacements max out at 16,000 characters"), {}, {}};
+        return {QT_TRANSLATE_NOOP("Kivi", "replacements max out at 16,000 characters")};
     if (characters(description) > 1000)
-        return {QT_TRANSLATE_NOOP("Kivi", "descriptions max out at 1,000 characters"), {}, {}};
+        return {QT_TRANSLATE_NOOP("Kivi", "descriptions max out at 1,000 characters")};
     return {};
 }
 
@@ -71,7 +71,7 @@ void ShortcutsResource::create(const QString &trigger, const QString &replacemen
 void ShortcutsResource::update(const QString &itemId, const QString &trigger, const QString &replacement,
                                const QString &description, Reply reply) {
     if (itemId.isEmpty()) {
-        reply(false, {}, {QT_TRANSLATE_NOOP("Kivi", "Missing shortcut id."), {}, {}});
+        reply(false, {}, {QT_TRANSLATE_NOOP("Kivi", "Missing shortcut id.")});
         return;
     }
     const Message why = invalid(trigger.trimmed(), replacement, description.trimmed());
@@ -88,7 +88,7 @@ void ShortcutsResource::update(const QString &itemId, const QString &trigger, co
 
 void ShortcutsResource::remove(const QString &itemId, Reply reply) {
     if (itemId.isEmpty()) {
-        reply(false, {}, {QT_TRANSLATE_NOOP("Kivi", "Missing shortcut id."), {}, {}});
+        reply(false, {}, {QT_TRANSLATE_NOOP("Kivi", "Missing shortcut id.")});
         return;
     }
     changeThenRead("DELETE", shortcutPath(itemId), std::nullopt, std::move(reply));

@@ -17,7 +17,7 @@ void Resource::dropQueue() {
             QMetaObject::invokeMethod(
                 QCoreApplication::instance(),
                 [reply] {
-                    reply(false, {}, {QT_TRANSLATE_NOOP("Kivi", "Your account changed before Kivi finished this."), {}, {}});
+                    reply(false, {}, {QT_TRANSLATE_NOOP("Kivi", "Your account changed before Kivi finished this.")});
                 },
                 Qt::QueuedConnection);
         }

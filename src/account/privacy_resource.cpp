@@ -43,7 +43,7 @@ void PrivacyResource::read(const Finish &finish) {
 bool PrivacyResource::ready(const Reply &reply) const {
     if (loaded())
         return true;
-    reply(false, {}, {QT_TRANSLATE_NOOP("Kivi", "Privacy settings are still loading. Try again."), {}, {}});
+    reply(false, {}, {QT_TRANSLATE_NOOP("Kivi", "Privacy settings are still loading. Try again.")});
     return false;
 }
 
@@ -63,7 +63,7 @@ void PrivacyResource::changeDeletion(bool schedule, Reply reply) {
     if (!ready(reply))
         return;
     const auto confirm = [this, schedule](int, const QJsonObject &response) {
-        const auto refuse = [](const char *why) { return Outcome{false, {}, {why, {}, {}}}; };
+        const auto refuse = [](const char *why) { return Outcome{false, {}, {why}}; };
         const QJsonObject deletion = Kivi::normalizeDeletionRequest(response);
         const auto text = [&deletion](const char *key) { return deletion.value(QLatin1String(key)).toString(); };
         if (text("id").isEmpty()
@@ -90,7 +90,7 @@ void PrivacyResource::changeDeletion(bool schedule, Reply reply) {
         [this, schedule, confirm](const Finish &finish) {
             // Nothing is sent that this machine couldn't afterwards record.
             if (m_scope.userId.isEmpty() || !m_ledger.recordPreflight(m_scope.userId)) {
-                finish({false, {}, {QT_TRANSLATE_NOOP("Kivi", "Your change wasn't sent because this PC couldn't record it. History was kept. Try again."), {}, {}}});
+                finish({false, {}, {QT_TRANSLATE_NOOP("Kivi", "Your change wasn't sent because this PC couldn't record it. History was kept. Try again.")}});
                 return;
             }
             request(schedule ? "POST" : "DELETE", QStringLiteral("v1/privacy-settings/deletion-request"),
@@ -112,7 +112,7 @@ void PrivacyResource::setOrgPolicy(std::optional<bool> enforceZdr, std::optional
     else if (!enforceZdr && !privacyMode)
         why = QT_TRANSLATE_NOOP("Kivi", "Missing organization policy change.");
     if (why) {
-        reply(false, {}, {why, {}, {}});
+        reply(false, {}, {why});
         return;
     }
     change(request("PUT", QStringLiteral("v1/org/privacy-policy"), Kivi::buildOrgPolicyRequest(enforceZdr, privacyMode),

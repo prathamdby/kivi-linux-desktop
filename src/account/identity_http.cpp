@@ -22,15 +22,15 @@ Message failure(const QJsonObject &json, const QString &networkError, int status
             return {nullptr, {}, text};
     }
     if (status == 401 || status == 403)
-        return {QT_TRANSLATE_NOOP("Kivi", "That email and password don't match."), {}, {}};
+        return {QT_TRANSLATE_NOOP("Kivi", "That email and password don't match.")};
     if (status == 429)
-        return {QT_TRANSLATE_NOOP("Kivi", "Too many attempts. Wait a moment and try again."), {}, {}};
+        return {QT_TRANSLATE_NOOP("Kivi", "Too many attempts. Wait a moment and try again.")};
     if (status > 0)
-        return {QT_TRANSLATE_NOOP("Kivi", "Sarvam returned HTTP %1."), {QString::number(status)}, {}};
+        return {QT_TRANSLATE_NOOP("Kivi", "Sarvam returned HTTP %1."), {QString::number(status)}};
     if (networkError.contains(QStringLiteral("aborted"), Qt::CaseInsensitive))
-        return {QT_TRANSLATE_NOOP("Kivi", "Sarvam took too long to answer."), {}, {}};
+        return {QT_TRANSLATE_NOOP("Kivi", "Sarvam took too long to answer.")};
     if (networkError.isEmpty())
-        return {QT_TRANSLATE_NOOP("Kivi", "Could not reach Sarvam."), {}, {}};
+        return {QT_TRANSLATE_NOOP("Kivi", "Could not reach Sarvam.")};
     return {nullptr, {}, networkError};
 }
 

@@ -39,7 +39,7 @@ void UsageResource::read(const Finish &finish) {
                 m_retry.start();
             Message error = answers->error;
             if (error.english().isEmpty())
-                error = {QT_TRANSLATE_NOOP("Kivi", "Could not load usage."), {}, {}};
+                error = {QT_TRANSLATE_NOOP("Kivi", "Could not load usage.")};
             finish({false, {}, error});
             return;
         }
