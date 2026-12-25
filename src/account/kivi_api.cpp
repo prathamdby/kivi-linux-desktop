@@ -17,10 +17,10 @@ Message failure(const QJsonObject &json, int status, const QString &networkError
             return {nullptr, {}, text};
     }
     if (status > 0)
-        return {QT_TRANSLATE_NOOP("Kivi", "Request failed (HTTP %1)."), {QString::number(status)}, {}};
+        return {QT_TRANSLATE_NOOP("Kivi", "Request failed (HTTP %1)."), {QString::number(status)}};
     if (!networkError.isEmpty())
         return {nullptr, {}, networkError};
-    return {QT_TRANSLATE_NOOP("Kivi", "Request failed."), {}, {}};
+    return {QT_TRANSLATE_NOOP("Kivi", "Request failed.")};
 }
 
 } // namespace
@@ -51,8 +51,8 @@ void KiviApi::start(const Call &call, const Tokens &tokens, bool mayRefresh) {
             return;
         }
         // Without a status the request never left; with 401 the refresh failed.
-        const Message fallback = mayRefresh ? Message{QT_TRANSLATE_NOOP("Kivi", "Not signed in."), {}, {}}
-                                            : Message{QT_TRANSLATE_NOOP("Kivi", "Session expired."), {}, {}};
+        const Message fallback = mayRefresh ? Message{QT_TRANSLATE_NOOP("Kivi", "Not signed in.")}
+                                            : Message{QT_TRANSLATE_NOOP("Kivi", "Session expired.")};
         call.callback(false, mayRefresh ? 0 : 401, call.rejected,
                       error.isEmpty() ? fallback : Message::text(error));
     });

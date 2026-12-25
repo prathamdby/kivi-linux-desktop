@@ -26,23 +26,23 @@ void DeletionCoordinator::applyPrivacyReply(const AccountScope &scope, const QJs
         return;
     // Anything that doesn't check out keeps the data.
     if (scope.userId.isEmpty()) {
-        setWarning({QT_TRANSLATE_NOOP("Kivi", "A deletion receipt arrived without a signed-in account, so local data was kept."), {}, {}});
+        setWarning({QT_TRANSLATE_NOOP("Kivi", "A deletion receipt arrived without a signed-in account, so local data was kept.")});
         return;
     }
     const QString user = receipt.value(QStringLiteral("userId")).toString();
     if (!user.isEmpty() && user != scope.userId) {
-        setWarning({QT_TRANSLATE_NOOP("Kivi", "A deletion receipt didn't match this account, so local data was kept."), {}, {}});
+        setWarning({QT_TRANSLATE_NOOP("Kivi", "A deletion receipt didn't match this account, so local data was kept.")});
         return;
     }
     QDateTime completed;
     if (!DeletionLedger::parseUtcStrict(receipt.value(QStringLiteral("completedAt")).toString(), &completed)) {
-        setWarning({QT_TRANSLATE_NOOP("Kivi", "A deletion receipt had an invalid timestamp, so local data was kept."), {}, {}});
+        setWarning({QT_TRANSLATE_NOOP("Kivi", "A deletion receipt had an invalid timestamp, so local data was kept.")});
         return;
     }
     DeletionPurge owed;
     if (!m_ledger.applyCompleted(scope.userId, id, completed, receipt.value(QStringLiteral("orgId")).toString(),
                                  receipt.value(QStringLiteral("workspaceId")).toString(), &owed)) {
-        setWarning({QT_TRANSLATE_NOOP("Kivi", "Kivi couldn't verify the completed deletion on this PC, so history was kept."), {}, {}});
+        setWarning({QT_TRANSLATE_NOOP("Kivi", "Kivi couldn't verify the completed deletion on this PC, so history was kept.")});
         return;
     }
     if (!owed.id.isEmpty())
@@ -71,7 +71,7 @@ bool DeletionCoordinator::purge(const DeletionPurge &deletion) {
     ok = ok && m_ledger.finishPurge(deletion.owner, deletion.id)
          && m_ledger.clearWipeOwed(deletion.owner, deletion.id);
     if (!ok)
-        setWarning({QT_TRANSLATE_NOOP("Kivi", "Your dictation data was deleted, but Kivi couldn't remove all of it from this PC. Kivi will retry at the next start or sign-in."), {}, {}});
+        setWarning({QT_TRANSLATE_NOOP("Kivi", "Your dictation data was deleted, but Kivi couldn't remove all of it from this PC. Kivi will retry at the next start or sign-in.")});
     else if (m_ledger.owedPurges().isEmpty())
         setWarning({});
     emit historyChanged();
@@ -146,9 +146,9 @@ void DeletionCoordinator::removeAccountData(const std::function<void()> &signOut
     const bool secretsGone = secretsCleared();
     retryOwed();
     if (!secretsGone)
-        setWarning({QT_TRANSLATE_NOOP("Kivi", "Kivi couldn't verify that your sign-in was fully removed from this PC. Sign in and out again, or check your keyring."), {}, {}});
+        setWarning({QT_TRANSLATE_NOOP("Kivi", "Kivi couldn't verify that your sign-in was fully removed from this PC. Sign in and out again, or check your keyring.")});
     else if (!recordingsGone)
-        setWarning({QT_TRANSLATE_NOOP("Kivi", "Your failed recordings couldn't all be removed from this PC. Kivi will retry at the next start."), {}, {}});
+        setWarning({QT_TRANSLATE_NOOP("Kivi", "Your failed recordings couldn't all be removed from this PC. Kivi will retry at the next start.")});
 }
 
 } // namespace kivi::account

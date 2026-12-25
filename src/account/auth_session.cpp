@@ -80,7 +80,7 @@ void AuthSession::attemptDone(const SignInResult &result) {
         // A sign-in that can't be written still holds until Kivi quits.
         if (!m_store.save(*result.credentials)) {
             ok = false;
-            error = {QT_TRANSLATE_NOOP("Kivi", "Could not save your sign-in."), {}, {}};
+            error = {QT_TRANSLATE_NOOP("Kivi", "Could not save your sign-in.")};
         }
         m_codeFlow.reset();
         m_pendingEmail.clear();

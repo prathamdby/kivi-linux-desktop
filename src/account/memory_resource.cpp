@@ -21,7 +21,7 @@ QString newId() {
 bool missing(const QString &value, const char *why, const Reply &reply) {
     if (!value.isEmpty())
         return false;
-    reply(false, {}, {why, {}, {}});
+    reply(false, {}, {why});
     return true;
 }
 
