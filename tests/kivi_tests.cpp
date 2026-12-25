@@ -4481,6 +4481,29 @@ private slots:
         QVERIFY(sawAuth);
     }
 
+    void onlyOneServiceOwnsTheSocket() {
+        ServiceProfile profile;
+        auto first = std::make_unique<KiviDaemon>();
+        QVERIFY(first->listen());
+        // The socket probe cannot see a service that has not bound yet.
+        QVERIFY(QFile::remove(first->socketPath()));
+        KiviDaemon second;
+        QVERIFY(!second.listen());
+        first.reset();
+        QVERIFY(second.listen());
+    }
+
+    void backendWithoutStarterOnlyReconnects() {
+        ServiceProfile profile;
+        Backend backend;
+        backend.connectToDaemon();
+        QTest::qWait(1200);
+        QVERIFY(!backend.serviceFailed());
+        KiviDaemon daemon;
+        QVERIFY(daemon.listen());
+        QTRY_VERIFY_WITH_TIMEOUT(backend.connected(), 2500);
+    }
+
     void windowRestartsDeadService() {
         ServiceProfile profile;
         std::unique_ptr<KiviDaemon> daemon;
@@ -4579,6 +4602,7 @@ private slots:
                                 "case $(<'" + mode.toUtf8() + "') in\n"
                                 "down) echo 'Connection failure: Connection refused' >&2; exit 1 ;;\n"
                                 "nomic) [[ $1 == -f ]] && echo '[{\"name\":\"sink.monitor\"}]'; exit 0 ;;\n"
+                                "halfway) [[ $1 == -f ]] && echo '[]' && exit 0; exit 1 ;;\n"
                                 "mic) [[ $1 == -f ]] && echo '[{\"name\":\"usb\",\"description\":\"USB mic\"}]'; exit 0 ;;\n"
                                 "esac\n"));
         ScopedEnv path("PATH", (profile.dir.path() + ":" + qEnvironmentVariable("PATH")).toUtf8());
@@ -4607,6 +4631,10 @@ private slots:
         backend.refreshAudioDevices();
         QCOMPARE(backend.audioDevices().size(), 1);
         QTRY_VERIFY_WITH_TIMEOUT(!error->isVisible(), 2000);
+
+        QVERIFY(write(mode, "halfway"));
+        backend.refreshAudioDevices();
+        QVERIFY(!backend.audioDevicesFailed());
     }
 };
 
