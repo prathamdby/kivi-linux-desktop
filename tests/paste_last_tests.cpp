@@ -117,11 +117,14 @@ class FakeSettings : public PasteLastSettingsPort {
 public:
     QString value;
     int writes = 0;
+    bool failWrites = false;
 
     QString chord() const override { return value; }
     bool setChord(const QString &chord) override {
-        value = chord;
         ++writes;
+        if (failWrites)
+            return false;
+        value = chord;
         return true;
     }
 };
@@ -1401,6 +1404,12 @@ void PasteLastTests::controllerBindRestoreClearAndDispose() {
     QCOMPARE(h.settings.value, QStringLiteral("Ctrl+Alt+P"));
     h.hotkey.results.remove(QStringLiteral("Ctrl+Alt+P"));
     QVERIFY(controller.bind(QStringLiteral("Ctrl+Alt+P")));
+
+    h.settings.failWrites = true;
+    QVERIFY(!controller.bind(QStringLiteral("Ctrl+Alt+W")));
+    QCOMPARE(h.settings.value, QStringLiteral("Ctrl+Alt+P"));
+    QCOMPARE(h.hotkey.current, QStringLiteral("Ctrl+Alt+P"));
+    h.settings.failWrites = false;
 
     QVERIFY(controller.bind(QString()));
     QCOMPARE(h.settings.value, QString());

@@ -349,8 +349,14 @@ bool PasteLastController::bind(const QString &chord) {
     }
     if (!trimmed.isEmpty() && (m_suspensions > 0 || m_injectionHolds > 0))
         safeBind(QString());
-    if (m_deps.settings)
-        m_deps.settings->setChord(trimmed);
+    if (m_deps.settings && !m_deps.settings->setChord(trimmed)) {
+        if (m_suspensions > 0 || m_injectionHolds > 0)
+            safeBind(QString());
+        else
+            safeBind(storedChord());
+        emit stateChanged();
+        return false;
+    }
     setError(QString());
     emit stateChanged();
     return true;
