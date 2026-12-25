@@ -159,6 +159,8 @@ Item {
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         height: Math.max(18, root.height * 0.075)
+        bottomLeftRadius: Corners.dialog
+        bottomRightRadius: Corners.dialog
         color: theme.colors.sideBackground || theme.background
         opacity: 0.85
     }

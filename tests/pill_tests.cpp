@@ -1267,6 +1267,20 @@ private slots:
         QTRY_VERIFY(lit());
     }
 
+    void theDragStageKeepsItsBottomCornersRound() {
+        QTemporaryDir dir;
+        Theme theme(dir.path() + "/theme");
+        theme.setAppearance(QStringLiteral("dark"));
+        QmlView stage(theme);
+        stage.view.resize(400, 300);
+        QVERIFY2(stage.load(QUrl(QStringLiteral("qrc:/pill/PillPlacementStage.qml"))),
+                 qPrintable(stage.warnings.join('\n')));
+        const QImage image = grab(stage.view, QColor("#FF00FF"));
+        QVERIFY(!image.isNull());
+        QCOMPARE(image.pixelColor(1, image.height() - 2), QColor("#FF00FF"));
+        QCOMPARE(image.pixelColor(image.width() - 2, image.height() - 2), QColor("#FF00FF"));
+    }
+
     void windowsCornersIgnoreTheDesktopRadius() {
         QTemporaryDir dir;
         support::RoundedCompositor compositor;
