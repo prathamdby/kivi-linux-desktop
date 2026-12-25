@@ -31,6 +31,7 @@
         <file alias="i18n/da.json">i18n/da.json</file>
         <file alias="Pill.qml">qml/Pill.qml</file>
         <file alias="settings/HotkeyCaptureField.qml">qml/settings/HotkeyCaptureField.qml</file>
+        <file alias="settings/planBadge.js">qml/settings/planBadge.js</file>
         <file alias="settings/SettingsAboutPane.qml">qml/settings/SettingsAboutPane.qml</file>
         <file alias="settings/SettingsAccountPane.qml">qml/settings/SettingsAccountPane.qml</file>
         <file alias="settings/SettingsAvatar.qml">qml/settings/SettingsAvatar.qml</file>

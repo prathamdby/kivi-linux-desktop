@@ -579,13 +579,36 @@ private slots:
         QCOMPARE(textOf(findItem(layout, "versionFooter")), QStringLiteral("Kivi 0.1.0"));
         QCOMPARE(textOf(findItem(layout, "chipName")), QStringLiteral("Asha Rao"));
         QCOMPARE(textOf(findItem(layout, "chipPlanBadge")), QStringLiteral("Pro"));
+        layout->setProperty("planName", QStringLiteral("PRO"));
+        QCOMPARE(textOf(findItem(layout, "chipPlanBadge")), QStringLiteral("Pro"));
+        layout->setProperty("planName", QStringLiteral("free"));
+        QVERIFY(!findItem(layout, "chipPlanBadge")->isVisible());
         QCOMPARE(textOf(findItem(layout, "avatarInitial")), QStringLiteral("A"));
-        QVERIFY(findItem(layout, "Settings.Group.kivi") && findItem(layout, "Settings.Group.you"));
+        QQuickItem *kivi = findItem(layout, "Settings.Group.kivi");
+        QQuickItem *you = findItem(layout, "Settings.Group.you");
+        QQuickItem *app = findItem(layout, "Settings.Group.app");
+        QVERIFY(kivi && you && app);
+        QCOMPARE(textOf(kivi), QStringLiteral("Kivi"));
+        QCOMPARE(textOf(you), QStringLiteral("You"));
+        QCOMPARE(textOf(app), QString());
         QSignalSpy selected(layout, SIGNAL(paneSelected(QString)));
-        for (const QString &id : settingsPaneIds()) {
-            QQuickItem *row = findItem(layout, "Settings.Pane." + id);
+        const QList<QPair<QString, QString>> windowsPanes{
+            {QStringLiteral("general"), QStringLiteral("General")},
+            {QStringLiteral("shortcuts"), QStringLiteral("Shortcuts")},
+            {QStringLiteral("orb"), QStringLiteral("The orb")},
+            {QStringLiteral("microphone"), QStringLiteral("Microphone")},
+            {QStringLiteral("permissions"), QStringLiteral("Permissions")},
+            {QStringLiteral("privacy"), QStringLiteral("Privacy & data")},
+            {QStringLiteral("plan"), QStringLiteral("Plan & billing")},
+            {QStringLiteral("account"), QStringLiteral("Account")},
+            {QStringLiteral("about"), QStringLiteral("About")},
+        };
+        QCOMPARE(settingsPaneIds().size(), windowsPanes.size());
+        for (const auto &pane : windowsPanes) {
+            QQuickItem *row = findItem(layout, "Settings.Pane." + pane.first);
             QVERIFY(row);
-            QCOMPARE(accessibleName(row), settingsPaneTitle(id));
+            QCOMPARE(accessibleName(row), pane.second);
+            QCOMPARE(textOf(row->property("contentItem").value<QQuickItem *>()), pane.second);
         }
         scene.click(findItem(layout, "Settings.Pane.shortcuts"));
         scene.click(findItem(layout, "SettingsPage.AccountChip"));
@@ -840,6 +863,13 @@ private slots:
         QCOMPARE(textOf(findItem(pane, "profileName")), QStringLiteral("Asha Rao"));
         QCOMPARE(textOf(findItem(pane, "profileEmail")), QStringLiteral("asha@example.com"));
         QCOMPARE(textOf(findItem(pane, "profileWorkspace")), QStringLiteral("Personal workspace"));
+        pane->setProperty("planName", QStringLiteral("PRO"));
+        QCOMPARE(textOf(findItem(pane, "accountPlanBadge")), QStringLiteral("Pro"));
+        QVERIFY(findItem(pane, "accountPlanBadge")->isVisible());
+        pane->setProperty("planName", QStringLiteral("pro"));
+        QCOMPARE(textOf(findItem(pane, "accountPlanBadge")), QStringLiteral("Pro"));
+        pane->setProperty("planName", QStringLiteral("free"));
+        QVERIFY(!findItem(pane, "accountPlanBadge")->isVisible());
         QSignalSpy out(pane, SIGNAL(signOutRequested()));
         QQuickItem *button = findItem(pane, "signOutButton");
         scene.click(button);
@@ -851,9 +881,17 @@ private slots:
         QVERIFY(!button->isEnabled());
         pane->setProperty("accountName", "");
         QCOMPARE(textOf(findItem(pane, "profileName")), QStringLiteral("asha@example.com"));
+        pane->setProperty("accountEmail", QStringLiteral("\u2014"));
+        QVERIFY(!findItem(pane, "profileEmail")->isVisible());
+        pane->setProperty("accountEmail", "");
+        QCOMPARE(textOf(findItem(pane, "profileName")), QStringLiteral("account"));
+        QCOMPARE(textOf(findItem(pane, "avatarInitial")), QStringLiteral("A"));
         pane->setProperty("signedIn", false);
         QCOMPARE(textOf(findItem(pane, "profileName")), QStringLiteral("Sign in"));
         QVERIFY(!findItem(pane, "profileEmail")->isVisible());
+        QVERIFY(!button->isEnabled());
+        pane->setProperty("signingOut", false);
+        QVERIFY(button->isEnabled());
     }
 
     void aboutPaneHelpUpdatesAndLinks() {

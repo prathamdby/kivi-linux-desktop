@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
+import "planBadge.js" as Plan
 
 // The Settings rail (account chip, grouped panes, version) beside the pane.
 Item {
@@ -21,6 +22,7 @@ Item {
     signal paneSelected(string id)
 
     readonly property string versionText: version === "" ? "" : "Kivi " + version.split("+")[0]
+    readonly property string planBadgeText: Plan.planBadge(planName)
 
     Material.theme: theme.light ? Material.Light : Material.Dark
     Material.accent: theme.accent
@@ -89,8 +91,8 @@ Item {
                         }
                         Label {
                             objectName: "chipPlanBadge"
-                            visible: layout.signedIn && layout.planName !== "" && layout.planName.toLowerCase() !== "free"
-                            text: layout.planName.charAt(0).toUpperCase() + layout.planName.slice(1)
+                            visible: layout.signedIn && layout.planBadgeText !== ""
+                            text: layout.planBadgeText
                             color: theme.colors.accentText
                             font.pixelSize: 9
                             font.bold: true

@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import "planBadge.js" as Plan
 
 SettingsPane {
     id: pane
@@ -12,6 +13,7 @@ SettingsPane {
     property string planName: ""
     property real usageFraction: -1
     property bool signingOut: false
+    readonly property string planBadgeText: Plan.planBadge(planName)
     signal signOutRequested()
 
     Rectangle {
@@ -58,8 +60,8 @@ SettingsPane {
                     }
                     Label {
                         objectName: "accountPlanBadge"
-                        visible: pane.signedIn && pane.planName !== "" && pane.planName.toLowerCase() !== "free"
-                        text: pane.planName
+                        visible: pane.signedIn && pane.planBadgeText !== ""
+                        text: pane.planBadgeText
                         color: theme.colors.accentText
                         font.pixelSize: 11
                         font.bold: true
@@ -68,7 +70,7 @@ SettingsPane {
                 }
                 Label {
                     objectName: "profileEmail"
-                    visible: pane.signedIn && pane.accountEmail !== ""
+                    visible: pane.signedIn && pane.accountEmail !== "" && pane.accountEmail !== "\u2014"
                     Layout.fillWidth: true
                     Layout.topMargin: 2
                     text: pane.accountEmail
@@ -103,7 +105,7 @@ SettingsPane {
                 busyText: "Signing out…"
                 busy: pane.signingOut
                 alwaysDestructive: true
-                enabled: pane.signedIn && !pane.signingOut
+                enabled: !pane.signingOut
                 onConfirmed: pane.signOutRequested()
             }
         }
