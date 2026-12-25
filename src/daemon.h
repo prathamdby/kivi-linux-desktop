@@ -127,7 +127,7 @@ private:
                         const QString &scope, const QString &personaSlug, const QString &bundleId,
                         const QJsonValue &excludedRuleIds, QLocalSocket *socket, const QJsonValue &id);
     QJsonObject settingsJson() const;
-    void startDictation();
+    bool startDictation();
     void startEdit();
     void beginSession(const QString &bearer);
     void stopDictation();

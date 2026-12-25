@@ -841,6 +841,23 @@ QJsonObject finalMessage(const QString &text, bool degraded = false) {
     };
 }
 
+// Makes the fake desktop hand out a selection when edit mode copies it.
+bool writeFakeSelection(const QString &dir) {
+    const QByteArray clipboard = "'" + (dir + "/clipboard").toUtf8() + "'";
+    return writeExecutable(dir + "/bin/wtype", "#!/bin/bash\necho 'selected words' >" + clipboard + "\n")
+           && writeExecutable(dir + "/bin/wl-paste", "#!/bin/bash\ncat " + clipboard + " 2>/dev/null\nexit 0\n")
+           && writeExecutable(dir + "/bin/wl-copy", "#!/bin/bash\ncat >" + clipboard + "\n");
+}
+
+// Every token mint takes a while and expires inside the refresh margin, so
+// each take stays connecting until the next mint answers.
+FakeSarvam::Response slowJwtMint(const FakeSarvam::Request &request) {
+    if (request.path != "/api/v2/auth/jwt")
+        return FakeSarvam::Response();
+    const QString expires = QDateTime::currentDateTimeUtc().addSecs(30).toString(Qt::ISODateWithMs);
+    return FakeSarvam::Response{200, compactJson({{"token", "org-jwt"}, {"expires_at", expires}}), 700};
+}
+
 // A daemon in a private profile with fake desktop tools, a fake dictation
 // service, and FakeSarvam in front of every HTTP call.
 class DaemonHarness {
@@ -4022,6 +4039,69 @@ private slots:
             QCOMPARE(item(ui.window->contentItem(), name)->property("text").toString(), QString());
         QCOMPARE(shortcuts->property("editingId").toString(), QString());
         QCOMPARE(dictionary->property("editingId").toString(), QString());
+    }
+
+    void dictationStartReportsRefusal() {
+        DaemonHarness app;
+        QVERIFY(app.start());
+        for (const QString &command : {QStringLiteral("start"), QStringLiteral("toggle")}) {
+            QJsonObject response;
+            QVERIFY2(!app.call(command, {}, &response),
+                     qPrintable(command + " reported success while signed out"));
+            QCOMPARE(response.value("error").toString(), QStringLiteral("Sign in with your Sarvam account first."));
+        }
+    }
+
+    void dictationStartReportsRefusalDuringEdit() {
+        DaemonHarness app;
+        QVERIFY(writeDemoSession(app.dir.path() + "/data", "org-1", "workspace-1", -60));
+        app.sarvam.respond = slowJwtMint;
+        QVERIFY(app.start());
+        QVERIFY(writeFakeSelection(app.dir.path()));
+        QVERIFY(app.quietSettings(false));
+        QVERIFY(app.call("edit_start"));
+        QJsonObject response;
+        QVERIFY2(!app.call("start", {}, &response), "start reported success during an edit");
+        QCOMPARE(response.value("error").toString(), QStringLiteral("Finish the current edit first."));
+        QVERIFY(app.call("edit_cancel"));
+    }
+
+    void toggleStopsWhileConnecting_data() {
+        QTest::addColumn<QString>("command");
+        QTest::newRow("dictation") << QStringLiteral("toggle");
+        QTest::newRow("edit") << QStringLiteral("edit_toggle");
+    }
+
+    void toggleStopsWhileConnecting() {
+        QFETCH(QString, command);
+        DaemonHarness app;
+        QVERIFY(writeDemoSession(app.dir.path() + "/data", "org-1", "workspace-1", -60));
+        app.sarvam.respond = slowJwtMint;
+        QVERIFY(app.start());
+        QVERIFY(writeFakeSelection(app.dir.path()));
+        QVERIFY(app.quietSettings(false));
+        QVERIFY(app.call(command));
+        QCOMPARE(app.state().value("phase").toString(), QStringLiteral("connecting"));
+        QVERIFY(app.call(command));
+        QTest::qWait(1800);
+        QVERIFY2(!app.capture.started, "the second press started the microphone instead of stopping");
+        QCOMPARE(app.state().value("phase").toString(), QStringLiteral("idle"));
+    }
+
+    void toggleDuringRetryStartsDictation() {
+        DaemonHarness app;
+        QVERIFY(writeDemoSession(app.dir.path() + "/data", "org-1", "workspace-1", -60));
+        app.sarvam.respond = slowJwtMint;
+        app.service.finalFor = [](const QJsonObject &) { return finalMessage("Try again", true); };
+        QVERIFY(app.start());
+        QVERIFY(app.quietSettings(true));
+        QVERIFY(app.dictate());
+        app.capture.started = false;
+        QVERIFY(app.call("take_retry", {{"id", app.state().value("lastTakeId").toString()}}));
+        QCOMPARE(app.state().value("phase").toString(), QStringLiteral("connecting"));
+        QVERIFY(app.call("toggle"));
+        QTRY_VERIFY_WITH_TIMEOUT(app.capture.started, 4000);
+        QVERIFY(app.call("cancel"));
     }
 
     void themeFallsBack() {
