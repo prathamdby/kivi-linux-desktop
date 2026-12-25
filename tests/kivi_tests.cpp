@@ -3003,6 +3003,44 @@ private slots:
         QCOMPARE(finished.first().at(0).toInt(), requestId);
     }
 
+    void supersededSaveReplyKeepsPendingForm() {
+        DaemonHarness app;
+        QVERIFY(writeDemoSession(app.dir.path() + "/data"));
+        app.sarvam.respond = [](const FakeSarvam::Request &request) {
+            FakeSarvam::Response response;
+            response.hold = request.method == "PATCH";
+            return response;
+        };
+        QVERIFY(app.start());
+
+        AppWindow ui(app.dir.path());
+        QVERIFY(ui.open());
+        QTRY_VERIFY_WITH_TIMEOUT(ui.backend.signedIn(), 2000);
+        ui.window->setProperty("page", 3);
+        QTRY_VERIFY_WITH_TIMEOUT(!ui.backend.shortcutsLoading(), 4000);
+
+        auto *form = item(ui.window->contentItem(), QStringLiteral("shortcutsPage"));
+        QVERIFY(form);
+        const QVariantMap saved{
+            {QStringLiteral("id"), QStringLiteral("item-1")},
+            {QStringLiteral("trigger"), QStringLiteral("my sign off")},
+            {QStringLiteral("replacement"), QStringLiteral("Regards")},
+        };
+        QVERIFY(QMetaObject::invokeMethod(form, "beginEdit", Q_ARG(QVariant, saved)));
+        QVERIFY(QMetaObject::invokeMethod(form, "submitForm"));
+        QTRY_COMPARE_WITH_TIMEOUT(app.sarvam.held.size(), 1, 2000);
+        QVERIFY(QMetaObject::invokeMethod(form, "submitForm"));
+        QTRY_COMPARE_WITH_TIMEOUT(app.sarvam.held.size(), 2, 2000);
+
+        QSignalSpy finished(&ui.backend, &Backend::requestFinished);
+        app.sarvam.held.takeFirst()();
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 4000);
+        QCOMPARE(form->property("editingId").toString(), QStringLiteral("item-1"));
+
+        app.sarvam.release();
+        QTRY_COMPARE_WITH_TIMEOUT(form->property("editingId").toString(), QString(), 4000);
+    }
+
     void unrelatedRefreshKeepsPendingForm_data() {
         QTest::addColumn<int>("page");
         QTest::addColumn<QString>("pageName");
