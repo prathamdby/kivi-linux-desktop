@@ -167,6 +167,19 @@ QQuickItem *createItem(QQmlEngine &engine, const QString &url, const QVariantMap
     return item;
 }
 
+QQuickItem *createThemedHost(QQmlEngine &engine, QQuickItem *parent, int width, int height) {
+    QQmlComponent component(&engine);
+    component.setData("import QtQuick\nimport QtQuick.Controls.Material\n"
+                      "Item { Material.theme: theme.light ? Material.Light : Material.Dark; "
+                      "Material.accent: theme.accent }",
+                      QUrl());
+    auto *host = qobject_cast<QQuickItem *>(component.create(engine.rootContext()));
+    host->setParent(parent);
+    host->setParentItem(parent);
+    host->setSize(QSizeF(width, height));
+    return host;
+}
+
 QStringList strings(std::initializer_list<QString> values) {
     return QStringList(values);
 }
@@ -636,7 +649,7 @@ private slots:
             QQuickWindow window;
             window.resize(900, 110);
             window.setColor(theme.background());
-            toolbar->setParentItem(window.contentItem());
+            toolbar->setParentItem(createThemedHost(engine, window.contentItem(), 900, 110));
             window.show();
             QTest::qWait(100);
             QVERIFY(window.grabWindow().save(QStringLiteral("%1/dictionary/DictionaryToolbar-%2.png").arg(dir, mode)));
@@ -660,7 +673,7 @@ private slots:
             QQuickWindow rowWindow;
             rowWindow.resize(640, 74);
             rowWindow.setColor(theme.background());
-            rowItem->setParentItem(rowWindow.contentItem());
+            rowItem->setParentItem(createThemedHost(engine, rowWindow.contentItem(), 640, 74));
             rowWindow.show();
             QTest::qWait(100);
             QVERIFY(rowWindow.grabWindow().save(QStringLiteral("%1/dictionary/DictionaryRow-%2.png").arg(dir, mode)));
@@ -679,7 +692,7 @@ private slots:
             QQuickWindow cardWindow;
             cardWindow.resize(352, 620);
             cardWindow.setColor(theme.background());
-            card->setParentItem(cardWindow.contentItem());
+            card->setParentItem(createThemedHost(engine, cardWindow.contentItem(), 352, 620));
             cardWindow.show();
             QTest::qWait(100);
             const int fullHeight = qMax(620, qCeil(card->implicitHeight()));

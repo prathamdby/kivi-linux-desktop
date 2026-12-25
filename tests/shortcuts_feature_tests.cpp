@@ -49,6 +49,19 @@ QQuickItem *createItem(QQmlEngine &engine, const QString &url, const QVariantMap
     return item;
 }
 
+QQuickItem *createThemedHost(QQmlEngine &engine, QQuickItem *parent, int width, int height) {
+    QQmlComponent component(&engine);
+    component.setData("import QtQuick\nimport QtQuick.Controls.Material\n"
+                      "Item { Material.theme: theme.light ? Material.Light : Material.Dark; "
+                      "Material.accent: theme.accent }",
+                      QUrl());
+    auto *host = qobject_cast<QQuickItem *>(component.create(engine.rootContext()));
+    host->setParent(parent);
+    host->setParentItem(parent);
+    host->setSize(QSizeF(width, height));
+    return host;
+}
+
 QString accessibleText(QQuickItem *item, QAccessible::Text kind) {
     if (!item)
         return {};
@@ -574,11 +587,17 @@ private slots:
         QCOMPARE(textOf(title), QStringLiteral("my sign-off"));
         auto *phrase = findItem(editor, QStringLiteral("shortcutsPhraseField"));
         QVERIFY(phrase);
+        QCOMPARE(phrase->property("placeholderText").toString(), QString());
+        editor->setProperty("trigger", QString());
         QCOMPARE(phrase->property("placeholderText").toString(), QStringLiteral("my sign-off"));
+        editor->setProperty("trigger", QStringLiteral("my sign-off"));
         QCOMPARE(accessibleText(phrase, QAccessible::Name), QStringLiteral("Phrase"));
         auto *textField = findItem(editor, QStringLiteral("shortcutsTextField"));
         QVERIFY(textField);
+        QCOMPARE(textField->property("placeholderText").toString(), QString());
+        editor->setProperty("replacement", QString());
         QCOMPARE(textField->property("placeholderText").toString(), QStringLiteral("Warm regards,\nPranav"));
+        editor->setProperty("replacement", QStringLiteral("Warm regards,\nPranav"));
         QCOMPARE(accessibleText(textField, QAccessible::Name), QStringLiteral("Text"));
         auto *note = findItem(editor, QStringLiteral("shortcutsTriggerNote"));
         QVERIFY(note && note->isVisible());
@@ -703,7 +722,7 @@ private slots:
                 QQuickWindow window;
                 window.resize(width, height);
                 window.setColor(theme.background());
-                item->setParentItem(window.contentItem());
+                item->setParentItem(createThemedHost(engine, window.contentItem(), width, height));
                 window.show();
                 QTest::qWait(90);
                 const bool saved = window.grabWindow().save(QStringLiteral("%1/shortcuts/%2-%3.png").arg(dir, name, mode));
@@ -761,7 +780,7 @@ private slots:
                 QQuickWindow window;
                 window.resize(540, 640);
                 window.setColor(theme.background());
-                editor->setParentItem(window.contentItem());
+                editor->setParentItem(createThemedHost(engine, window.contentItem(), 540, 640));
                 window.show();
                 QTest::qWait(100);
                 const int h = qMax(640, qCeil(editor->implicitHeight()));

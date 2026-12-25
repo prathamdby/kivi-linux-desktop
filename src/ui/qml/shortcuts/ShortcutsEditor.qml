@@ -103,7 +103,7 @@ Rectangle {
                 Layout.fillWidth: true
                 Layout.topMargin: 6
                 implicitHeight: 42
-                placeholderText: "my sign-off"
+                placeholderText: length > 0 ? "" : "my sign-off"
                 placeholderTextColor: theme.colors.inkTertiary || theme.colors.muted || theme.foreground
                 text: root.trigger
                 maximumLength: 120
@@ -181,7 +181,7 @@ Rectangle {
                 TextArea {
                     id: textArea
                     objectName: "shortcutsTextField"
-                    placeholderText: "Warm regards,\nPranav"
+                    placeholderText: length > 0 ? "" : "Warm regards,\nPranav"
                     placeholderTextColor: theme.colors.inkTertiary || theme.colors.muted || theme.foreground
                     text: root.replacement
                     wrapMode: TextEdit.Wrap
@@ -228,7 +228,7 @@ Rectangle {
                 Layout.fillWidth: true
                 Layout.topMargin: 6
                 implicitHeight: 42
-                placeholderText: "Optional note"
+                placeholderText: length > 0 ? "" : "Optional note"
                 placeholderTextColor: theme.colors.inkTertiary || theme.colors.muted || theme.foreground
                 text: root.description
                 maximumLength: 1000
