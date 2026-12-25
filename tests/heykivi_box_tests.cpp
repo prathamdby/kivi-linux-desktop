@@ -247,6 +247,25 @@ private slots:
         QCOMPARE(tip->property("background").value<QQuickItem *>()->property("radius").toDouble(), 8.0);
     }
 
+    void theHeaderButtonsKeepTheirCorners() {
+        Box box;
+        QVERIFY(box.show(boxOf(twoAnswers())));
+        const auto radius = [&box](const QString &name) {
+            return box.find(name)->property("background").value<QQuickItem *>()->property("radius").toDouble();
+        };
+        QQuickItem *copy = box.find("copyButton");
+        QVERIFY(copy);
+        QCOMPARE(radius("copyButton"), copy->height() / 2.0);
+        for (const QString &name : {QStringLiteral("expandButton"), QStringLiteral("closeButton")}) {
+            QQuickItem *circle = box.find(name);
+            QVERIFY(circle);
+            QTRY_COMPARE(circle->width(), circle->height());
+            QCOMPARE(radius(name), circle->height() / 2.0);
+        }
+        QCOMPARE(radius("previousResult"), 4.0);
+        QCOMPARE(radius("nextResult"), 4.0);
+    }
+
     void theResultMarkIsACircle() {
         Box box;
         QVERIFY(box.show(boxOf(twoAnswers())));

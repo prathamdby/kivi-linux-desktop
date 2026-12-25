@@ -304,6 +304,7 @@ Rectangle {
             }
             BoxButton {
                 objectName: "previousResult"
+                cornerRadius: Corners.arrow
                 visible: root.count > 1
                 enabled: root.selected > 0
                 text: "‹"
@@ -340,6 +341,7 @@ Rectangle {
             }
             BoxButton {
                 objectName: "nextResult"
+                cornerRadius: Corners.arrow
                 visible: root.count > 1
                 enabled: root.selected < root.count - 1
                 text: "›"
@@ -351,6 +353,7 @@ Rectangle {
             BoxButton {
                 id: copyButton
                 objectName: "copyButton"
+                cornerRadius: height / 2
                 visible: root.box.copyText ? true : false
                 text: root.copied ? qsTr("Copied") : qsTr("Copy")
                 onClicked: root.copyRequested(root.box.copyText)
@@ -358,6 +361,10 @@ Rectangle {
             BoxButton {
                 id: expandButton
                 objectName: "expandButton"
+                implicitWidth: implicitHeight
+                leftPadding: 0
+                rightPadding: 0
+                cornerRadius: height / 2
                 visible: root.box.canExpand === true
                 text: root.bigger ? "⤡" : "⤢"
                 hint: root.bigger ? qsTr("show just this") : qsTr("show recent conversation")
@@ -366,6 +373,10 @@ Rectangle {
             BoxButton {
                 id: closeButton
                 objectName: "closeButton"
+                implicitWidth: implicitHeight
+                leftPadding: 0
+                rightPadding: 0
+                cornerRadius: height / 2
                 text: "✕"
                 hint: qsTr("close")
                 onClicked: root.closeRequested()

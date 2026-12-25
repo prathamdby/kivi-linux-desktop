@@ -9,6 +9,7 @@ Button {
     property string hint: ""
     property string description: ""
     property bool primary: false
+    property real cornerRadius: Corners.control
 
     implicitHeight: 26
     hoverEnabled: true
@@ -30,7 +31,7 @@ Button {
     }
 
     background: Rectangle {
-        radius: Corners.control
+        radius: control.cornerRadius
         color: control.primary ? (theme.colors.accentWash || theme.colors.surface2)
                                : control.hovered ? (theme.colors.surface2 || theme.background) : "transparent"
         border.width: control.primary ? 1 : 0
