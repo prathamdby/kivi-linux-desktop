@@ -34,16 +34,18 @@ Popup {
         if (!root.opened)
             return;
         root.close();
-        root.closeRequested();
     }
 
     onOpened: contentRoot.forceActiveFocus()
+    onClosed: root.closeRequested()
 
     objectName: "shortcutsSheet"
     padding: 0
     modal: true
     focus: true
-    closePolicy: Popup.CloseOnPressOutside
+    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+    enter: null
+    exit: null
     background: Item {}
     anchors.centerIn: Overlay.overlay
 
@@ -54,13 +56,9 @@ Popup {
         implicitHeight: chrome.implicitHeight
         focus: true
 
-        Keys.onPressed: function(event) {
-            if (event.modifiers !== Qt.NoModifier)
-                return;
-            if (event.key === Qt.Key_Escape || event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                root.requestClose();
-                event.accepted = true;
-            }
+        Keys.onEscapePressed: function(event) {
+            root.requestClose();
+            event.accepted = true;
         }
 
         HelpDialogChrome {
@@ -91,23 +89,25 @@ Popup {
                         spacing: root.columnGap
 
                         Repeater {
-                            model: root.columns
+                            model: root.columns.length
 
                             delegate: ColumnLayout {
                                 id: columnItem
-                                required property var modelData
-                                readonly property var columnGroups: modelData
+                                required property int index
+                                readonly property var columnGroups: root.columns[index]
                                 Layout.fillWidth: true
                                 Layout.alignment: Qt.AlignTop
                                 spacing: root.groupGap
 
                                 Repeater {
-                                    model: columnItem.columnGroups
+                                    model: columnItem.columnGroups.length
 
                                     delegate: ColumnLayout {
                                         id: groupItem
-                                        required property var modelData
-                                        readonly property var group: modelData
+                                        required property int index
+                                        readonly property var group: columnItem.columnGroups[index]
+                                        readonly property var rows: group && group.rows ? group.rows : []
+                                        readonly property int rowCount: rows.length
                                         objectName: "ShortcutGroup." + group.id
                                         Layout.fillWidth: true
                                         spacing: 0
@@ -125,13 +125,14 @@ Popup {
                                         }
 
                                         Repeater {
-                                            model: groupItem.group.rows
+                                            model: groupItem.rowCount
 
                                             delegate: Item {
                                                 id: rowItem
-                                                required property var modelData
                                                 required property int index
-                                                readonly property var row: modelData
+                                                readonly property var row: groupItem.rows[index]
+                                                readonly property var keyList: row && row.keys ? row.keys : []
+                                                readonly property int keyCount: keyList.length
                                                 readonly property string spokenName: ShortcutCatalog.spokenName(row)
 
                                                 objectName: "ShortcutRow." + row.id
@@ -175,11 +176,11 @@ Popup {
                                                         spacing: 3
 
                                                         Repeater {
-                                                            model: rowItem.row.keys
+                                                            model: rowItem.keyCount
 
                                                             delegate: Keycap {
-                                                                required property var modelData
-                                                                label: modelData
+                                                                required property int index
+                                                                label: rowItem.keyList[index]
                                                             }
                                                         }
                                                     }
@@ -189,7 +190,7 @@ Popup {
                                                     anchors.bottom: parent.bottom
                                                     width: parent.width
                                                     height: 1
-                                                    visible: rowItem.index < groupItem.group.rows.length - 1
+                                                    visible: rowItem.index < groupItem.rowCount - 1
                                                     color: theme.colors.hairline || theme.colors.border1
                                                 }
                                             }

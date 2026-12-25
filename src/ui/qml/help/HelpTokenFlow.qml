@@ -24,7 +24,9 @@ Flow {
                 id: label
                 visible: !token.isKey
                 text: token.isKey ? "" : token.modelData.text
-                color: theme.foreground
+                color: token.modelData.bold
+                       ? theme.foreground
+                       : (theme.colors.inkSecondary || theme.colors.muted || theme.foreground)
                 font.pixelSize: root.fontSize
                 font.weight: token.modelData.bold ? Font.DemiBold : Font.Normal
             }

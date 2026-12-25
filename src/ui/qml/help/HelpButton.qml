@@ -87,7 +87,7 @@ AbstractButton {
         Text {
             objectName: "Sidebar.HelpMark"
             anchors.centerIn: parent
-            y: 16
+            anchors.verticalCenterOffset: 2
             text: "?"
             color: root.hovered || root.down || root.menuOpen
                    ? (theme.colors.sideText || theme.foreground)

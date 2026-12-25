@@ -45,6 +45,12 @@ Popup {
     readonly property bool caretVisible: caretShown && caretOn
     readonly property bool caretBlinkRunning: caretBlinkTimer.running
     readonly property var demoKeys: HowToScript.demoKeys(tabKey, keys, script, currentStep)
+    readonly property bool enterStaysOnButton: {
+        var win = contentRoot.Window.window;
+        var focused = win ? win.activeFocusItem : null;
+        var name = focused ? focused.objectName : "";
+        return name === "HowTo.PlayAgain" || name === "Dialog.Close";
+    }
     readonly property real capRowWidth: capRow.implicitWidth
     readonly property real orbShiftX: Math.max(Math.min(0, 110 - capRowWidth), -114)
 
@@ -137,7 +143,6 @@ Popup {
         if (!root.opened)
             return;
         root.close();
-        root.closeRequested();
     }
 
     onOpened: {
@@ -147,6 +152,7 @@ Popup {
     onClosed: {
         beatTimer.stop();
         playing = false;
+        root.closeRequested();
     }
     onTabIndexChanged: {
         if (root.opened)
@@ -182,7 +188,9 @@ Popup {
     padding: 0
     modal: true
     focus: true
-    closePolicy: Popup.CloseOnPressOutside
+    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+    enter: null
+    exit: null
     background: Item {}
     anchors.centerIn: Overlay.overlay
 
@@ -207,15 +215,16 @@ Popup {
         implicitHeight: chrome.implicitHeight
         focus: true
 
-        Keys.onPressed: function(event) {
-            if (event.key === Qt.Key_Escape && event.modifiers === Qt.NoModifier) {
-                root.requestClose();
-                event.accepted = true;
-            } else if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
-                       && event.modifiers === Qt.NoModifier) {
-                root.requestClose();
-                event.accepted = true;
-            }
+        Keys.onEscapePressed: function(event) {
+            root.requestClose();
+            event.accepted = true;
+        }
+
+        Shortcut {
+            sequences: ["Return", "Enter"]
+            enabled: root.opened && !root.enterStaysOnButton
+            context: Qt.WindowShortcut
+            onActivated: root.requestClose()
         }
 
         HelpDialogChrome {
@@ -286,6 +295,15 @@ Popup {
                                 verticalAlignment: Text.AlignVCenter
                             }
 
+                            Keys.priority: Keys.BeforeItem
+                            Keys.onPressed: function(event) {
+                                if (event.modifiers !== Qt.NoModifier)
+                                    return;
+                                if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                                    root.requestClose();
+                                    event.accepted = true;
+                                }
+                            }
                             onClicked: root.selectTab(index)
                         }
                     }
@@ -433,8 +451,8 @@ Popup {
                                         width: 268
                                         height: newText.implicitHeight + 2
                                         radius: Math.min(3, theme.radius)
-                                        color: theme.colors.accentWash || theme.colors.sideRowSelected || theme.colors.selection
-                                        opacity: root.washed ? 1 : 0
+                                        color: theme.accent
+                                        opacity: root.washed ? 0.4 : 0
                                         Behavior on opacity {
                                             enabled: root.opened && !root.reducedMotion
                                             NumberAnimation {
@@ -487,7 +505,7 @@ Popup {
                             anchors.centerIn: parent
                             width: parent.width - 24
                             text: root.script.say
-                            color: theme.light ? theme.background : theme.foreground
+                            color: theme.light ? (theme.colors.surface2 || "#FAFAFA") : theme.foreground
                             font.pixelSize: 12
                             horizontalAlignment: Text.AlignHCenter
                             verticalAlignment: Text.AlignVCenter
@@ -680,6 +698,14 @@ Popup {
                     focusPolicy: Qt.StrongFocus
                     Accessible.role: Accessible.Button
                     Accessible.name: "Play again"
+                    Keys.onReturnPressed: function(event) {
+                        root.playAgain();
+                        event.accepted = true;
+                    }
+                    Keys.onEnterPressed: function(event) {
+                        root.playAgain();
+                        event.accepted = true;
+                    }
 
                     background: Rectangle {
                         radius: Math.min(8, theme.radius)

@@ -39,15 +39,6 @@ var ModifierLabels = {
 function normalizeKeycaps(value) {
     if (value === undefined || value === null)
         return [];
-    if (Array.isArray(value)) {
-        var list = [];
-        for (var i = 0; i < value.length; ++i) {
-            var label = String(value[i]).trim();
-            if (label.length > 0)
-                list.push(label);
-        }
-        return list;
-    }
     if (typeof value === "string") {
         var parts = value.split("+");
         var parsed = [];
@@ -57,6 +48,18 @@ function normalizeKeycaps(value) {
                 parsed.push(part);
         }
         return parsed;
+    }
+    if (typeof value.length === "number") {
+        var list = [];
+        for (var i = 0; i < value.length; ++i) {
+            var item = value[i];
+            if (item === undefined || item === null)
+                continue;
+            var label = String(item).trim();
+            if (label.length > 0)
+                list.push(label);
+        }
+        return list;
     }
     return [];
 }
@@ -84,6 +87,8 @@ function validPasteLast(pasteLast, dictate, heyKivi) {
             return false;
     }
     if (isModifier(keys[keys.length - 1]))
+        return false;
+    if (String(keys[keys.length - 1]).trim().toLowerCase() === "f12")
         return false;
     if (sameKeys(keys, dictate) || (heyKivi.length > 0 && sameKeys(keys, heyKivi)))
         return false;
