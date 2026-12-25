@@ -50,7 +50,7 @@ export function defaults(settings) {
 }
 
 export function displayLabel(code, secondary) {
-    return code ? find(code).name : secondary ? "None" : "Auto detect";
+    return code ? find(code).name : secondary ? "None" : "Auto-Detect";
 }
 
 export function optionLabel(code, secondary) {
@@ -64,7 +64,7 @@ export function accessibleLabel(code, secondary) {
 export function matches(secondary, primary, search) {
     const wanted = search.toLowerCase();
     return LANGUAGES.filter(({ code }) => {
-        if (secondary && code && code === primary)
+        if (secondary ? code && code === primary : code && !PRIMARY.includes(code))
             return false;
         return accessibleLabel(code, false).toLowerCase().includes(wanted)
             || (!code && optionLabel("", secondary).toLowerCase().includes(wanted));
