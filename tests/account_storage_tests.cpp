@@ -96,6 +96,10 @@ struct KeyringRig {
         service.locked = false;
         return keyring.become("");
     }
+    // So that a Google sign-in waits until it is given up.
+    bool openABrowserThatStaysAway() {
+        return writeExecutable(rig.root() + "/bin/xdg-open", "#!/bin/sh\n");
+    }
 };
 
 // The longest the event loop went without running.
@@ -416,7 +420,76 @@ private slots:
         QCOMPARE(kept.keyring.calls("lookup"), lookups);
     }
 
-    void anAbandonedSignInAlsoEndsTheWait() {
+    void aSignInAbandonedDuringTheWaitDoesNotEndIt() {
+        FakeSecretService service;
+        if (!service.join())
+            QSKIP("needs a session bus without a keyring");
+        KeyringRig kept;
+        QVERIFY(kept.restartLocked());
+        QVERIFY(kept.openABrowserThatStaysAway());
+        kept.rig.call("google_signin");
+        QTRY_VERIFY(kept.rig.account->signInState().oauthPending);
+        kept.rig.call("google_cancel");
+        QVERIFY(!kept.rig.account->signInState().busy);
+
+        QVERIFY(kept.unlock(service));
+        QTRY_VERIFY(kept.rig.account->signInState().signedIn);
+        QCOMPARE(kept.rig.account->scope()->userId, QStringLiteral("user-1"));
+    }
+
+    void aKeyringThatOpensDuringASignInIsReadOnceItIsAbandoned() {
+        FakeSecretService service;
+        if (!service.join())
+            QSKIP("needs a session bus without a keyring");
+        KeyringRig kept;
+        QVERIFY(kept.restartLocked());
+        QVERIFY(kept.openABrowserThatStaysAway());
+        kept.rig.call("google_signin");
+        QTRY_VERIFY(kept.rig.account->signInState().oauthPending);
+        const int lookups = kept.keyring.calls("lookup");
+
+        QVERIFY(kept.unlock(service));
+        const int asked = service.asked;
+        QTRY_VERIFY(service.asked >= asked + 3);
+        QVERIFY(!kept.rig.account->signInState().signedIn);
+        QVERIFY(kept.rig.account->signInState().oauthPending);
+        QCOMPARE(kept.keyring.calls("lookup"), lookups);
+
+        kept.rig.call("google_cancel");
+        QTRY_VERIFY(kept.rig.account->signInState().signedIn);
+        QCOMPARE(kept.rig.account->scope()->userId, QStringLiteral("user-1"));
+    }
+
+    void aKeyringThatOpensDuringASignInLeavesTheNewOne() {
+        FakeSecretService service;
+        if (!service.join())
+            QSKIP("needs a session bus without a keyring");
+        KeyringRig kept;
+        QVERIFY(kept.restartLocked());
+        answerAsSomeoneElse(kept.rig);
+        kept.rig.sarvam.respond = [someoneElse = kept.rig.sarvam.respond](const FakeSarvam::Request &request) {
+            FakeSarvam::Response response = someoneElse(request);
+            if (request.path.startsWith("/identity/sessions/whoami"))
+                response.delayMs = 800;
+            return response;
+        };
+        const int lookups = kept.keyring.calls("lookup");
+        kept.rig.call("login_password", credentials());
+
+        QVERIFY(kept.unlock(service));
+        const int asked = service.asked;
+        QTRY_VERIFY(service.asked >= asked + 3);
+        QVERIFY(!kept.rig.account->signInState().signedIn);
+        QTRY_VERIFY(kept.rig.account->signInState().signedIn);
+        QCOMPARE(kept.rig.account->scope()->userId, QStringLiteral("user-2"));
+        const int afterwards = service.asked;
+        QTest::qWait(300);
+        QCOMPARE(service.asked, afterwards);
+        QCOMPARE(kept.keyring.calls("lookup"), lookups);
+        QCOMPARE(kept.rig.account->scope()->userId, QStringLiteral("user-2"));
+    }
+
+    void aSignInFoundWhileACodeIsAwaitedDropsTheCode() {
         FakeSecretService service;
         if (!service.join())
             QSKIP("needs a session bus without a keyring");
@@ -426,8 +499,30 @@ private slots:
         QTRY_VERIFY(kept.rig.account->signInState().otpSent);
 
         QVERIFY(kept.unlock(service));
-        QTest::qWait(300);
+        QTRY_VERIFY(kept.rig.account->signInState().signedIn);
+        QVERIFY(!kept.rig.account->signInState().otpSent);
+        QCOMPARE(kept.rig.account->signInState().pendingEmail, QString());
+    }
+
+    // Reading the keyring before the queued changes are made would bring back
+    // what they are about to replace.
+    void nothingIsReadWhileADroppedSignInIsStillBeingWritten() {
+        FakeSecretService service;
+        if (!service.join())
+            QSKIP("needs a session bus without a keyring");
+        KeyringRig kept;
+        QVERIFY(kept.restartLocked());
+        answerAsSomeoneElse(kept.rig);
+        QVERIFY(kept.keyring.become("slowstore"));
+        const int stores = kept.keyring.calls("store");
+        kept.rig.call("login_password", credentials());
+        QTRY_COMPARE(kept.keyring.calls("store"), stores + 1);
+
+        service.locked = false;
+        kept.rig.call("otp_request", {{QStringLiteral("email"), QStringLiteral("demo@example.com")}});
+        QTest::qWait(1500);
         QVERIFY(!kept.rig.account->signInState().signedIn);
+        QVERIFY(!QFile::exists(kept.keyring.item(kept.key())));
     }
 
     void aSignOutDuringTheWaitStaysSignedOut() {

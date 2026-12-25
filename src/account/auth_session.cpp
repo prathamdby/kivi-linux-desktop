@@ -46,6 +46,11 @@ void AuthSession::signInWithGoogle(Reply reply) {
 }
 
 void AuthSession::restore() {
+    // Not over a sign-in that is still being made or written.
+    if (m_attempt || m_store.writing()) {
+        m_watch.start();
+        return;
+    }
     const SavedSignIn saved = m_store.load();
     if (saved.askLater)
         m_watch.start();
@@ -57,7 +62,6 @@ void AuthSession::restore() {
 }
 
 void AuthSession::attempt(std::unique_ptr<SignInAttempt> next, Reply reply) {
-    m_watch.stop();
     endAttempt();
     m_attempt = std::move(next);
     m_reply = std::move(reply);
@@ -78,6 +82,7 @@ void AuthSession::endAttempt() {
     }
     if (Reply reply = std::exchange(m_reply, {}))
         QTimer::singleShot(0, this, [reply] { reply(false, {}, {}); });
+    m_watch.checkNow();
 }
 
 void AuthSession::cancelSignIn() {
@@ -110,11 +115,10 @@ void AuthSession::conclude(bool ok, const Message &error, const std::optional<Cr
     // The attempt may be the caller.
     m_attempt.release()->deleteLater();
     if (arrived) {
-        m_codeFlow.reset();
-        m_pendingEmail.clear();
-        m_otpSent = false;
         adopt(*arrived);
         emit scopeChanged();
+    } else {
+        m_watch.checkNow();
     }
     if (reply)
         reply(ok, {}, error);
@@ -122,6 +126,10 @@ void AuthSession::conclude(bool ok, const Message &error, const std::optional<Cr
 }
 
 void AuthSession::adopt(const Credentials &credentials) {
+    m_watch.stop();
+    m_codeFlow.reset();
+    m_pendingEmail.clear();
+    m_otpSent = false;
     m_session = std::make_unique<Session>(credentials, m_http, m_endpoints, m_timings, m_store);
     connect(m_session.get(), &Session::tenantChanged, this, &AuthSession::scopeChanged);
 }

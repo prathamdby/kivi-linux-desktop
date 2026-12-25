@@ -64,8 +64,8 @@ private:
     Kivi::Timings m_timings;
     IdentityHttp m_http;
     SessionStore m_store;
-    // Waiting while a saved sign-in may be out of reach. Any attempt to sign in
-    // or out ends it.
+    // Waiting while a saved sign-in may be out of reach. A sign-in that succeeds
+    // or a sign-out ends it.
     kivi::store::KeyringWatch m_watch;
     std::unique_ptr<Session> m_session;
     std::unique_ptr<SignInAttempt> m_attempt;

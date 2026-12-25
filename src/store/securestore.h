@@ -55,6 +55,8 @@ public:
     // `ok`: the keyring certainly holds nothing under `key` any more. `held`: it
     // is known to have held something, so not finding it is no proof.
     void remove(const QString &key, bool held, Done done);
+    // Whether a change is still waiting to be made.
+    bool busy() const { return !m_changes.isEmpty(); }
 
 private:
     enum class Step { Store, Clear, Lookup, Search };
