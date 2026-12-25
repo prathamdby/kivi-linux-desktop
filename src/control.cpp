@@ -21,10 +21,14 @@ bool canConnect(int timeoutMs) {
 
 } // namespace
 
+bool startDaemon() {
+    return QProcess::startDetached(QCoreApplication::applicationFilePath(), {QStringLiteral("--daemon")});
+}
+
 bool ensureDaemon(QString *error) {
     if (canConnect(200))
         return true;
-    if (!QProcess::startDetached(QCoreApplication::applicationFilePath(), {QStringLiteral("--daemon")})) {
+    if (!startDaemon()) {
         if (error)
             *error = QStringLiteral("Could not start the Kivi service.");
         return false;

@@ -266,9 +266,7 @@ private slots:
         open(app);
         if (QTest::currentTestFailed())
             return;
-        // Empty, because capture currently mistakes older clipboard text for
-        // the selection when the app is slow to copy.
-        QVERIFY(succeeds(QStringLiteral("wl-copy"), {QStringLiteral("--clear")}));
+        QVERIFY(setClipboard(QStringLiteral("before")));
         QCOMPARE(captureClipboardSelection(activeWindow(), 3000), QStringLiteral("selected"));
     }
 };

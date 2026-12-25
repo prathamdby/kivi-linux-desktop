@@ -35,6 +35,7 @@ ApplicationWindow {
                                  || voiceSendTriggerField.activeFocus
     property int page: 0
     onPageChanged: {
+        win.contentItem.forceActiveFocus();
         if (page === 2) {
             backend.refreshAudioDevices();
             if (backend.signedIn) {
@@ -421,6 +422,10 @@ ApplicationWindow {
     Connections {
         target: backend
         function onChanged() {
+            if (!backend.signedIn) {
+                shortcutsPage.resetForm();
+                dictionaryPage.resetForm();
+            }
             if (win.page === 2 && backend.signedIn && !backend.privacyLoaded && !backend.privacyLoading)
                 backend.refreshPrivacy();
             else if (win.page === 6 && backend.signedIn && !backend.stylesLoaded && !backend.stylesLoading)
@@ -582,7 +587,8 @@ ApplicationWindow {
                         }
                         Label {
                             Layout.fillWidth: true
-                            text: backend.connected ? qsTr("service running") : qsTr("starting service…")
+                            text: backend.connected ? qsTr("service running")
+                                  : backend.serviceFailed ? qsTr("service not running") : qsTr("starting service…")
                             color: theme.colors.sideSecondary || win.muted
                             font.pixelSize: 11
                             elide: Text.ElideRight
@@ -670,10 +676,14 @@ ApplicationWindow {
                         spacing: 24
 
                         Label {
+                            objectName: "serviceStatus"
                             visible: !backend.connected
                             Layout.fillWidth: true
-                            text: qsTr("Starting the Kivi service…")
-                            color: win.muted
+                            text: backend.serviceFailed
+                                  ? qsTr("The Kivi service could not be started. Trying again…")
+                                  : qsTr("Starting the Kivi service…")
+                            color: backend.serviceFailed ? win.danger : win.muted
+                            wrapMode: Text.Wrap
                             font.pixelSize: 15
                         }
 
@@ -2069,6 +2079,15 @@ ApplicationWindow {
                                                     }
                                                 }
                                             }
+                                        }
+                                        Label {
+                                            objectName: "microphoneListError"
+                                            visible: backend.audioDevicesFailed
+                                            Layout.fillWidth: true
+                                            text: qsTr("Could not read the microphone list.")
+                                            color: win.danger
+                                            wrapMode: Text.Wrap
+                                            font.pixelSize: 12
                                         }
                                     }
                                 }
@@ -3483,7 +3502,7 @@ ApplicationWindow {
                         if (editingId !== "")
                             backend.updateDictionaryTerm(editingId, word, note, category);
                         else
-                            backend.createDictionaryTerm(word, note, category);
+                            backend.createDictionaryTerm(word, note, category, dictionaryAliasField.text.trim());
                     }
 
                     function addAlias() {
@@ -3711,7 +3730,6 @@ ApplicationWindow {
                                         }
 
                                         ColumnLayout {
-                                            visible: dictionaryPage.editingId !== ""
                                             Layout.fillWidth: true
                                             spacing: 8
 
@@ -3727,7 +3745,8 @@ ApplicationWindow {
                                                 font.pixelSize: 12
                                             }
                                             Label {
-                                                visible: dictionaryPage.editingAliases.length === 0
+                                                visible: dictionaryPage.editingId !== ""
+                                                         && dictionaryPage.editingAliases.length === 0
                                                 text: qsTr("No wrong forms taught yet.")
                                                 color: win.muted
                                                 font.pixelSize: 12
@@ -3764,10 +3783,13 @@ ApplicationWindow {
                                                     enabled: !backend.memoryLoading
                                                     Accessible.name: qsTr("A misheard form")
                                                     Material.roundedScale: theme.radius
-                                                    onAccepted: dictionaryPage.addAlias()
+                                                    onAccepted: dictionaryPage.editingId !== ""
+                                                                ? dictionaryPage.addAlias()
+                                                                : dictionaryPage.submitForm()
                                                 }
                                                 Button {
                                                     objectName: "dictionaryAddAliasButton"
+                                                    visible: dictionaryPage.editingId !== ""
                                                     text: qsTr("Add wrong form")
                                                     enabled: !backend.memoryLoading
                                                     flat: true

@@ -172,6 +172,16 @@ bool HistoryStore::remove(const QString &id) {
     return query.exec();
 }
 
+bool HistoryStore::contains(const QString &id) const {
+    if (!m_valid)
+        return false;
+    QSqlQuery query(m_db);
+    query.prepare(QStringLiteral("SELECT 1 FROM takes WHERE id = ? AND owner_id = ?"));
+    query.addBindValue(id);
+    query.addBindValue(m_owner.isNull() ? QStringLiteral("") : m_owner);
+    return query.exec() && query.next();
+}
+
 bool HistoryStore::clear() {
     if (!m_valid)
         return false;

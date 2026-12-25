@@ -1,6 +1,8 @@
 #pragma once
 
 #include <QByteArray>
+#include <QDeadlineTimer>
+#include <QElapsedTimer>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QJsonValue>
@@ -11,11 +13,14 @@
 #include <QVariantList>
 #include <QVariantMap>
 
+#include <functional>
+
 // QML-facing client for the background daemon. It holds no product state of
 // its own: every change arrives as a state or history event over the socket.
 class Backend : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool connected READ connected NOTIFY changed)
+    Q_PROPERTY(bool serviceFailed READ serviceFailed NOTIFY changed)
     Q_PROPERTY(bool signedIn READ signedIn NOTIFY changed)
     Q_PROPERTY(QString email READ email NOTIFY changed)
     Q_PROPERTY(QString name READ name NOTIFY changed)
@@ -62,6 +67,7 @@ class Backend : public QObject {
     Q_PROPERTY(double micLevel READ micLevel NOTIFY micLevelChanged)
     Q_PROPERTY(QString inputDevice READ inputDevice NOTIFY changed)
     Q_PROPERTY(QVariantList audioDevices READ audioDevices NOTIFY audioDevicesChanged)
+    Q_PROPERTY(bool audioDevicesFailed READ audioDevicesFailed NOTIFY audioDevicesChanged)
     Q_PROPERTY(QVariantList shortcuts READ shortcuts NOTIFY shortcutsChanged)
     Q_PROPERTY(bool shortcutsLoading READ shortcutsLoading NOTIFY shortcutsChanged)
     Q_PROPERTY(QString shortcutsError READ shortcutsError NOTIFY shortcutsChanged)
@@ -107,6 +113,10 @@ public:
     ~Backend() override;
 
     bool connected() const { return m_connected; }
+    bool serviceFailed() const { return !m_connected && (m_startRefused || m_starts > 1); }
+    // Starts the service with `start` whenever it is not there, waiting `retryMs`
+    // after the first try and longer after each one that does not last.
+    void keepServiceRunning(std::function<bool()> start, int retryMs = 4000);
     bool signedIn() const { return m_signedIn; }
     QString email() const { return m_email; }
     QString name() const { return m_name; }
@@ -153,6 +163,7 @@ public:
     double micLevel() const { return m_micLevel; }
     QString inputDevice() const { return m_inputDevice; }
     QVariantList audioDevices() const { return m_audioDevices; }
+    bool audioDevicesFailed() const { return m_audioDevicesFailed; }
     QVariantList shortcuts() const { return m_shortcuts; }
     bool shortcutsLoading() const { return m_shortcutsLoading; }
     QString shortcutsError() const { return m_shortcutsError; }
@@ -245,7 +256,7 @@ public:
     Q_INVOKABLE void deleteShortcut(const QString &id);
     Q_INVOKABLE void refreshMemory();
     Q_INVOKABLE void createDictionaryTerm(const QString &word, const QString &description,
-                                          const QString &category);
+                                          const QString &category, const QString &heardForm = QString());
     Q_INVOKABLE void updateDictionaryTerm(const QString &id, const QString &word, const QString &description,
                                           const QString &category);
     Q_INVOKABLE void deleteDictionaryTerm(const QString &id);
@@ -289,6 +300,9 @@ signals:
 
 private:
     int sendCommand(const QString &command, const QJsonObject &extra = {});
+    int longestWaitMs() const { return m_retryMs * 15; }
+    void startService();
+    void onDisconnected();
     void onReadyRead();
     void applyState(const QJsonObject &state);
     void applyClipboard(const QJsonObject &event);
@@ -309,6 +323,12 @@ private:
     QLocalSocket m_socket;
     QByteArray m_buffer;
     QTimer m_reconnect;
+    std::function<bool()> m_startService;
+    QDeadlineTimer m_nextStart;
+    QElapsedTimer m_connectedFor;
+    int m_retryMs = 0;
+    int m_starts = 0;
+    bool m_startRefused = false;
     int m_nextId = 0;
     bool m_wantsConnection = false;
     bool m_connected = false;
@@ -360,6 +380,7 @@ private:
     bool m_clipboardLoading = false;
     QSet<int> m_clipboardRequestIds;
     QVariantList m_audioDevices;
+    bool m_audioDevicesFailed = false;
     QVariantList m_shortcuts;
     bool m_shortcutsLoading = false;
     QString m_shortcutsError;
