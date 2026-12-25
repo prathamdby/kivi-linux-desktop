@@ -182,9 +182,12 @@ public:
     QByteArray pcm() const override { return recorded; }
     qint64 elapsedMs() const override { return 1500; }
 
-    void answer(const QString &formatted, bool degraded = false, const QString &preset = {}) {
+    void answer(const QString &formatted, bool unsafe = false, const QString &preset = {}) {
+        answer(formatted, unsafe, unsafe, preset);
+    }
+    void answer(const QString &formatted, bool suspect, bool degraded, const QString &preset) {
         ended = true;
-        emit completed({formatted, formatted.toLower(), preset, degraded, degraded});
+        emit completed({formatted, formatted.toLower(), preset, suspect, degraded});
     }
     void fail(const QString &code, const QString &message) {
         ended = true;

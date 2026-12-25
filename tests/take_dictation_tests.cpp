@@ -7,6 +7,7 @@
 #include "support/fake_servers.h"
 #include "take/dictation_session.h"
 
+#include <QElapsedTimer>
 #include <QJsonArray>
 #include <QPointer>
 #include <QTimeZone>
@@ -259,6 +260,68 @@ private slots:
         QCOMPARE(request.rawHeader("X-Client-Version"), "1.9.9");
         QCOMPARE(request.rawHeader("X-Client-Build"), "f3b93a688b94");
         QCOMPARE(request.rawHeader("X-Client-Timezone"), QTimeZone::systemTimeZoneId());
+        QCOMPARE(request.rawHeader("User-Agent"), "Kivi/1.9.9");
+    }
+
+    void styleAndIdleTimeoutReachALiveTake() {
+        Dictation take;
+        take.config.stylePreset = "casual";
+        take.config.idleTimeoutSecs = 90;
+        QVERIFY(take.listen());
+        take.finish();
+        QVERIFY(take.ended());
+        QCOMPARE(take.failure, "");
+        const DictationService::Link &link = take.service.link();
+        QCOMPARE(link.context.value("general_app_style_preset").toString(), "casual");
+        QCOMPARE(link.context.value("idle_timeout_secs").toInt(), 90);
+        QCOMPARE(link.last("end_of_speech").value("general_app_style_preset").toString(), "casual");
+    }
+
+    void styleAndIdleTimeoutReachAReplay() {
+        Dictation take;
+        take.config.stylePreset = "formal";
+        take.config.idleTimeoutSecs = 45;
+        take.config.replay = Replay{"12345678-1234-5678-9abc-def012345678", QByteArray(kFrameBytes, 'z')};
+        const auto session = dictationSessions(take.endpoints, take.timings)(take.config);
+        bool ended = false;
+        connect(session.get(), &Session::completed, this, [&](const Transcript &) { ended = true; });
+        session->start();
+        QTRY_VERIFY(ended);
+        const DictationService::Link &link = take.service.link();
+        QCOMPARE(link.context.value("general_app_style_preset").toString(), "formal");
+        QCOMPARE(link.context.value("idle_timeout_secs").toInt(), 45);
+        QCOMPARE(link.last("end_of_speech").value("general_app_style_preset").toString(), "formal");
+    }
+
+    void aFinalKeepsEachFlagOnItsOwn_data() {
+        QTest::addColumn<bool>("suspect");
+        QTest::addColumn<bool>("degraded");
+        QTest::newRow("suspect only") << true << false;
+        QTest::newRow("degraded only") << false << true;
+    }
+
+    void aFinalKeepsEachFlagOnItsOwn() {
+        QFETCH(bool, suspect);
+        QFETCH(bool, degraded);
+        Dictation take;
+        take.service.onMessage = [&](DictationService::Link &link, const QJsonObject &message) {
+            if (!isType(message, "end_of_speech"))
+                return false;
+            link.confirmAudio();
+            link.send({{"type", "final"},
+                       {"formatted_text", "Hello"},
+                       {"raw_transcript", "hello"},
+                       {"formatting_degraded", degraded},
+                       {"output_suspect", suspect}});
+            return true;
+        };
+        QVERIFY(take.listen());
+        take.finish();
+        QVERIFY(take.ended());
+        QCOMPARE(take.failure, "");
+        QCOMPARE(take.text.formattingDegraded, degraded);
+        // A degraded final is also suspect: that is how the wire answer is read.
+        QCOMPARE(take.text.outputSuspect, suspect || degraded);
     }
 
     void aSavedRecordingIsSentUnderItsOwnId() {
@@ -362,6 +425,21 @@ private slots:
         QVERIFY(!take.failure.isEmpty());
         QCOMPARE(take.ends, 1);
         QVERIFY(!take.microphone->running);
+    }
+
+    void aReadyLinkStartsTheReconnectCountAgain() {
+        Dictation take;
+        QVERIFY(take.listen());
+        const int drops = static_cast<int>(std::size(take.timings.dictation.reconnect)) + 1;
+        for (int drop = 0; drop < drops; ++drop) {
+            const int heard = take.listening;
+            take.service.link().socket->abort();
+            QTRY_COMPARE(take.listening, heard + 1);
+        }
+        QCOMPARE(take.service.links.size(), size_t(drops + 1));
+        take.finish();
+        QVERIFY(take.ended());
+        QCOMPARE(take.failure, "");
     }
 
     void silentServer_data() {
@@ -536,6 +614,23 @@ private slots:
         QCOMPARE(take.ends, 0);
     }
 
+    void twoMissedPongsReplaceTheLink() {
+        Dictation take;
+        take.timings.dictation.ping = 100;
+        take.timings.dictation.pong = 25;
+        int pings = 0;
+        take.service.onMessage = [&](DictationService::Link &link, const QJsonObject &message) {
+            if (link.number != 1 || !isType(message, "ping"))
+                return false;
+            ++pings;
+            return true;
+        };
+        QVERIFY(take.listen());
+        QTRY_COMPARE(take.service.links.size(), size_t(2));
+        QCOMPARE(pings, 2);
+        QCOMPARE(take.ends, 0);
+    }
+
     void theTokenIsRenewed_data() {
         QTest::addColumn<QString>("how");
         QTest::addColumn<QString>("code");
@@ -612,7 +707,88 @@ private slots:
         QCOMPARE(asked, 4);
         QCOMPARE(take.rest.requests.first().path, "/v1/sessions/session-1/final");
         QCOMPARE(take.rest.requests.first().headers.value("authorization"), "Bearer token-1");
+        QCOMPARE(take.rest.requests.first().headers.value("user-agent"), "Kivi/1.9.9");
         QCOMPARE(take.service.links.size(), size_t(1));
+    }
+
+    void theServerSaysWhenToAskAgain_data() {
+        QTest::addColumn<int>("hint");
+        QTest::addColumn<int>("low");
+        QTest::addColumn<int>("high");
+        QTest::newRow("below the minimum") << 1 << 180 << 3500;
+        QTest::newRow("as asked") << 450 << 380 << 690;
+        QTest::newRow("above the maximum") << 4000 << 600 << 3500;
+    }
+
+    void theServerSaysWhenToAskAgain() {
+        QFETCH(int, hint);
+        QFETCH(int, low);
+        QFETCH(int, high);
+        Dictation take;
+        auto &wait = take.timings.dictation;
+        wait.lateFinalPoll = 5000;
+        wait.lateFinalPollMin = 250;
+        wait.lateFinalPollMax = 700;
+        wait.lateFinalWindow = 8000;
+        QElapsedTimer clock;
+        QList<qint64> askedAt;
+        take.rest.respond = [&](const FakeJsonServer::Request &) {
+            askedAt.append(clock.elapsed());
+            if (askedAt.size() == 1) {
+                QJsonObject body{{"state", "in_progress"}};
+                body.insert("retry_after_ms", hint);
+                return FakeJsonServer::Response{200, support::compactJson(body)};
+            }
+            return completedText();
+        };
+        take.service.onMessage = [](DictationService::Link &link, const QJsonObject &message) {
+            if (!isType(message, "end_of_speech"))
+                return false;
+            link.socket->close();
+            return true;
+        };
+        clock.start();
+        QVERIFY(take.listen());
+        take.finish();
+        QVERIFY(take.ended());
+        QCOMPARE(take.failure, "");
+        QCOMPARE(askedAt.size(), 2);
+        const qint64 gap = askedAt.at(1) - askedAt.at(0);
+        QVERIFY2(gap >= low && gap <= high, qPrintable(QString("waited %1 ms").arg(gap)));
+    }
+
+    void aRecoveredFinalKeepsTheServersDoubts_data() {
+        QTest::addColumn<bool>("suspect");
+        QTest::addColumn<bool>("degraded");
+        QTest::newRow("clean") << false << false;
+        QTest::newRow("suspect") << true << false;
+    }
+
+    void aRecoveredFinalKeepsTheServersDoubts() {
+        QFETCH(bool, suspect);
+        QFETCH(bool, degraded);
+        Dictation take;
+        take.service.onMessage = [](DictationService::Link &link, const QJsonObject &message) {
+            if (!isType(message, "end_of_speech"))
+                return false;
+            link.socket->close();
+            return true;
+        };
+        take.rest.respond = [&](const FakeJsonServer::Request &) {
+            const QJsonObject body{{"state", "completed"},
+                                   {"session_id", "session-1"},
+                                   {"formatted_text", "Recovered"},
+                                   {"raw_transcript", "recovered raw"},
+                                   {"formatting_degraded", degraded},
+                                   {"output_suspect", suspect}};
+            return FakeJsonServer::Response{200, support::compactJson(body)};
+        };
+        QVERIFY(take.listen());
+        take.finish();
+        QVERIFY(take.ended());
+        QCOMPARE(take.failure, "");
+        QCOMPARE(take.text.outputSuspect, suspect);
+        QCOMPARE(take.text.formattingDegraded, degraded);
     }
 
     void aFinalThatCannotBeRecovered_data() {
@@ -621,10 +797,15 @@ private slots:
         QTest::addColumn<int>("requests");
         QTest::addColumn<QString>("code");
         QTest::newRow("signed out") << 401 << QByteArray("{}") << 1 << "UNAUTHORIZED";
+        QTest::newRow("forbidden") << 403 << QByteArray("{}") << 1 << "UNAUTHORIZED";
         QTest::newRow("unknown session") << 404 << QByteArray("{}") << 1 << "LATE_FINAL_UNAVAILABLE";
         QTest::newRow("server down") << 500 << QByteArray("{}") << 6 << "LATE_FINAL_UNAVAILABLE";
         QTest::newRow("no text") << 200 << QByteArray(R"({"state":"completed","session_id":"session-1"})") << 1
                                  << "LATE_FINAL_INVALID";
+        QTest::newRow("no raw transcript")
+            << 200
+            << QByteArray(R"({"state":"completed","session_id":"session-1","formatted_text":"Recovered"})") << 1
+            << "LATE_FINAL_INVALID";
         QTest::newRow("never done") << 200 << QByteArray(R"({"state":"in_progress"})") << -1 << "LATE_FINAL_TIMEOUT";
     }
 

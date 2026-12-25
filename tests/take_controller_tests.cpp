@@ -268,7 +268,6 @@ private slots:
         QCOMPARE(app.state().lastText, "Quick");
     }
 
-    // Bug 3
     void startAfterCancelRecordsWhenTheFirstTokenFailsLate() {
         TakeHarness app;
         app.account.bearers.hold = true;
@@ -364,6 +363,57 @@ private slots:
         QVERIFY(app.desktop.deliveries.isEmpty());
     }
 
+    void onlyOneUnsafeFlagKeepsTheRawText_data() {
+        QTest::addColumn<bool>("suspect");
+        QTest::addColumn<bool>("degraded");
+        QTest::addColumn<QString>("warning");
+        QTest::newRow("suspect") << true << false
+                                 << "Kivi couldn't safely finish this take. Raw text kept in Kivi. "
+                                    "Click Retry to finish.";
+        QTest::newRow("degraded") << false << true
+                                  << "Kivi couldn't finish polishing this take. Raw text kept in Kivi. "
+                                     "Click Retry to finish.";
+    }
+
+    void onlyOneUnsafeFlagKeepsTheRawText() {
+        QFETCH(bool, suspect);
+        QFETCH(bool, degraded);
+        QFETCH(QString, warning);
+        TakeHarness app;
+        QVERIFY(app.call(TakeCommand::Start));
+        QVERIFY(app.untilListening());
+        QVERIFY(app.call(TakeCommand::Stop));
+        const QString id = app.session()->id;
+        app.session()->answer("Half done", suspect, degraded, {});
+        QCOMPARE(app.state().lastTakeStatus, "rawOnly");
+        QCOMPARE(app.state().lastText, "half done");
+        QCOMPARE(app.state().outputWarning, warning);
+        QCOMPARE(app.row(id).value("raw_text").toString(), "half done");
+        QCOMPARE(app.row(id).value("formatted_text").toString(), "");
+        QVERIFY(app.desktop.deliveries.isEmpty());
+    }
+
+    void anEditWithEitherUnsafeFlagIsNotPasted_data() {
+        QTest::addColumn<bool>("suspect");
+        QTest::addColumn<bool>("degraded");
+        QTest::newRow("suspect") << true << false;
+        QTest::newRow("degraded") << false << true;
+    }
+
+    void anEditWithEitherUnsafeFlagIsNotPasted() {
+        QFETCH(bool, suspect);
+        QFETCH(bool, degraded);
+        TakeHarness app;
+        QVERIFY(startEdit(app));
+        QVERIFY(app.call(TakeCommand::EditStop));
+        app.session()->answer("Shorter", suspect, degraded, {});
+        QTRY_COMPARE(app.phase(), "idle");
+        QCOMPARE(app.notices.shown,
+                 "Kivi couldn't safely finish your edit. Nothing was pasted. Try again.");
+        QVERIFY(app.desktop.deliveries.isEmpty());
+        QCOMPARE(app.account.count("v1/edit"), 0);
+    }
+
     void aPasteThatFailsIsReportedForTheLastTakeOnly() {
         TakeHarness app;
         app.desktop.pasteResult = {false, false, Message::text("No paste")};
@@ -381,7 +431,6 @@ private slots:
         QCOMPARE(app.notices.shown, "");
     }
 
-    // 7.4 #2 and 7.5 #2
     void incognitoIsReadWhenTheTakeStarts_data() {
         QTest::addColumn<bool>("atStart");
         QTest::addColumn<bool>("fails");
@@ -411,7 +460,6 @@ private slots:
         QCOMPARE(app.clipboard.count(), !fails && !atStart ? 1 : 0);
     }
 
-    // Bug 7
     void aTakeIsFiledUnderTheWorkspaceItStartedIn_data() {
         QTest::addColumn<bool>("edit");
         QTest::addColumn<bool>("fails");
@@ -652,32 +700,47 @@ private slots:
         QVERIFY(app.controller->retryableTakes().isEmpty());
     }
 
-    // 7.4 #1
     void editIsRefusedDuringADictation_data() {
-        QTest::addColumn<bool>("stopped");
-        QTest::newRow("listening") << false;
-        QTest::newRow("finishing") << true;
+        QTest::addColumn<QString>("stage");
+        QTest::newRow("authorizing") << "authorizing";
+        QTest::newRow("connecting") << "connecting";
+        QTest::newRow("listening") << "listening";
+        QTest::newRow("finishing") << "finishing";
     }
 
     void editIsRefusedDuringADictation() {
-        QFETCH(bool, stopped);
+        QFETCH(QString, stage);
         TakeHarness app;
+        if (stage == "authorizing")
+            app.account.bearers.hold = true;
         QVERIFY(app.call(TakeCommand::Start));
-        QVERIFY(app.untilListening());
-        if (stopped)
+        if (stage != "authorizing")
+            QVERIFY(app.untilConnecting());
+        if (stage == "listening" || stage == "finishing")
+            emit app.session()->listening();
+        if (stage == "finishing")
             QVERIFY(app.call(TakeCommand::Stop));
+        const QString phase = app.phase();
+        const int sessions = app.sessionCount();
         for (const TakeCommand command : {TakeCommand::EditStart, TakeCommand::EditToggle}) {
             const auto answered = app.send(command);
             QVERIFY(answered->count == 1 && !answered->ok);
             QCOMPARE(answered->error, "finish dictating first");
         }
+        QCOMPARE(app.phase(), phase);
+        QCOMPARE(app.sessionCount(), sessions);
         QCOMPARE(app.desktop.selectionReads, 0);
+        if (stage == "authorizing") {
+            app.account.bearers.release();
+            QVERIFY(app.untilListening());
+        } else if (stage == "connecting") {
+            emit app.session()->listening();
+        }
         app.session()->answer("My words");
         QCOMPARE(app.state().lastText, "My words");
         QCOMPARE(app.account.count("v1/edit"), 0);
     }
 
-    // 7.5, retry and edit behavior 4
     void theDictationKeySubmitsAnEdit_data() {
         QTest::addColumn<TakeCommand>("command");
         QTest::newRow("start") << TakeCommand::Start;
@@ -701,7 +764,27 @@ private slots:
         QCOMPARE(app.sessionCount(), 1);
     }
 
-    // Section 4.1, rule 4
+    void theDictationKeySubmitsAConnectingEdit_data() {
+        QTest::addColumn<TakeCommand>("command");
+        QTest::newRow("start") << TakeCommand::Start;
+        QTest::newRow("toggle") << TakeCommand::Toggle;
+    }
+
+    void theDictationKeySubmitsAConnectingEdit() {
+        QFETCH(TakeCommand, command);
+        TakeHarness app;
+        app.account.answers["v1/edit"].json = {{"text", "Edited"}};
+        QVERIFY(app.call(TakeCommand::EditStart));
+        QVERIFY(app.untilConnecting());
+        QCOMPARE(app.phase(), "connecting");
+        QVERIFY(app.call(command));
+        QCOMPARE(app.phase(), "finishing");
+        QVERIFY(app.session()->finished);
+        app.session()->answer("Make it shorter");
+        QTRY_COMPARE(app.account.count("v1/edit"), 1);
+        QTRY_COMPARE(app.state().lastText, "Edited");
+    }
+
     void commandsWaitWhileTheSelectionIsRead() {
         TakeHarness app;
         app.desktop.selections.hold = true;
@@ -764,7 +847,6 @@ private slots:
         QVERIFY2(app.cues.isEmpty(), "a retry from a list plays no sound");
     }
 
-    // Bugs 2 and 4; 7.5, retry and edit behavior 3
     void stopAndCancelLeaveARetryRunning_data() { addRetryStages(); }
 
     void stopAndCancelLeaveARetryRunning() {
@@ -786,7 +868,6 @@ private slots:
         QVERIFY(app.untilConnecting());
     }
 
-    // 7.4 #4 and 7.5 #4
     void toggleDuringRetryStartsDictation_data() { addRetryStages(); }
 
     void toggleDuringRetryStartsDictation() {
@@ -822,7 +903,6 @@ private slots:
         QVERIFY(app.controller->retryableTakes().contains(id));
     }
 
-    // Bug 1; 7.5, retry and edit behavior 1
     void editToggleKeepsPendingEditDuringRetry() {
         TakeHarness app;
         app.account.answers["v1/edit"].json = {{"text", "Edited words"}};
@@ -950,7 +1030,6 @@ private slots:
         QCOMPARE(app.row(id).value("style_preset").toString(), expected);
     }
 
-    // Bug 5
     void retentionTurnedOffDuringARetry_data() { addRetryStages(); }
 
     void retentionTurnedOffDuringARetry() {
@@ -985,7 +1064,6 @@ private slots:
         QVERIFY(!app.recordings.contains(id));
     }
 
-    // 7.4 #3 and 7.5 #3
     void aWorkspaceChangeStopsRetries_data() { addRetryStages(); }
 
     void aWorkspaceChangeStopsRetries() {
@@ -1013,7 +1091,7 @@ private slots:
         QCOMPARE(app.controller->retryableTakes(), (QSet{waiting, id}));
     }
 
-    // Windows updates the failed row whatever Incognito says now: the take was not private.
+    // The take was not private, so its row is updated whatever Incognito says now.
     void incognitoDoesNotHideARetriedTake_data() { addRetryStages(); }
 
     void incognitoDoesNotHideARetriedTake() {
@@ -1231,6 +1309,338 @@ private slots:
         QVERIFY(app.untilListening());
         app.controller.reset();
         QCOMPARE(app.cancelReason(0), "shutdown");
+    }
+
+    void aFailedRecordingRetryKeepsItsRawText() {
+        TakeHarness app;
+        const QString id = unfinishedTake(app, true, "Try again");
+        QCOMPARE(app.row(id).value("raw_text").toString(), "try again");
+        QVERIFY(retryUntil(app, id, Stage::Listening));
+        app.session()->fail("ERROR", "Still no");
+        QCOMPARE(app.phase(), "idle");
+        QCOMPARE(app.row(id).value("status").toString(), "failed");
+        QCOMPARE(app.row(id).value("raw_text").toString(), "try again");
+        QVERIFY(app.recordings.contains(id));
+        QVERIFY(app.desktop.deliveries.isEmpty());
+    }
+
+    void aPasteAfterTheAccountChanges_data() {
+        QTest::addColumn<QString>("userId");
+        QTest::addColumn<int>("saved");
+        QTest::newRow("same user") << "user-1" << 1;
+        QTest::newRow("another user") << "user-2" << 0;
+    }
+
+    void aPasteAfterTheAccountChanges() {
+        QFETCH(QString, userId);
+        QFETCH(int, saved);
+        TakeHarness app;
+        app.edit([](Settings &all) { all.autoPaste = true; });
+        app.desktop.pastes.hold = true;
+        QVERIFY(!app.dictate("Hello").isEmpty());
+        app.account.current = AccountScope{userId, "org-1", "workspace-1"};
+        app.desktop.pastes.release();
+        QCOMPARE(app.clipboard.count(), saved);
+    }
+
+    void anUncleanFormatPreviewKeepsTheRawText_data() {
+        QTest::addColumn<QString>("how");
+        QTest::newRow("degraded") << "degraded";
+        QTest::newRow("suspect") << "suspect";
+        QTest::newRow("degraded flag missing") << "no degraded";
+        QTest::newRow("suspect flag missing") << "no suspect";
+        QTest::newRow("blank") << "blank";
+    }
+
+    void anUncleanFormatPreviewKeepsTheRawText() {
+        QFETCH(QString, how);
+        TakeHarness app;
+        const QString id = unfinishedTake(app, false, "Try again");
+        QJsonObject reply{{"formatted", how == "blank" ? "  " : "Polished"}};
+        if (how != "no degraded")
+            reply.insert("formatting_degraded", how == "degraded");
+        if (how != "no suspect")
+            reply.insert("output_suspect", how == "suspect");
+        app.account.answers["v1/format-preview"] = {true, reply, QString()};
+        QVERIFY(app.call(TakeCommand::Retry, id));
+        QTRY_COMPARE(app.phase(), "idle");
+        QCOMPARE(app.notices.shown, "Kivi couldn't safely finish this take. Raw text kept in Kivi.");
+        QCOMPARE(app.row(id).value("status").toString(), "rawOnly");
+        QCOMPARE(app.row(id).value("raw_text").toString(), "try again");
+        QCOMPARE(app.row(id).value("formatted_text").toString(), "");
+        QVERIFY(app.controller->retryableTakes().contains(id));
+        QVERIFY(app.desktop.deliveries.isEmpty());
+    }
+
+    void theNextRetryRunsAfterTheFirstFails_data() {
+        QTest::addColumn<QString>("how");
+        QTest::newRow("token refused") << "token";
+        QTest::newRow("session failed") << "session";
+    }
+
+    void theNextRetryRunsAfterTheFirstFails() {
+        QFETCH(QString, how);
+        TakeHarness app;
+        const QString older = unfinishedTake(app, true, "Older");
+        const QString newer = unfinishedTake(app, true, "Newer");
+        const int before = app.sessionCount();
+        if (how == "token") {
+            app.account.bearers.hold = true;
+            app.account.bearerError = "Your session expired";
+        }
+        QVERIFY(app.call(TakeCommand::RetryAll));
+        if (how == "token") {
+            app.account.bearerError.clear();
+            app.account.bearers.release();
+        } else {
+            QVERIFY(app.untilConnecting());
+            QCOMPARE(app.session()->config.replay->takeId, newer);
+            app.session()->fail("ERROR", "No");
+        }
+        QVERIFY(app.untilConnecting());
+        QCOMPARE(app.session()->config.replay->takeId, older);
+        QCOMPARE(app.sessionCount(), before + (how == "token" ? 1 : 2));
+        QVERIFY(app.recordings.contains(newer));
+        QVERIFY(app.recordings.contains(older));
+    }
+
+    void startWaitsForTheFocusedWindow() {
+        TakeHarness app;
+        app.desktop.windows.hold = true;
+        app.account.bearers.hold = true;
+        QVERIFY(app.call(TakeCommand::Start));
+        QCOMPARE(app.phase(), "connecting");
+        app.account.bearers.release();
+        QCOMPARE(app.sessionCount(), 0);
+        app.desktop.windows.release();
+        QCOMPARE(app.sessionCount(), 1);
+        QVERIFY(app.session()->started);
+    }
+
+    void aTakeKeepsTheSettingsItStartedWith() {
+        TakeHarness app;
+        app.edit([](Settings &all) {
+            all.languageHint = "hi-IN";
+            all.stylePreset = "casual";
+            all.inputDevice = "usb-mic";
+            all.voiceSendEnabled = true;
+            all.voiceSendTrigger = "send";
+            all.voiceSendPressEnter = true;
+            all.autoPaste = true;
+        });
+        QVERIFY(app.call(TakeCommand::Start));
+        QVERIFY(app.untilListening());
+        app.edit([](Settings &all) {
+            all.languageHint = "en-US";
+            all.stylePreset = "formal";
+            all.inputDevice = "built-in";
+            all.voiceSendTrigger = "ship";
+            all.voiceSendPressEnter = false;
+        });
+        QCOMPARE(app.session()->config.languageHint, "hi-IN");
+        QCOMPARE(app.session()->config.stylePreset, "casual");
+        QCOMPARE(app.session()->config.inputDevice, "usb-mic");
+        emit app.session()->partial("hello send");
+        QCOMPARE(app.phase(), "finishing");
+        const QString id = app.session()->id;
+        app.session()->answer("Hello, send.");
+        QCOMPARE(app.desktop.deliveries.size(), 1);
+        QCOMPARE(app.desktop.deliveries.first().text, "Hello");
+        QVERIFY(app.desktop.deliveries.first().pressReturn);
+        QCOMPARE(app.row(id).value("language_hint").toString(), "hi-IN");
+        QCOMPARE(app.row(id).value("style_preset").toString(), "casual");
+    }
+
+    void turningVoiceSendOffDuringATakeStopsIt() {
+        TakeHarness app;
+        app.edit([](Settings &all) {
+            all.autoPaste = true;
+            all.voiceSendEnabled = true;
+        });
+        QVERIFY(app.call(TakeCommand::Start));
+        QVERIFY(app.untilListening());
+        app.edit([](Settings &all) { all.voiceSendEnabled = false; });
+        emit app.session()->partial("hello send");
+        QCOMPARE(app.phase(), "listening");
+        QVERIFY(app.call(TakeCommand::Stop));
+        app.session()->answer("Hello, send");
+        QCOMPARE(app.desktop.deliveries.size(), 1);
+        QCOMPARE(app.desktop.deliveries.first().text, "Hello, send");
+        QVERIFY(!app.desktop.deliveries.first().pressReturn);
+    }
+
+    void autoPasteTurnedOffDuringATakeIsWhatIsDelivered() {
+        TakeHarness app;
+        app.edit([](Settings &all) { all.autoPaste = true; });
+        QVERIFY(app.call(TakeCommand::Start));
+        QVERIFY(app.untilListening());
+        app.edit([](Settings &all) { all.autoPaste = false; });
+        QVERIFY(app.call(TakeCommand::Stop));
+        app.session()->answer("Hello");
+        QCOMPARE(app.desktop.deliveries.size(), 1);
+        QVERIFY(!app.desktop.deliveries.first().autoPaste);
+    }
+
+    void theSessionEndingTheAudioMovesToFinishing_data() {
+        QTest::addColumn<bool>("retry");
+        QTest::addColumn<bool>("listening");
+        QTest::newRow("dictation, connecting") << false << false;
+        QTest::newRow("dictation, listening") << false << true;
+        QTest::newRow("retry, connecting") << true << false;
+        QTest::newRow("retry, listening") << true << true;
+    }
+
+    void theSessionEndingTheAudioMovesToFinishing() {
+        QFETCH(bool, retry);
+        QFETCH(bool, listening);
+        TakeHarness app;
+        if (retry) {
+            const QString id = unfinishedTake(app, true);
+            QVERIFY(retryUntil(app, id, listening ? Stage::Listening : Stage::Connecting));
+        } else {
+            QVERIFY(app.call(TakeCommand::Start));
+            QVERIFY(app.untilConnecting());
+            if (listening)
+                emit app.session()->listening();
+        }
+        QCOMPARE(app.phase(), listening ? "listening" : "connecting");
+        app.cues.clear();
+        emit app.session()->finishing();
+        QCOMPARE(app.phase(), "finishing");
+        if (retry)
+            QVERIFY(app.cues.isEmpty());
+        else
+            QCOMPARE(app.cues, QList{Cue::Stop});
+    }
+
+    void signOutStopsADictationWithNothingSaved() {
+        TakeHarness app;
+        QVERIFY(app.call(TakeCommand::Start));
+        QVERIFY(app.untilListening());
+        const QString id = app.session()->id;
+        const int running = app.sessionCount() - 1;
+        app.controller->signedOut();
+        QCOMPARE(app.cancelReason(running), "sign_out");
+        QCOMPARE(app.phase(), "idle");
+        QVERIFY(app.rows().isEmpty());
+        QVERIFY(!app.recordings.contains(id));
+        QCOMPARE(app.state().lastText, "");
+    }
+
+    void signOutDropsAWaitingRetry() {
+        TakeHarness app;
+        const QString first = unfinishedTake(app, true, "First");
+        const QString second = unfinishedTake(app, true, "Second");
+        QVERIFY(retryUntil(app, first, Stage::Listening));
+        QVERIFY(app.call(TakeCommand::Retry, second));
+        QVERIFY(app.state().retrying);
+        app.controller->signedOut();
+        QCOMPARE(app.phase(), "idle");
+        QVERIFY(!app.state().retrying);
+    }
+
+    void retentionTurnedOffDropsWaitingRetries() {
+        TakeHarness app;
+        const QString running = unfinishedTake(app, true, "Running");
+        const QString waiting = unfinishedTake(app, true, "Waiting");
+        QVERIFY(retryUntil(app, running, Stage::Listening));
+        QVERIFY(app.call(TakeCommand::Retry, waiting));
+        QVERIFY(app.state().retrying);
+        const int sessions = app.sessionCount();
+        app.controller->recordingsDiscarded();
+        QVERIFY(!app.state().retrying);
+        QCOMPARE(app.phase(), "idle");
+        QCOMPARE(app.cancelReason(sessions - 1), "retention_off");
+        QCOMPARE(app.sessionCount(), sessions);
+    }
+
+    void aRecordingEditGoesOnWhenRetentionIsTurnedOff() {
+        TakeHarness app;
+        app.account.answers["v1/edit"].json = {{"text", "Edited"}};
+        QVERIFY(startEdit(app));
+        app.controller->recordingsDiscarded();
+        QCOMPARE(app.phase(), "listening");
+        QVERIFY(app.call(TakeCommand::EditStop));
+        app.session()->answer("Shorter");
+        QTRY_COMPARE(app.state().lastText, "Edited");
+    }
+
+    void aFailedDictationPlaysNoCompleteCue() {
+        TakeHarness app;
+        QVERIFY(app.call(TakeCommand::Start));
+        QVERIFY(app.untilListening());
+        app.cues.clear();
+        app.session()->fail("ERROR", "No");
+        QVERIFY(app.cues.isEmpty());
+    }
+
+    void startWhileFinishingDoesNothing() {
+        TakeHarness app;
+        QVERIFY(app.call(TakeCommand::Start));
+        QVERIFY(app.untilListening());
+        QVERIFY(app.call(TakeCommand::Stop));
+        QCOMPARE(app.phase(), "finishing");
+        const int sessions = app.sessionCount();
+        app.cues.clear();
+        QVERIFY(app.call(TakeCommand::Start));
+        QCOMPARE(app.phase(), "finishing");
+        QCOMPARE(app.sessionCount(), sessions);
+        QVERIFY(app.cues.isEmpty());
+        app.session()->answer("Done");
+        QCOMPARE(app.state().lastText, "Done");
+    }
+
+    void otherAudioIsLoweredOnlyWhileConnectingOrListening() {
+        TakeHarness app;
+        QVERIFY(app.call(TakeCommand::Start));
+        QCOMPARE(app.phase(), "connecting");
+        QVERIFY(app.ducked);
+        QVERIFY(app.untilListening());
+        QVERIFY(app.ducked);
+        QVERIFY(app.call(TakeCommand::Stop));
+        QCOMPARE(app.phase(), "finishing");
+        QVERIFY(!app.ducked);
+        app.session()->answer("Done");
+        QCOMPARE(app.phase(), "idle");
+        QVERIFY(!app.ducked);
+    }
+
+    void idleTimeoutAndUnverifiedFocusReachTheTake() {
+        TakeHarness app;
+        app.edit([](Settings &all) {
+            all.idleTimeoutSecs = 90;
+            all.voiceSendEnabled = true;
+            all.autoPaste = true;
+            all.voiceSendAllowUnverifiedFocus = true;
+        });
+        app.desktop.focus = Kivi::SensitiveFocus::Unknown;
+        QVERIFY(app.call(TakeCommand::Start));
+        QVERIFY(app.untilListening());
+        QCOMPARE(app.session()->config.idleTimeoutSecs, 90);
+        emit app.session()->partial("hello send");
+        QCOMPARE(app.phase(), "finishing");
+        app.session()->answer("Hello, send");
+        QCOMPARE(app.desktop.deliveries.size(), 1);
+        QVERIFY(app.desktop.deliveries.first().allowUnverifiedFocus);
+        QVERIFY(app.desktop.deliveries.first().pressReturn);
+    }
+
+    void autoPasteOffStillDelivers() {
+        TakeHarness app;
+        const QString id = app.dictate("Hello");
+        QVERIFY(!id.isEmpty());
+        QCOMPARE(app.desktop.deliveries.size(), 1);
+        QCOMPARE(app.desktop.deliveries.first().text, "Hello");
+        QVERIFY(!app.desktop.deliveries.first().autoPaste);
+    }
+
+    void anOlderUnfinishedTakeStaysRetryable() {
+        TakeHarness app;
+        const QString old = unfinishedTake(app, false, "Old words");
+        QCOMPARE(app.row(old).value("duration_ms").toLongLong(), qint64(1500));
+        for (int i = 0; i < 4; ++i)
+            QVERIFY(!app.dictate(QStringLiteral("Done %1").arg(i)).isEmpty());
+        QCOMPARE(app.controller->retryableTakes(), QSet<QString>{old});
     }
 };
 
