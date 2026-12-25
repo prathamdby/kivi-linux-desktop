@@ -422,6 +422,28 @@ private slots:
         QCOMPARE(rig.desktop.field.value, "Hello small world");
     }
 
+    void aSelectionThatMovesBeforeThePasteIsNotTypedOver() {
+        Rig rig;
+        rig.desktop.beforePaste = [&rig] { rig.desktop.field.select("world"); };
+        rig.rewriteSelection();
+        QVERIFY(rig.settled());
+        QTRY_VERIFY(rig.open());
+        QCOMPARE(rig.desktop.field.value, "Hello big world");
+        QVERIFY(rig.desktop.delivered.isEmpty());
+    }
+
+    void undoDoesNotTypeOverASelectionThatMoved() {
+        Rig rig;
+        rig.rewriteSelection();
+        QVERIFY(rig.settled());
+        QTRY_COMPARE(rig.desktop.field.value, "Hello small world");
+        rig.desktop.beforePaste = [&rig] { rig.desktop.field.select("world"); };
+        rig.kivi.undo();
+        QTRY_COMPARE(rig.desktop.delivered.size(), 1);
+        QTest::qWait(30);
+        QCOMPARE(rig.desktop.field.value, "Hello small world");
+    }
+
     void theBoxNamesTheAppItIsAbout() {
         Rig rig;
         QCOMPARE(rig.kivi.box().value("appName").toString(), "");

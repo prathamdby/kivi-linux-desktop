@@ -37,7 +37,7 @@ private:
     void replaceIn(const FocusedWindow &window, const FieldState &field);
     void insertIn(const FocusedWindow &window, const FieldState &field);
     void deliver(const FocusedWindow &window, const QString &text, const std::optional<QString> &before,
-                 bool replacing);
+                 bool replacing, bool selected); // `selected`: the field itself reports the text being replaced
     void keep(Keep why, const QString &banner = QString());
     void finish(Written written);
 

@@ -100,8 +100,13 @@ public:
     }
     void deliver(const Delivery &delivery, std::function<void(DeliveryResult)> done) override {
         QTimer::singleShot(0, this, [this, delivery, done] {
+            if (beforePaste)
+                beforePaste();
             DeliveryResult result;
-            result.ok = window && delivery.target && window->id == delivery.target->id;
+            result.ok = window && delivery.target && window->id == delivery.target->id
+                        && (!delivery.replaces
+                            || (delivery.replaces->fieldId == field.id
+                                && delivery.replaces->selection == field.selection()));
             if (result.ok) {
                 delivered << delivery.text;
                 if (field.selectionLength > 0) {
@@ -139,6 +144,7 @@ public:
     bool swallowPaste = false, slowSelectReply = false;
     QString pastedInto;
     QString copyable;
+    std::function<void()> beforePaste;
 };
 
 class FakeAccountPort : public QObject, public AccountPort {

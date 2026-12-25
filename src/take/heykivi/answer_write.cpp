@@ -25,11 +25,12 @@ void AnswerWrite::replace(std::function<void(Written)> done) {
 
 void AnswerWrite::replaceIn(const FocusedWindow &window, const FieldState &field) {
     const QString replacement = keepEdgeSpaces(m_target.text, m_answer);
-    const auto write = [this, window, replacement, before = field.value] {
+    const bool selected = !m_target.fieldId.isEmpty() && field.selection == m_target.text;
+    const auto write = [this, window, replacement, before = field.value, selected] {
         if (m_target.held)
             m_target.held->keep();
         m_recent.wroteOver(window.id, m_target.fieldId, m_target.text);
-        deliver(window, replacement, before, true);
+        deliver(window, replacement, before, true, selected);
     };
     if (field.secure) {
         keep(Keep::Password);
@@ -80,7 +81,7 @@ void AnswerWrite::insertIn(const FocusedWindow &window, const FieldState &field)
         if (code && (!isMonacoEditor(window.appId, window.title) || !isPlainText(m_answer)))
             keep(Keep::CouldNotPut, noTextBox);
         else
-            deliver(window, m_answer, field.value, false);
+            deliver(window, m_answer, field.value, false, false);
     };
     if (field.secure)
         keep(Keep::Password);
@@ -103,11 +104,14 @@ void AnswerWrite::insertIn(const FocusedWindow &window, const FieldState &field)
 }
 
 void AnswerWrite::deliver(const FocusedWindow &window, const QString &text, const std::optional<QString> &before,
-                          bool replacing) {
+                          bool replacing, bool selected) {
     Delivery delivery;
     delivery.text = text;
     delivery.target = window;
     delivery.requireSameWindow = true;
+    // A selection proven only by a copy shortcut has nothing to be checked against.
+    if (replacing && selected)
+        delivery.replaces = Replaced{m_target.fieldId, m_target.text};
     m_desktop.deliver(delivery, [this, self = QPointer<AnswerWrite>(this), window, text, before,
                                  replacing](const DeliveryResult &result) {
         if (!self)

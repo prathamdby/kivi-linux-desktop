@@ -84,6 +84,7 @@ void Undo::putBack() {
     delivery.text = m_change->plan.original;
     delivery.target = m_change->window;
     delivery.requireSameWindow = true;
+    delivery.replaces = Replaced{m_change->fieldId, m_change->after.mid(m_change->plan.start, m_change->plan.length)};
     m_selection->keep(); // moving the caret now would race the paste
     m_desktop.deliver(delivery,
                       [this, attempt = QPointer<QObject>(m_attempt.get())](const DeliveryResult &result) {
