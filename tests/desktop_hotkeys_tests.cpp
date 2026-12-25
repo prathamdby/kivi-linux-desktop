@@ -1,5 +1,6 @@
 #include "desktop/hotkeys/hotkeys.h"
 #include "desktop/x11/connection.h"
+#include "support/private_bus.h"
 
 #include <QDir>
 #include <QFile>
@@ -306,7 +307,7 @@ private slots:
         if (!QStandardPaths::findExecutable(QStringLiteral("dbus-daemon")).isEmpty()) {
             m_bus.setProcessChannelMode(QProcess::SeparateChannels);
             m_bus.start(QStringLiteral("dbus-daemon"),
-                        {QStringLiteral("--session"), QStringLiteral("--nofork"), QStringLiteral("--print-address")});
+                        support::privateBusArguments(m_home.path()) << QStringLiteral("--print-address"));
             if (m_bus.waitForReadyRead(5000)) {
                 const QString address = QString::fromUtf8(m_bus.readLine().trimmed());
                 if (address.startsWith(QLatin1String("unix:"))) {

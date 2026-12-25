@@ -1,5 +1,7 @@
 #pragma once
 
+#include "private_bus.h"
+
 #include <QDBusArgument>
 #include <QDBusConnection>
 #include <QDBusMessage>
@@ -10,6 +12,7 @@
 #include <QElapsedTimer>
 #include <QMutex>
 #include <QProcess>
+#include <QTemporaryDir>
 #include <QThread>
 #include <QWaitCondition>
 
@@ -224,8 +227,7 @@ class MockAtspiBus {
 public:
     bool start(QString *error = nullptr) {
         m_daemon.start(QStringLiteral("dbus-daemon"),
-                       {QStringLiteral("--session"), QStringLiteral("--print-address=1"),
-                        QStringLiteral("--nofork")});
+                       support::privateBusArguments(m_config.path()) << QStringLiteral("--print-address=1"));
         if (!m_daemon.waitForStarted(2000)) {
             if (error)
                 *error = QStringLiteral("dbus-daemon did not start");
@@ -288,6 +290,7 @@ public:
     MockAtspi mock;
 
 private:
+    QTemporaryDir m_config;
     QProcess m_daemon;
     QString m_address;
     QString m_connectionName;

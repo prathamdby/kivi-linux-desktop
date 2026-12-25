@@ -4,7 +4,6 @@
 #include "desktop/portal/request.h"
 #include "desktop/portal/session.h"
 #include "desktop/session.h"
-#include "desktop/wayland/connection.h"
 
 #include <linux/input-event-codes.h>
 #include <xkbcommon/xkbcommon-keysyms.h>
@@ -15,8 +14,8 @@ namespace {
 
 class PortalKeys : public KeySender {
 public:
-    PortalKeys(std::shared_ptr<Session> session, WaylandConnection &connection)
-        : m_session(std::move(session)), m_connection(connection) {}
+    PortalKeys(std::shared_ptr<Session> session, std::function<QByteArray()> keymap)
+        : m_session(std::move(session)), m_keymap(std::move(keymap)) {}
 
     bool ready(Message *why) override {
         if (m_session->ensure())
@@ -48,7 +47,7 @@ private:
 
     // Keycodes only: KWin types a keysym's letter without the held Ctrl.
     bool chord(uint32_t keysym, int usual, bool shift) {
-        std::optional<int> key = keycodeFor(m_connection.keymap(), keysym);
+        std::optional<int> key = keycodeFor(m_keymap(), keysym);
         if (!key) {
             // GNOME maps the usual key itself; KDE would type another letter.
             if (currentSession().kde())
@@ -86,13 +85,13 @@ private:
     }
 
     const std::shared_ptr<Session> m_session;
-    WaylandConnection &m_connection;
+    const std::function<QByteArray()> m_keymap;
 };
 
 } // namespace
 
-std::unique_ptr<KeySender> makeKeys(std::shared_ptr<Session> session, WaylandConnection &connection) {
-    return std::make_unique<PortalKeys>(std::move(session), connection);
+std::unique_ptr<KeySender> makeKeys(std::shared_ptr<Session> session, std::function<QByteArray()> keymap) {
+    return std::make_unique<PortalKeys>(std::move(session), std::move(keymap));
 }
 
 } // namespace kivi::desktop::portal

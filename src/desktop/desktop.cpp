@@ -502,6 +502,10 @@ bool wantsGnome(const Session &session) {
            && !kdeSession(session);
 }
 
+std::function<QByteArray()> keymapOf(WaylandConnection &wayland) {
+    return [&wayland] { return wayland.keymap(); };
+}
+
 Backends detectBackends() {
     const Session session = currentSession();
     Backends parts;
@@ -522,7 +526,7 @@ Backends detectBackends() {
     PortalBackends portal;
     const bool gnomeSession = wantsGnome(session);
     if (parts.wayland && gnomeSession) {
-        portal = makePortalBackends(*parts.wayland, true);
+        portal = makePortalBackends(keymapOf(*parts.wayland), true);
         available.portalClipboard = static_cast<bool>(portal.clipboard);
     }
 
@@ -594,7 +598,7 @@ Backends detectBackends() {
         break;
     case KeysChoice::Portal:
         if (!portal.keys && parts.wayland)
-            portal = makePortalBackends(*parts.wayland, false);
+            portal = makePortalBackends(keymapOf(*parts.wayland), false);
         parts.keys = std::move(portal.keys);
         break;
     case KeysChoice::XTest:

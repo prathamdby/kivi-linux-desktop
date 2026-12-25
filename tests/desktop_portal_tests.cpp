@@ -214,7 +214,7 @@ void PortalPasteTests::doesNotAskAgainAfterTimeout() {
     clock.start();
     Message why;
     QVERIFY(!backends.keys->ready(&why));
-    QVERIFY2(clock.elapsed() + Kivi::kTimings.ipc.reply >= support::kPortalDialogMs,
+    QVERIFY2(clock.elapsed() >= support::kPortalDialogMs,
              qPrintable(QString::number(clock.elapsed())));
     QCOMPARE(why.source, kRefused);
     QCOMPARE(rig.portal.count(u"CreateSession"_s), 1);
@@ -251,7 +251,7 @@ void PortalPasteTests::pasteDoesNotOpenTheDialog() {
 }
 
 void PortalPasteTests::sendsKeycodesInOrderAndReleasesAfterFailure() {
-    QVERIFY(rig.applyLayout(u"us"_s, QString()));
+    rig.useLayout("us");
     auto backends = rig.openBackends();
     QVERIFY(backends.keys->ready(nullptr));
     rig.portal.calls.clear();
@@ -293,17 +293,17 @@ void PortalPasteTests::sendsKeycodesInOrderAndReleasesAfterFailure() {
 
 void PortalPasteTests::keycodesFollowTheCompositorLayout() {
     QVERIFY(!kivi::desktop::portal::keycodeFor({}, XKB_KEY_v));
-    QVERIFY(rig.applyLayout(u"us"_s, QString()));
-    QCOMPARE(kivi::desktop::portal::keycodeFor(rig.wayland->keymap(), XKB_KEY_v).value_or(-1), KEY_V);
+    rig.useLayout("us");
+    QCOMPARE(kivi::desktop::portal::keycodeFor(rig.keymap, XKB_KEY_v).value_or(-1), KEY_V);
 
-    QVERIFY(rig.applyLayout(u"ru,us"_s, QString()));
-    QCOMPARE(kivi::desktop::portal::keycodeFor(rig.wayland->keymap(), XKB_KEY_v).value_or(-1), KEY_V);
+    rig.useLayout("ru,us");
+    QCOMPARE(kivi::desktop::portal::keycodeFor(rig.keymap, XKB_KEY_v).value_or(-1), KEY_V);
 
-    QVERIFY(rig.applyLayout(u"us"_s, u"dvorak"_s));
-    QCOMPARE(kivi::desktop::portal::keycodeFor(rig.wayland->keymap(), XKB_KEY_v).value_or(-1), KEY_DOT);
+    rig.useLayout("us", "dvorak");
+    QCOMPARE(kivi::desktop::portal::keycodeFor(rig.keymap, XKB_KEY_v).value_or(-1), KEY_DOT);
 
-    QVERIFY(rig.applyLayout(u"ru"_s, QString()));
-    QVERIFY(!kivi::desktop::portal::keycodeFor(rig.wayland->keymap(), XKB_KEY_v));
+    rig.useLayout("ru");
+    QVERIFY(!kivi::desktop::portal::keycodeFor(rig.keymap, XKB_KEY_v));
 
     auto backends = rig.openBackends();
     QVERIFY(backends.keys->ready(nullptr));
@@ -317,7 +317,7 @@ void PortalPasteTests::keycodesFollowTheCompositorLayout() {
     QVERIFY(!backends.keys->paste(std::nullopt, false));
     QCOMPARE(rig.portal.count(u"NotifyKeyboardKeycode"_s), 0);
     qunsetenv("XDG_CURRENT_DESKTOP");
-    QVERIFY(rig.applyLayout(u"us"_s, QString()));
+    rig.useLayout("us");
 }
 
 } // namespace

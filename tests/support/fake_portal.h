@@ -27,8 +27,9 @@ namespace support {
 using namespace Qt::StringLiterals;
 
 // The portal keeps these waits private. They belong in Timings.
-constexpr int kPortalDialogMs = 60000;
-constexpr int kPortalIdleMs = 15000;
+// Short, so that the timeouts pass while a test waits.
+constexpr int kPortalDialogMs = 1500;
+constexpr int kPortalIdleMs = 400;
 constexpr int kPortalTransferDelayMs = 150;
 
 constexpr uint kKeyboardDevice = 1;

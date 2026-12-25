@@ -11,6 +11,7 @@
 #include <QJsonObject>
 #include <QLocalServer>
 #include <QStandardPaths>
+#include <QTemporaryDir>
 #include <QMutex>
 #include <QMutexLocker>
 #include <QProcess>
@@ -23,6 +24,7 @@
 
 #include "support/atspi.h"
 #include "support/files.h"
+#include "support/private_bus.h"
 
 using namespace support;
 
@@ -408,8 +410,8 @@ public:
 class PrivateBus {
 public:
     bool start(QString *error) {
-        daemon.start(QStringLiteral("dbus-daemon"), {QStringLiteral("--session"), QStringLiteral("--print-address=1"),
-                                                     QStringLiteral("--nofork")});
+        daemon.start(QStringLiteral("dbus-daemon"),
+                     support::privateBusArguments(config.path()) << QStringLiteral("--print-address=1"));
         if (!daemon.waitForStarted(2000)) {
             *error = QStringLiteral("dbus-daemon did not start");
             return false;
@@ -461,6 +463,7 @@ public:
     QString address;
     Tree tree;
     BusThread thread;
+    QTemporaryDir config;
     QProcess daemon;
 };
 

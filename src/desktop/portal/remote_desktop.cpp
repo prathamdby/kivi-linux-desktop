@@ -7,14 +7,14 @@
 
 namespace kivi::desktop {
 
-PortalBackends makePortalBackends(WaylandConnection &connection, bool wantClipboard) {
+PortalBackends makePortalBackends(std::function<QByteArray()> keymap, bool wantClipboard, PortalTimings timings) {
     PortalBackends backends;
     const uint version = portal::version(QLatin1String(portal::kRemoteDesktop));
     if (version == 0)
         return backends;
     const bool clipboard = wantClipboard && portal::version(QLatin1String(portal::kClipboard)) > 0;
-    auto session = std::make_shared<portal::Session>(clipboard, version);
-    backends.keys = portal::makeKeys(session, connection);
+    auto session = std::make_shared<portal::Session>(clipboard, version, timings);
+    backends.keys = portal::makeKeys(session, std::move(keymap));
     if (clipboard)
         backends.clipboard = portal::makeClipboard(session);
     return backends;

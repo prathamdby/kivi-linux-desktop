@@ -1,9 +1,9 @@
 #pragma once
 
 #include "fake_portal.h"
+#include "private_bus.h"
 
 #include "desktop/portal/remote_desktop.h"
-#include "desktop/wayland/connection.h"
 
 #include <QCoreApplication>
 #include <QDBusConnection>
@@ -17,6 +17,9 @@
 #include <QTemporaryDir>
 #include <QTimer>
 
+#include <xkbcommon/xkbcommon.h>
+
+#include <cstdlib>
 #include <functional>
 #include <sys/stat.h>
 
@@ -72,25 +75,25 @@ inline bool waitUntil(const std::function<bool()> &ready, int timeoutMs) {
     return true;
 }
 
-inline bool command(const QString &program, const QStringList &arguments, int timeoutMs, QByteArray *output,
-                    QByteArray *errors) {
-    QProcess process;
-    QSignalSpy finished(&process, &QProcess::finished);
-    process.start(program, arguments);
-    if (!finished.wait(timeoutMs))
-        return false;
-    if (output)
-        *output = process.readAllStandardOutput();
-    if (errors)
-        *errors = process.readAllStandardError();
-    return process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0;
+// The keymap a compositor would report for this layout.
+inline QByteArray compileKeymap(const char *layout, const char *variant) {
+    xkb_context *context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
+    const xkb_rule_names names{"evdev", "pc105", layout, variant, nullptr};
+    xkb_keymap *keymap = xkb_keymap_new_from_names(context, &names, XKB_KEYMAP_COMPILE_NO_FLAGS);
+    char *text = keymap ? xkb_keymap_get_as_string(keymap, XKB_KEYMAP_FORMAT_TEXT_V1) : nullptr;
+    const QByteArray out(text);
+    free(text);
+    xkb_keymap_unref(keymap);
+    xkb_context_unref(context);
+    return out;
 }
 
-// A private sway seat and session bus. Nothing here talks to a real desktop.
+// A private session bus with a fake portal on it. Nothing here talks to a real
+// desktop.
 class PortalRig {
 public:
     FakePortal portal;
-    std::unique_ptr<kivi::desktop::WaylandConnection> wayland;
+    QByteArray keymap;
 
     bool start(QString *error) {
         runtime = qEnvironmentVariable("XDG_RUNTIME_DIR");
@@ -98,151 +101,33 @@ public:
             *error = u"private runtime dir was not prepared"_s;
             return false;
         }
-        if (!QFile::exists(u"/usr/bin/sway"_s) && QStandardPaths::findExecutable(u"sway"_s).isEmpty()) {
-            *error = u"sway is not installed"_s;
+        useLayout("us");
+        if (keymap.isEmpty()) {
+            *error = u"the US keymap did not compile"_s;
             return false;
         }
-        if (!startSway(error) || !startKeyboard(error) || !startBus(error))
-            return false;
-        return portal.start(error);
+        return startBus(error) && portal.start(error);
     }
 
     void stop() {
         waitUntil([this] { return portal.readersDone(); }, Kivi::kTimings.desktop.ownClipboardWrite);
         if (QDBusConnection::sessionBus().isConnected())
             QDBusConnection::sessionBus().unregisterService(kPortalService);
-        wayland.reset();
-        stopProcess(keyboard);
-        stopProcess(sway);
         stopProcess(bus);
     }
 
-    bool swaymsg(const QString &commandText) const {
-        QByteArray errors;
-        const bool ok = command(u"swaymsg"_s, {u"-s"_s, swaySocket, commandText}, Kivi::kTimings.ipc.reply, nullptr,
-                                &errors);
-        if (!ok)
-            qWarning("swaymsg failed: %s %s", qPrintable(commandText), errors.constData());
-        return ok;
-    }
-
-    bool applyLayout(const QString &layout, const QString &variant) {
-        // A blank virtual keyboard ignores a first layout until another one has
-        // been stored. A variant change is what pushes the map.
-        if (!pushLayout(layout, variant))
-            return false;
-        // A live client does not reliably see the replacement map.
-        wayland.reset();
-        wayland = kivi::desktop::WaylandConnection::open();
-        if (!wayland)
-            return false;
-        const auto matches = [&] {
-            const QByteArray keymap = wayland->keymap();
-            if (layout == u"ru"_s && variant.isEmpty())
-                return keymap.contains("Russian") && !keymap.contains("English (US)");
-            if (variant == u"dvorak"_s)
-                return keymap.contains("Dvorak");
-            if (layout == u"ru,us"_s)
-                return keymap.contains("Russian") && keymap.contains("English (US)");
-            return keymap.contains("English (US)");
-        };
-        if (waitUntil(matches, Kivi::kTimings.ipc.reply))
-            return true;
-        const QByteArray keymap = wayland->keymap();
-        const int symbols = keymap.indexOf("xkb_symbols");
-        qWarning("layout %s variant %s keymap %d symbols %s", qPrintable(layout), qPrintable(variant),
-                 int(keymap.size()), symbols < 0 ? "missing" : keymap.mid(symbols, 160).constData());
-        QByteArray inputs;
-        command(u"swaymsg"_s, {u"-s"_s, swaySocket, u"-t"_s, u"get_inputs"_s}, Kivi::kTimings.desktop.probeCommand,
-                &inputs, nullptr);
-        qWarning("%s", inputs.constData());
-        return false;
-    }
+    void useLayout(const char *layout, const char *variant = "") { keymap = compileKeymap(layout, variant); }
 
     kivi::desktop::PortalBackends openBackends(bool clipboard = true) {
-        return kivi::desktop::makePortalBackends(*wayland, clipboard);
+        return kivi::desktop::makePortalBackends([this] { return keymap; }, clipboard,
+                                                 {kPortalDialogMs, kPortalIdleMs});
     }
 
 private:
-    bool writeSwayConfig(QString *config, QString *error) const {
-        *config = runtime + u"/sway.conf"_s;
-        QFile file(*config);
-        if (!file.open(QIODevice::WriteOnly)) {
-            *error = u"could not write the sway config"_s;
-            return false;
-        }
-        const QByteArray text("xwayland disable\n");
-        if (file.write(text) != text.size()) {
-            *error = u"could not write the sway config"_s;
-            return false;
-        }
-        return true;
-    }
-
-    bool startSway(QString *error) {
-        QString config;
-        if (!writeSwayConfig(&config, error))
-            return false;
-        QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
-        environment.remove(u"WAYLAND_DISPLAY"_s);
-        environment.remove(u"DISPLAY"_s);
-        environment.remove(u"SWAYSOCK"_s);
-        environment.remove(u"DBUS_SESSION_BUS_ADDRESS"_s);
-        environment.insert(u"XDG_RUNTIME_DIR"_s, runtime);
-        environment.insert(u"WLR_BACKENDS"_s, u"headless"_s);
-        environment.insert(u"WLR_RENDERER"_s, u"pixman"_s);
-        environment.insert(u"WLR_LIBINPUT_NO_DEVICES"_s, u"1"_s);
-        swayLog = runtime + u"/sway.log"_s;
-        sway.setProcessEnvironment(environment);
-        sway.setStandardOutputFile(swayLog);
-        sway.setStandardErrorFile(swayLog);
-        busEnvironment = environment;
-        QSignalSpy started(&sway, &QProcess::started);
-        sway.start(u"sway"_s, {u"-c"_s, config});
-        if (!started.wait(Kivi::kTimings.ipc.reply)) {
-            *error = swayLogText(u"sway did not start"_s);
-            return false;
-        }
-        if (!waitUntil([this] { return waylandSocket(); }, Kivi::kTimings.ipc.startWait)) {
-            *error = swayLogText(u"no wayland socket"_s);
-            return false;
-        }
-        if (waitUntil([this] { return swayIpcSocket(); }, Kivi::kTimings.ipc.reply))
-            return true;
-        *error = u"sway ipc socket did not appear"_s;
-        return false;
-    }
-
-    bool startKeyboard(QString *error) {
-        // get_keyboard before the seat has one makes the compositor close the connection.
-        QSignalSpy started(&keyboard, &QProcess::started);
-        keyboard.setProcessEnvironment(QProcessEnvironment::systemEnvironment());
-        keyboard.start(u"wtype"_s, {u"-M"_s, u"shift"_s, u"-m"_s, u"shift"_s, u"-s"_s,
-                                    QString::number(Kivi::kTimings.dictation.lateFinalWindow)});
-        if (!started.wait(Kivi::kTimings.ipc.reply)) {
-            *error = u"wtype did not start"_s;
-            return false;
-        }
-        const bool seated = waitUntil(
-            [this] {
-                QByteArray inputs;
-                return command(u"swaymsg"_s, {u"-s"_s, swaySocket, u"-t"_s, u"get_inputs"_s},
-                               Kivi::kTimings.desktop.probeCommand, &inputs, nullptr)
-                       && inputs.contains("wlr_virtual_keyboard");
-            },
-            Kivi::kTimings.ipc.startWait);
-        if (!seated || !applyLayout(u"us"_s, QString())) {
-            *error = seated ? u"US keymap was not applied"_s : u"virtual keyboard did not appear"_s;
-            return false;
-        }
-        return true;
-    }
-
     bool startBus(QString *error) {
         const QString address = u"unix:path="_s + runtime + u"/bus"_s;
         QSignalSpy started(&bus, &QProcess::started);
-        bus.setProcessEnvironment(busEnvironment);
-        bus.start(u"dbus-daemon"_s, {u"--session"_s, u"--nofork"_s, u"--nopidfile"_s, u"--address="_s + address});
+        bus.start(u"dbus-daemon"_s, privateBusArguments(runtime) << u"--address="_s + address);
         if (!started.wait(Kivi::kTimings.ipc.reply)) {
             *error = u"dbus-daemon did not start"_s;
             return false;
@@ -253,32 +138,6 @@ private:
         }
         qputenv("DBUS_SESSION_BUS_ADDRESS", address.toUtf8());
         return true;
-    }
-
-    bool waylandSocket() {
-        const QStringList sockets = QDir(runtime).entryList({u"wayland-*"_s}, QDir::System | QDir::Files);
-        for (const QString &name : sockets) {
-            if (name.endsWith(u".lock"_s))
-                continue;
-            qputenv("WAYLAND_DISPLAY", name.toUtf8());
-            return true;
-        }
-        return false;
-    }
-
-    bool swayIpcSocket() {
-        const QStringList sockets = QDir(runtime).entryList({u"sway-ipc.*.sock"_s}, QDir::System | QDir::Files);
-        if (sockets.isEmpty())
-            return false;
-        swaySocket = runtime + QLatin1Char('/') + sockets.constFirst();
-        return true;
-    }
-
-    QString swayLogText(const QString &why) const {
-        QFile log(swayLog);
-        if (!log.open(QIODevice::ReadOnly))
-            return why;
-        return why + u"\n"_s + QString::fromUtf8(log.readAll());
     }
 
     void stopProcess(QProcess &process) {
@@ -292,24 +151,8 @@ private:
         }
     }
 
-    bool pushLayout(const QString &layout, const QString &variant) {
-        if (variant == u"dvorak"_s)
-            return swaymsg(u"input * xkb_layout us"_s) && swaymsg(u"input * xkb_variant dvorak"_s);
-        if (layout == u"us"_s) {
-            return swaymsg(u"input * xkb_layout us"_s) && swaymsg(u"input * xkb_variant dvorak"_s)
-                   && swaymsg(u"input * xkb_variant \"\""_s);
-        }
-        const QString quoted = layout.contains(QLatin1Char(',')) ? u"\"%1\""_s.arg(layout) : layout;
-        return swaymsg(u"input * xkb_variant \"\""_s) && swaymsg(u"input * xkb_layout %1"_s.arg(quoted));
-    }
-
-    QProcess sway;
-    QProcess keyboard;
     QProcess bus;
-    QProcessEnvironment busEnvironment;
     QString runtime;
-    QString swaySocket;
-    QString swayLog;
 };
 
 } // namespace support

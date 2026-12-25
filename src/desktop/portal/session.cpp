@@ -40,9 +40,10 @@ QDBusMessage closeCall(const QString &path) {
 
 } // namespace
 
-Session::Session(bool wantClipboard, uint version) : m_wantClipboard(wantClipboard), m_version(version) {
+Session::Session(bool wantClipboard, uint version, PortalTimings timings)
+    : m_wantClipboard(wantClipboard), m_version(version), m_timings(timings) {
     m_idle.setSingleShot(true);
-    m_idle.setInterval(Kivi::kTimings.desktop.portalIdle);
+    m_idle.setInterval(m_timings.idle);
     connect(&m_idle, &QTimer::timeout, this, &Session::closeIfIdle);
     bus().connect(QLatin1String(kService), QLatin1String(kPath), QLatin1String(kClipboard),
                   QStringLiteral("SelectionOwnerChanged"), this, SLOT(ownerChanged(QDBusObjectPath, QVariantMap)));
@@ -102,7 +103,7 @@ bool Session::start() {
     bus().connect(QLatin1String(kService), m_path, QStringLiteral("org.freedesktop.portal.Session"),
                   QStringLiteral("Closed"), this, SLOT(closed()));
     const auto started = call(remoteDesktop, QStringLiteral("Start"), {object, QString()}, {},
-                              Kivi::kTimings.desktop.portalDialog);
+                              m_timings.dialog);
     if (!started || !started->granted
         || !(started->results.value(QStringLiteral("devices")).toUInt() & kKeyboard)) {
         m_refused = true;

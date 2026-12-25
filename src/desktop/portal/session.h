@@ -1,5 +1,7 @@
 #pragma once
 
+#include "desktop/portal/remote_desktop.h"
+
 #include <QDBusObjectPath>
 #include <QObject>
 #include <QStringList>
@@ -17,7 +19,7 @@ class Session : public QObject {
     Q_OBJECT
 
 public:
-    Session(bool wantClipboard, uint version);
+    Session(bool wantClipboard, uint version, PortalTimings timings);
     ~Session() override;
 
     bool active() const { return !m_path.isEmpty(); }
@@ -50,6 +52,7 @@ private:
 
     const bool m_wantClipboard;
     const uint m_version;
+    const PortalTimings m_timings;
     QString m_path;
     QTimer m_idle;
     bool m_starting = false;
