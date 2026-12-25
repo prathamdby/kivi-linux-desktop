@@ -7,6 +7,7 @@
 #include "desktop/window/sway_ipc.h"
 #include "desktop/x11/connection.h"
 #include "desktop/x11/window.h"
+#include "support/private_bus.h"
 
 #include <QCoreApplication>
 #include <QDBusConnection>
@@ -304,7 +305,7 @@ class DesktopWindowTests : public QObject {
         const QString address = QStringLiteral("unix:path=%1").arg(socket);
         m_bus.setProcessChannelMode(QProcess::ForwardedErrorChannel);
         m_bus.start(QStringLiteral("dbus-daemon"),
-                    {QStringLiteral("--session"), QStringLiteral("--nofork"), QStringLiteral("--address=") + address});
+                    support::privateBusArguments(m_root.path()) << QStringLiteral("--address=") + address);
         QVERIFY2(m_bus.waitForStarted(3000), "dbus-daemon did not start");
         QTRY_VERIFY(QFile::exists(socket));
         qputenv("DBUS_SESSION_BUS_ADDRESS", address.toUtf8());
@@ -853,7 +854,7 @@ private slots:
         auto tracker = makeSwayTracker(m_swaySocket);
         QCOMPARE(tracker->identity(), Identity::Full);
 
-        auto first = launch(QStringLiteral("foot"), {QStringLiteral("--title"), QStringLiteral("kivi-wayland-a")},
+        auto first = launch(QStringLiteral("foot"), {QStringLiteral("--title"), QStringLiteral("kivi-wayland-a"), QStringLiteral("sleep"), QStringLiteral("60")},
                             displayEnvironment(m_waylandName, true));
         QVERIFY(first->waitForStarted(3000));
         QTRY_VERIFY_WITH_TIMEOUT(tracker->current() && tracker->current()->title == QLatin1String("kivi-wayland-a"),
@@ -863,7 +864,7 @@ private slots:
         QVERIFY(!tracker->current()->id.isEmpty());
         QVERIFY(isTerminalApp(tracker->current()->appId));
 
-        auto second = launch(QStringLiteral("foot"), {QStringLiteral("--title"), QStringLiteral("kivi-wayland-b")},
+        auto second = launch(QStringLiteral("foot"), {QStringLiteral("--title"), QStringLiteral("kivi-wayland-b"), QStringLiteral("sleep"), QStringLiteral("60")},
                              displayEnvironment(m_waylandName, true));
         QVERIFY(second->waitForStarted(3000));
         QTRY_VERIFY_WITH_TIMEOUT(tracker->current() && tracker->current()->title == QLatin1String("kivi-wayland-b"),
@@ -909,6 +910,23 @@ private slots:
         stopProcess(first.get());
     }
 
+    void waylandConnectionReadsTheSeatKeymap() {
+        SKIP_IF_MISSING("sway", "swaymsg", "wtype");
+        QVERIFY2(startSway(), readFile(m_root.filePath(QStringLiteral("sway.err"))).constData());
+        auto connection = WaylandConnection::open();
+        QVERIFY(connection);
+        // The seat has no keyboard, and so no keymap, until a virtual one appears.
+        // Asking too early must not cost the connection.
+        QVERIFY(connection->keymap().isEmpty());
+        auto keyboard = launch(QStringLiteral("wtype"),
+                               {QStringLiteral("-M"), QStringLiteral("shift"), QStringLiteral("-m"),
+                                QStringLiteral("shift"), QStringLiteral("-s"), QStringLiteral("10000")},
+                               displayEnvironment(m_waylandName, true));
+        QVERIFY(keyboard->waitForStarted(3000));
+        QTRY_VERIFY_WITH_TIMEOUT(connection->keymap().startsWith("xkb_keymap"), 5000);
+        stopProcess(keyboard.get());
+    }
+
     void toplevelTrackerOnSway() {
         SKIP_IF_MISSING("sway", "swaymsg", "foot");
         QVERIFY2(startSway(), readFile(m_root.filePath(QStringLiteral("sway.err"))).constData());
@@ -919,7 +937,7 @@ private slots:
         QVERIFY(tracker);
         QCOMPARE(tracker->identity(), Identity::NoPid);
 
-        auto foot = launch(QStringLiteral("foot"), {QStringLiteral("--title"), QStringLiteral("kivi-toplevel")},
+        auto foot = launch(QStringLiteral("foot"), {QStringLiteral("--title"), QStringLiteral("kivi-toplevel"), QStringLiteral("sleep"), QStringLiteral("60")},
                            displayEnvironment(m_waylandName, true));
         QVERIFY(foot->waitForStarted(3000));
         QTRY_VERIFY_WITH_TIMEOUT(tracker->current() && tracker->current()->title == QLatin1String("kivi-toplevel"),
@@ -929,7 +947,7 @@ private slots:
         QVERIFY(!tracker->current()->id.isEmpty());
 
         QSignalSpy changed(tracker.get(), &WindowTracker::changed);
-        auto other = launch(QStringLiteral("foot"), {QStringLiteral("--title"), QStringLiteral("kivi-toplevel-b")},
+        auto other = launch(QStringLiteral("foot"), {QStringLiteral("--title"), QStringLiteral("kivi-toplevel-b"), QStringLiteral("sleep"), QStringLiteral("60")},
                             displayEnvironment(m_waylandName, true));
         QVERIFY(other->waitForStarted(3000));
         QTRY_VERIFY_WITH_TIMEOUT(tracker->current() && tracker->current()->title == QLatin1String("kivi-toplevel-b"),
@@ -1006,7 +1024,8 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(tracker->current() && tracker->current()->title.contains(QLatin1String("kivi-x11-b")),
                                  8000);
         QCOMPARE(tracker->current()->pid, qint64(second->processId()));
-        QVERIFY2(changed.count() > 0, "EWMH tracker did not emit changed() on focus");
+        // The signal may still sit in xcb's queue, which empties when the loop blocks.
+        QVERIFY2(changed.count() > 0 || changed.wait(3000), "EWMH tracker did not emit changed() on focus");
 
         stopProcess(second.get());
         stopProcess(first.get());

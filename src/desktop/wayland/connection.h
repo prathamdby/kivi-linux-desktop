@@ -41,6 +41,7 @@ private:
     wl_registry *m_registry = nullptr;
     wl_seat *m_seat = nullptr;
     wl_keyboard *m_keyboard = nullptr;
+    bool m_hasKeyboard = false;
     QHash<QByteArray, QPair<uint32_t, uint32_t>> m_globals;
     QByteArray m_keymap;
     std::unique_ptr<QSocketNotifier> m_readable;

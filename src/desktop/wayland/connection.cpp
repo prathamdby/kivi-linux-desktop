@@ -28,6 +28,15 @@ WaylandConnection::WaylandConnection(wl_display *display) : m_display(display) {
     wl_registry_add_listener(m_registry, &listener, this);
     wl_display_roundtrip(display);
     m_seat = static_cast<wl_seat *>(bind(&wl_seat_interface, 5));
+    if (m_seat) {
+        static const wl_seat_listener seat{
+            [](void *data, wl_seat *, uint32_t capabilities) {
+                static_cast<WaylandConnection *>(data)->m_hasKeyboard = capabilities & WL_SEAT_CAPABILITY_KEYBOARD;
+            },
+            [](void *, wl_seat *, const char *) {},
+        };
+        wl_seat_add_listener(m_seat, &seat, this);
+    }
 
     m_readable = std::make_unique<QSocketNotifier>(wl_display_get_fd(display), QSocketNotifier::Read);
     connect(m_readable.get(), &QSocketNotifier::activated, this, &WaylandConnection::dispatch);
@@ -65,12 +74,16 @@ void WaylandConnection::roundtrip() {
 }
 
 void WaylandConnection::dispatch() {
-    while (wl_display_prepare_read(m_display) != 0)
+    // After a protocol error the queue never drains, so stop at the first failure.
+    bool preparing = true;
+    while (preparing && wl_display_prepare_read(m_display) != 0)
+        preparing = wl_display_dispatch_pending(m_display) >= 0;
+    if (preparing) {
+        wl_display_flush(m_display);
+        wl_display_read_events(m_display);
         wl_display_dispatch_pending(m_display);
-    wl_display_flush(m_display);
-    wl_display_read_events(m_display);
-    wl_display_dispatch_pending(m_display);
-    wl_display_flush(m_display);
+        wl_display_flush(m_display);
+    }
     // A compositor that is gone leaves the socket readable for ever.
     if (wl_display_get_error(m_display))
         m_readable->setEnabled(false);
@@ -95,8 +108,11 @@ QByteArray WaylandConnection::keymap() {
         [](void *, wl_keyboard *, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t) {},
         [](void *, wl_keyboard *, int32_t, int32_t) {},
     };
-    // The compositor sends the keymap to a new keyboard, and again on change.
-    if (!m_keyboard && m_seat) {
+    if (!m_keyboard && m_seat)
+        roundtrip(); // brings the seat's capabilities up to date
+    // Asking a seat without a keyboard for one is a protocol error. The
+    // compositor sends the keymap to a new keyboard, and again on change.
+    if (!m_keyboard && m_seat && m_hasKeyboard) {
         m_keyboard = wl_seat_get_keyboard(m_seat);
         wl_keyboard_add_listener(m_keyboard, &listener, this);
         roundtrip();
