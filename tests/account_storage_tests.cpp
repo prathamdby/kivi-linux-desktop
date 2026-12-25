@@ -18,6 +18,7 @@
 
 #include "support/fake_account.h"
 #include "support/fake_keyring.h"
+#include "support/fake_secret_service.h"
 
 using namespace support;
 
@@ -82,6 +83,18 @@ struct KeyringRig {
         if (!keyring.install() || !rig.seedSession() || !rig.start())
             return false;
         return QTest::qWaitFor([this] { return !QFile::exists(rig.sessionFile()); });
+    }
+    // Started again, as at login, with the keyring still locked.
+    bool restartLocked() {
+        rig.timings.store.keyringRecheck = 50;
+        if (!startSignedIn() || !keyring.become("locked"))
+            return false;
+        rig.restart();
+        return !rig.account->signInState().signedIn;
+    }
+    bool unlock(FakeSecretService &service) {
+        service.locked = false;
+        return keyring.become("");
     }
 };
 
@@ -343,6 +356,94 @@ private slots:
         QCOMPARE(kept.rig.account->scope()->userId, QStringLiteral("user-1"));
         QTRY_COMPARE(kept.entry(), newer);
         QTRY_VERIFY(!QFile::exists(kept.rig.sessionFile()));
+    }
+
+    void aSignInBehindALockedKeyringArrivesWhenItOpens() {
+        FakeSecretService service;
+        if (!service.join())
+            QSKIP("needs a session bus without a keyring");
+        KeyringRig kept;
+        QVERIFY(kept.restartLocked());
+        const int lookups = kept.keyring.calls("lookup");
+        const int changes = kept.rig.take.scopeChanges;
+        QTRY_VERIFY(service.asked >= 3);
+        QCOMPARE(kept.keyring.calls("lookup"), lookups);
+
+        QVERIFY(kept.unlock(service));
+        QTRY_VERIFY(kept.rig.account->signInState().signedIn);
+        QCOMPARE(kept.rig.account->scope()->userId, QStringLiteral("user-1"));
+        QCOMPARE(kept.rig.topic("privacy").value("localWarning").toString(), QString());
+        QCOMPARE(kept.rig.take.scopeChanges, changes + 1);
+        QCOMPARE(kept.keyring.calls("lookup"), lookups + 1);
+        const int asked = service.asked;
+        QTest::qWait(300);
+        QCOMPARE(service.asked, asked);
+    }
+
+    void aSignInHeldByAnotherLockedCollectionIsNotAskedFor() {
+        FakeSecretService service;
+        if (!service.join())
+            QSKIP("needs a session bus without a keyring");
+        service.itemLockedElsewhere = true;
+        KeyringRig kept;
+        QVERIFY(kept.restartLocked());
+        const int lookups = kept.keyring.calls("lookup");
+
+        service.locked = false;
+        QTRY_VERIFY(service.asked >= 3);
+        QCOMPARE(kept.keyring.calls("lookup"), lookups);
+        service.itemLockedElsewhere = false;
+        QVERIFY(kept.unlock(service));
+        QTRY_VERIFY(kept.rig.account->signInState().signedIn);
+    }
+
+    void aSignInDuringTheWaitWins() {
+        FakeSecretService service;
+        if (!service.join())
+            QSKIP("needs a session bus without a keyring");
+        KeyringRig kept;
+        QVERIFY(kept.restartLocked());
+        answerAsSomeoneElse(kept.rig);
+        kept.rig.call("login_password", credentials());
+        QTRY_VERIFY(kept.rig.account->signInState().signedIn);
+        const int asked = service.asked;
+        const int lookups = kept.keyring.calls("lookup");
+
+        QVERIFY(kept.unlock(service));
+        QTest::qWait(300);
+        QCOMPARE(kept.rig.account->scope()->userId, QStringLiteral("user-2"));
+        QCOMPARE(service.asked, asked);
+        QCOMPARE(kept.keyring.calls("lookup"), lookups);
+    }
+
+    void anAbandonedSignInAlsoEndsTheWait() {
+        FakeSecretService service;
+        if (!service.join())
+            QSKIP("needs a session bus without a keyring");
+        KeyringRig kept;
+        QVERIFY(kept.restartLocked());
+        kept.rig.call("otp_request", {{QStringLiteral("email"), QStringLiteral("demo@example.com")}});
+        QTRY_VERIFY(kept.rig.account->signInState().otpSent);
+
+        QVERIFY(kept.unlock(service));
+        QTest::qWait(300);
+        QVERIFY(!kept.rig.account->signInState().signedIn);
+    }
+
+    void aSignOutDuringTheWaitStaysSignedOut() {
+        FakeSecretService service;
+        if (!service.join())
+            QSKIP("needs a session bus without a keyring");
+        KeyringRig kept;
+        QVERIFY(kept.restartLocked());
+        kept.rig.call("sign_out");
+        QTRY_VERIFY(kept.rig.topic("privacy").value("localWarning").toString().contains("sign-in"));
+        const int asked = service.asked;
+
+        QVERIFY(kept.unlock(service));
+        QTest::qWait(300);
+        QVERIFY(!kept.rig.account->signInState().signedIn);
+        QCOMPARE(service.asked, asked);
     }
 
     // The file is protected before it holds anything, never afterwards.

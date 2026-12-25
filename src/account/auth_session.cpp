@@ -9,9 +9,10 @@ namespace kivi::account {
 
 AuthSession::AuthSession(const Kivi::Endpoints &endpoints, const QString &sessionFile, const Kivi::Timings &timings,
                          QObject *parent)
-    : QObject(parent), m_endpoints(endpoints), m_timings(timings), m_store(sessionFile) {
-    if (const std::optional<Credentials> saved = m_store.load())
-        adopt(*saved);
+    : QObject(parent), m_endpoints(endpoints), m_timings(timings), m_store(sessionFile),
+      m_watch(m_store.keyringKey(), timings) {
+    connect(&m_watch, &kivi::store::KeyringWatch::opened, this, &AuthSession::restore);
+    restore();
 }
 
 AuthSession::~AuthSession() = default;
@@ -44,7 +45,19 @@ void AuthSession::signInWithGoogle(Reply reply) {
     attempt(std::make_unique<GoogleSignIn>(signInContext()), std::move(reply));
 }
 
+void AuthSession::restore() {
+    const SavedSignIn saved = m_store.load();
+    if (saved.askLater)
+        m_watch.start();
+    if (!saved.credentials)
+        return;
+    adopt(*saved.credentials);
+    emit scopeChanged();
+    emit stateChanged();
+}
+
 void AuthSession::attempt(std::unique_ptr<SignInAttempt> next, Reply reply) {
+    m_watch.stop();
     endAttempt();
     m_attempt = std::move(next);
     m_reply = std::move(reply);
@@ -114,6 +127,7 @@ void AuthSession::adopt(const Credentials &credentials) {
 }
 
 void AuthSession::signOut(QObject *context, std::function<void(bool)> removed) {
+    m_watch.stop();
     endAttempt();
     const QString token = m_session ? m_session->credentials().sessionToken : QString();
     m_session.reset();

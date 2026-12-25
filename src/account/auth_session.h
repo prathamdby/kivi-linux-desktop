@@ -6,6 +6,7 @@
 #include "account/sign_in.h"
 #include "core/endpoints.h"
 #include "core/timings.h"
+#include "store/keyring_watch.h"
 
 #include <memory>
 #include <optional>
@@ -51,6 +52,8 @@ signals:
     void stateChanged();
 
 private:
+    // Signs in with what was saved, or waits for the keyring that would not say.
+    void restore();
     void endAttempt();
     void attemptDone(const SignInResult &result);
     // Ends the attempt: its answer, and the session it brought if there is one.
@@ -61,6 +64,9 @@ private:
     Kivi::Timings m_timings;
     IdentityHttp m_http;
     SessionStore m_store;
+    // Waiting while a saved sign-in may be out of reach. Any attempt to sign in
+    // or out ends it.
+    kivi::store::KeyringWatch m_watch;
     std::unique_ptr<Session> m_session;
     std::unique_ptr<SignInAttempt> m_attempt;
     Reply m_reply;

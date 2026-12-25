@@ -1,12 +1,12 @@
 #pragma once
 
 #include "core/timings.h"
+#include "store/keyring_watch.h"
 
 #include <QByteArray>
 #include <QList>
 #include <QObject>
 #include <QString>
-#include <QTimer>
 
 namespace kivi::store {
 
@@ -58,15 +58,14 @@ private:
 
     Keys keys();
     QByteArray writingKey();
-    void keyringFailed();
 
     QString m_path;
     QString m_keyName;
     // The key that opened the file or that it was written with.
     QByteArray m_key;
     State m_state = State::Unreadable;
-    bool m_keyringFailed = false;
-    QTimer m_recheck;
+    // Waiting once the keyring has failed, and until then it is not asked again.
+    KeyringWatch m_watch;
 };
 
 } // namespace kivi::store
