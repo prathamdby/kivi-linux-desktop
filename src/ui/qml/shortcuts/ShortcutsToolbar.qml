@@ -17,8 +17,11 @@ Item {
     property bool showAdd: true
     property bool showSearch: true
     readonly property bool atLimit: activeCount >= activeLimit
+    function grouped(n) {
+        return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+    }
     readonly property string addTooltip: atLimit
-        ? "You have " + activeLimit + " shortcuts, the most Kivi keeps. Delete one to add another."
+        ? "You have " + grouped(activeLimit) + " shortcuts, the most Kivi keeps. Delete one to add another."
         : "Add shortcut"
     signal queryEdited(string text)
     signal addRequested()
@@ -59,8 +62,8 @@ Item {
 
         Label {
             objectName: "shortcutsMatchCount"
-            visible: root.query.trim().length > 0 && root.matchCount >= 0
-            text: root.matchCount + (root.matchCount === 1 ? " shortcut" : " shortcuts")
+            visible: root.query.trim().length > 0 && root.matchCount > 0
+            text: root.grouped(root.matchCount) + (root.matchCount === 1 ? " shortcut" : " shortcuts")
             color: theme.colors.inkSecondary || theme.colors.muted || theme.foreground
             font.pixelSize: 13
         }

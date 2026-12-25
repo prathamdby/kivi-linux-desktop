@@ -18,12 +18,17 @@ Rectangle {
     property int index: 0
     property string trigger: ""
     property string preview: ""
+    property string spokenPreview: ""
     property bool activeShortcut: true
     property bool selected: false
     property string query: ""
     property var triggerSegments: []
     property var previewSegments: []
     property bool imported: false
+    property bool stacked: width < 760
+    property int phraseWidth: 220
+    readonly property string namePreview: spokenPreview.length > 0 ? spokenPreview : preview
+    readonly property string inactiveTooltip: activeShortcut ? "" : "Not in use"
 
     signal clicked(string id)
     signal editRequested(string id)
@@ -40,13 +45,15 @@ Rectangle {
         let html = "";
         for (let i = 0; i < segments.length; ++i) {
             const piece = escapeHtml(segments[i].text || "");
-            html += segments[i].match ? ("<b>" + piece + "</b>") : piece;
+            html += segments[i].match
+                    ? ("<span style=\"background-color: rgba(252,252,98,0.55)\">" + piece + "</span>")
+                    : piece;
         }
         return html;
     }
 
     Accessible.role: Accessible.Button
-    Accessible.name: trigger + (preview.length > 0 ? ". " + preview : "")
+    Accessible.name: trigger + (namePreview.length > 0 ? ". " + namePreview : "")
     Accessible.description: "Opens the shortcut to edit"
     opacity: activeShortcut ? 1.0 : 0.58
 
@@ -75,6 +82,7 @@ Rectangle {
         }
 
         ColumnLayout {
+            visible: root.stacked
             Layout.fillWidth: true
             Layout.alignment: Qt.AlignVCenter
             spacing: 2
@@ -83,7 +91,7 @@ Rectangle {
                 Layout.fillWidth: true
                 spacing: 6
                 Text {
-                    objectName: "shortcutsRowTrigger"
+                    objectName: root.stacked ? "shortcutsRowTrigger" : ""
                     Layout.fillWidth: true
                     textFormat: Text.RichText
                     text: root.segmentsHtml(root.trigger, root.triggerSegments)
@@ -93,18 +101,12 @@ Rectangle {
                     elide: Text.ElideRight
                     maximumLineCount: 1
                     Accessible.ignored: true
+                    HoverHandler { id: stackedTriggerHover }
+                    ToolTip.text: root.inactiveTooltip
+                    ToolTip.visible: root.inactiveTooltip.length > 0 && stackedTriggerHover.hovered
                 }
                 Label {
-                    objectName: "shortcutsRowInactiveMark"
-                    visible: !root.activeShortcut
-                    text: "inactive"
-                    color: theme.colors.inkTertiary || theme.colors.muted || theme.foreground
-                    font.pixelSize: 11
-                    ToolTip.text: "Not in use"
-                    ToolTip.visible: hover.hovered
-                }
-                Label {
-                    objectName: "shortcutsRowImportedMark"
+                    objectName: root.stacked && root.imported ? "shortcutsRowImportedMark" : ""
                     visible: root.imported
                     text: "⇩"
                     color: theme.colors.inkTertiary || theme.colors.muted || theme.foreground
@@ -115,7 +117,7 @@ Rectangle {
             }
 
             Text {
-                objectName: "shortcutsRowPreview"
+                objectName: root.stacked ? "shortcutsRowPreview" : ""
                 Layout.fillWidth: true
                 textFormat: Text.RichText
                 text: root.segmentsHtml(root.preview, root.previewSegments)
@@ -125,6 +127,48 @@ Rectangle {
                 maximumLineCount: 1
                 Accessible.ignored: true
             }
+        }
+
+        Text {
+            visible: !root.stacked
+            objectName: root.stacked ? "" : "shortcutsRowTrigger"
+            Layout.preferredWidth: root.phraseWidth
+            Layout.maximumWidth: root.phraseWidth
+            textFormat: Text.RichText
+            text: root.segmentsHtml(root.trigger, root.triggerSegments)
+            color: theme.foreground
+            font.pixelSize: 15
+            font.weight: Font.DemiBold
+            elide: Text.ElideRight
+            maximumLineCount: 2
+            Accessible.ignored: true
+            HoverHandler { id: wideTriggerHover }
+            ToolTip.text: root.inactiveTooltip
+            ToolTip.visible: root.inactiveTooltip.length > 0 && wideTriggerHover.hovered
+        }
+
+        Text {
+            visible: !root.stacked
+            objectName: root.stacked ? "" : "shortcutsRowPreview"
+            Layout.fillWidth: true
+            textFormat: Text.RichText
+            text: root.segmentsHtml(root.preview, root.previewSegments)
+            color: theme.colors.inkSecondary || theme.colors.muted || theme.foreground
+            font.pixelSize: 13
+            elide: Text.ElideRight
+            maximumLineCount: 2
+            wrapMode: Text.Wrap
+            Accessible.ignored: true
+        }
+
+        Label {
+            visible: !root.stacked && root.imported
+            objectName: !root.stacked && root.imported ? "shortcutsRowImportedMark" : ""
+            text: "⇩"
+            color: theme.colors.inkTertiary || theme.colors.muted || theme.foreground
+            font.pixelSize: 13
+            Accessible.name: "Imported"
+            ToolTip.text: "Imported from Wispr Flow"
         }
 
         Button {

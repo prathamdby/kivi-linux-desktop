@@ -27,9 +27,19 @@ Rectangle {
     property bool saving: false
     property bool showDescription: true
     property string titleOverride: ""
+    function shortText(value, limit) {
+        const parts = String(value || "").split(/[\s\u000b\u000c\u0085\u2028\u2029]+/).filter(function(part) {
+            return part.length > 0;
+        });
+        const collapsed = parts.join(" ");
+        if (collapsed.length <= limit)
+            return collapsed;
+        return collapsed.substring(0, Math.max(0, limit - 1)).trim() + "…";
+    }
     readonly property string title: titleOverride.length > 0
                                      ? titleOverride
-                                     : (trigger.trim().length > 0 ? trigger.trim() : (isNew ? "New shortcut" : "Shortcut"))
+                                     : (trigger.trim().length > 0 ? shortText(trigger.trim(), 120)
+                                                                   : (isNew ? "New shortcut" : "Shortcut"))
     readonly property bool triggerError: triggerNoteKind === "noletters" || triggerNoteKind === "duplicate"
 
     signal triggerEdited(string text)

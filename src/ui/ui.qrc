@@ -39,6 +39,8 @@
         <file alias="shortcuts/ShortcutsRow.qml">qml/shortcuts/ShortcutsRow.qml</file>
         <file alias="shortcuts/ShortcutsToolbar.qml">qml/shortcuts/ShortcutsToolbar.qml</file>
         <file alias="shortcuts/ShortcutsUndoToast.qml">qml/shortcuts/ShortcutsUndoToast.qml</file>
+        <file alias="shortcuts/ShortcutsEmptySearch.qml">qml/shortcuts/ShortcutsEmptySearch.qml</file>
+        <file alias="shortcuts/ShortcutsStatusLine.qml">qml/shortcuts/ShortcutsStatusLine.qml</file>
         <file alias="history/HistoryDetailPane.qml">qml/history/HistoryDetailPane.qml</file>
         <file alias="history/HistoryEmptyState.qml">qml/history/HistoryEmptyState.qml</file>
         <file alias="history/HistoryFilterBar.qml">qml/history/HistoryFilterBar.qml</file>

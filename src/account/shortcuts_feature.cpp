@@ -37,23 +37,50 @@ QString spacedCount(int n) {
     return QLocale(QLocale::English, QLocale::UnitedStates).toString(n);
 }
 
-QVector<QChar> foldedCharsWithPositions(const QString &text, QVector<int> *positions) {
-    const QString decomposed = text.normalized(QString::NormalizationForm_KD).toLower();
-    QVector<QChar> out;
-    for (int i = 0; i < decomposed.size(); ++i) {
-        const QChar ch = decomposed.at(i);
-        if (ch.category() == QChar::Mark_NonSpacing)
-            continue;
-        out.append(ch);
-        if (positions)
-            positions->append(i);
+struct FoldUnit {
+    QChar ch;
+    int originStart = 0;
+    int originEnd = 0;
+};
+
+QVector<FoldUnit> foldUnits(const QString &text) {
+    QVector<FoldUnit> units;
+    for (int i = 0; i < text.size();) {
+        const int start = i;
+        char32_t codePoint = text.at(i).unicode();
+        int step = 1;
+        if (text.at(i).isHighSurrogate() && i + 1 < text.size() && text.at(i + 1).isLowSurrogate()) {
+            codePoint = QChar::surrogateToUcs4(text.at(i), text.at(i + 1));
+            step = 2;
+        }
+        i += step;
+        const QString piece = QString::fromUcs4(&codePoint, 1)
+                                  .normalized(QString::NormalizationForm_D)
+                                  .toLower()
+                                  .normalized(QString::NormalizationForm_D);
+        bool emitted = false;
+        for (const QChar ch : piece) {
+            if (ch.category() == QChar::Mark_NonSpacing)
+                continue;
+            FoldUnit unit;
+            unit.ch = ch;
+            unit.originStart = start;
+            unit.originEnd = i;
+            units.append(unit);
+            emitted = true;
+        }
+        if (!emitted && !units.isEmpty())
+            units.last().originEnd = i;
     }
-    return out;
+    return units;
 }
 
-QString foldedComparable(const QString &text) {
-    const QVector<QChar> chars = foldedCharsWithPositions(text, nullptr);
-    return QString(chars.constData(), chars.size());
+QString foldedFrom(const QVector<FoldUnit> &units) {
+    QString out;
+    out.reserve(units.size());
+    for (const FoldUnit &unit : units)
+        out.append(unit.ch);
+    return out;
 }
 
 } // namespace
@@ -109,7 +136,7 @@ QString normalizeShortcutText(const QString &value) {
         if (clusterIsLetterOrNumber(cluster) || cluster == QStringLiteral("'") || cluster == QStringLiteral("\"")) {
             if (gap && !out.isEmpty())
                 out.append(QLatin1Char(' '));
-            out.append(cluster.normalized(QString::NormalizationForm_C));
+            out.append(cluster);
             gap = false;
         } else {
             gap = true;
@@ -119,13 +146,16 @@ QString normalizeShortcutText(const QString &value) {
 }
 
 QString shortcutFold(const QString &value) {
-    return foldedComparable(value.normalized(QString::NormalizationForm_KC));
+    return foldedFrom(foldUnits(value));
 }
 
 bool shortcutContains(const QString &text, const QString &query) {
     if (query.isEmpty())
         return true;
-    return foldedComparable(text).contains(foldedComparable(query));
+    const QString needle = foldedFrom(foldUnits(query));
+    if (needle.isEmpty())
+        return false;
+    return foldedFrom(foldUnits(text)).contains(needle);
 }
 
 bool shortcutMatches(const ShortcutItem &shortcut, const QString &query) {
@@ -146,47 +176,23 @@ QVector<ShortcutRange> shortcutMatchRanges(const QString &text, const QString &q
     QVector<ShortcutRange> ranges;
     if (query.isEmpty())
         return ranges;
-    const QVector<QChar> needle = foldedCharsWithPositions(query.normalized(QString::NormalizationForm_KC), nullptr);
-    if (needle.isEmpty())
+    const QVector<FoldUnit> hay = foldUnits(text);
+    const QVector<FoldUnit> needleUnits = foldUnits(query);
+    if (needleUnits.isEmpty())
         return ranges;
-    int i = 0;
-    while (i < text.size()) {
-        int ti = i;
-        int ni = 0;
-        int lastEnd = i;
-        while (ti < text.size() && ni < needle.size()) {
-            const QString cluster = text.mid(ti, 2).normalized(QString::NormalizationForm_KD).toLower();
-            QChar ch = text.at(ti);
-            const QVector<QChar> folded = foldedCharsWithPositions(QString(ch), nullptr);
-            if (folded.isEmpty()) {
-                ++ti;
-                continue;
-            }
-            if (!folded.isEmpty() && folded.first() == needle.at(ni)) {
-                ++ni;
-                ++ti;
-                lastEnd = ti;
-                continue;
-            }
-            const QString pair = text.mid(ti, 2);
-            const QVector<QChar> pairFolded = foldedCharsWithPositions(pair.normalized(QString::NormalizationForm_KD).toLower(), nullptr);
-            if (pairFolded.size() >= 2 && pairFolded.at(0) == needle.at(ni)) {
-                ++ni;
-                ti += 2;
-                lastEnd = ti;
-                continue;
-            }
+    const QString hayFold = foldedFrom(hay);
+    const QString needle = foldedFrom(needleUnits);
+    int from = 0;
+    while (from <= hayFold.size() - needle.size()) {
+        const int found = hayFold.indexOf(needle, from);
+        if (found < 0)
             break;
-        }
-        if (ni == needle.size()) {
-            ShortcutRange range;
-            range.start = i;
-            range.length = lastEnd - i;
+        ShortcutRange range;
+        range.start = hay.at(found).originStart;
+        range.length = hay.at(found + needle.size() - 1).originEnd - range.start;
+        if (range.length > 0)
             ranges.append(range);
-            i = lastEnd;
-        } else {
-            ++i;
-        }
+        from = found + needle.size();
     }
     return ranges;
 }
@@ -222,13 +228,23 @@ QVector<ShortcutHighlightSegment> shortcutHighlightSegments(const QString &text,
     return segments;
 }
 
+QString trimSpaceAndTab(const QString &line) {
+    int start = 0;
+    int end = line.size();
+    while (start < end && (line.at(start) == QLatin1Char(' ') || line.at(start) == QLatin1Char('\t')))
+        ++start;
+    while (end > start && (line.at(end - 1) == QLatin1Char(' ') || line.at(end - 1) == QLatin1Char('\t')))
+        --end;
+    return line.mid(start, end - start);
+}
+
 QString shortcutPreview(const QString &text) {
     QStringList lines;
     QString current;
     for (int i = 0; i < text.size(); ++i) {
         const QChar ch = text.at(i);
         if (isNewline(ch)) {
-            const QString trimmed = current.trimmed();
+            const QString trimmed = trimSpaceAndTab(current);
             if (!trimmed.isEmpty())
                 lines.append(trimmed);
             current.clear();
@@ -236,7 +252,7 @@ QString shortcutPreview(const QString &text) {
             current.append(ch);
         }
     }
-    const QString trimmed = current.trimmed();
+    const QString trimmed = trimSpaceAndTab(current);
     if (!trimmed.isEmpty())
         lines.append(trimmed);
     return lines.join(QLatin1Char('\n'));
@@ -246,27 +262,10 @@ QString shortcutExcerpt(const QString &text, const QString &query) {
     const QString trimmed = query.trimmed();
     if (trimmed.isEmpty())
         return text;
-    const QVector<QChar> hay = foldedCharsWithPositions(text, nullptr);
-    const QVector<QChar> needle = foldedCharsWithPositions(trimmed, nullptr);
-    if (needle.isEmpty())
+    const QVector<ShortcutRange> ranges = shortcutMatchRanges(text, trimmed);
+    if (ranges.isEmpty())
         return text;
-    QString folded;
-    folded.reserve(hay.size());
-    for (const QChar &ch : hay)
-        folded.append(ch);
-    QString needleStr;
-    for (const QChar &ch : needle)
-        needleStr.append(ch);
-    const int matchIndex = folded.indexOf(needleStr);
-    if (matchIndex < 0)
-        return text;
-    int originalMatch = 0;
-    {
-        QVector<int> positions;
-        foldedCharsWithPositions(text, &positions);
-        if (matchIndex < positions.size())
-            originalMatch = positions.at(matchIndex);
-    }
+    const int originalMatch = ranges.first().start;
     const QString before = text.left(originalMatch);
     int newlines = 0;
     int lastNewline = -1;
@@ -286,9 +285,9 @@ QString shortcutExcerpt(const QString &text, const QString &query) {
     if (start > 0 && text.at(start).isLowSurrogate())
         --start;
     if (start > lineStart) {
-        const int space = text.indexOf(QLatin1Char(' '), start);
-        if (space >= 0 && space < originalMatch)
-            start = space + 1;
+        const int space = text.mid(start, originalMatch - start).indexOf(QLatin1Char(' '));
+        if (space >= 0)
+            start += space + 1;
     }
     return QStringLiteral("…") + text.mid(start);
 }
@@ -437,14 +436,45 @@ QString shortcutGoneCopy() {
 }
 
 ShortcutSaveOutcome shortcutSaveOutcome(int status, const QString &body, bool editGone) {
-    if (editGone || status == 404)
-        return editGone || status == 404 ? ShortcutSaveOutcome::Gone : ShortcutSaveOutcome::Failed;
-    const QString lowered = body.toLower();
-    if (lowered.contains(QStringLiteral("limit")))
-        return ShortcutSaveOutcome::Limit;
-    if (status == 409 || lowered.contains(QStringLiteral("already in use")))
+    if (editGone)
+        return ShortcutSaveOutcome::Gone;
+    if (body == QStringLiteral("That spoken phrase is already in use."))
         return ShortcutSaveOutcome::Duplicate;
-    return ShortcutSaveOutcome::Failed;
+    if (body == QStringLiteral("You've reached the shortcut limit."))
+        return ShortcutSaveOutcome::Limit;
+    if (status != 409)
+        return ShortcutSaveOutcome::Failed;
+    if (body.toLower().contains(QStringLiteral("limit")))
+        return ShortcutSaveOutcome::Limit;
+    return ShortcutSaveOutcome::Duplicate;
+}
+
+QString shortcutLoadMoreFailedCopy() {
+    return QStringLiteral("We couldn’t load more shortcuts.");
+}
+
+QString shortcutNoMatchTitle(const QString &query) {
+    return QStringLiteral("No shortcuts match “%1”").arg(shortcutShort(query.trimmed(), 48));
+}
+
+QString shortcutNoMatchAdd(const QString &query) {
+    return QStringLiteral("Add “%1”").arg(shortcutShort(query.trimmed(), 32));
+}
+
+bool shortcutListAttemptMatches(int mutationsAtFetch, int mutationsNow) {
+    return mutationsAtFetch == mutationsNow;
+}
+
+bool shortcutListAttemptsExhausted(int attempt) {
+    return attempt >= kShortcutListRetryAttempts;
+}
+
+bool shortcutLoadAllContinues(int pagesFetched, bool hasMore, bool failed) {
+    return hasMore && !failed && pagesFetched < kShortcutLoadAllPages;
+}
+
+bool shortcutRefreshNeedsTail(bool firstHasMore, int localCount, int firstCount) {
+    return firstHasMore && localCount > firstCount;
 }
 
 QString shortcutSaveErrorMessage(int status, const QString &body, bool isNew, int limit, bool editGone) {
@@ -466,8 +496,7 @@ QJsonObject shortcutCreateRequest(const QString &trigger, const QString &replace
     body.insert(QStringLiteral("creation_id"), creationId);
     body.insert(QStringLiteral("trigger"), trigger.trimmed());
     body.insert(QStringLiteral("replacement"), replacement);
-    if (!description.isEmpty())
-        body.insert(QStringLiteral("description"), description);
+    body.insert(QStringLiteral("description"), description.trimmed());
     return body;
 }
 
@@ -478,8 +507,8 @@ QJsonObject shortcutEditRequest(const ShortcutItem &base, const QString &trigger
         body.insert(QStringLiteral("trigger"), trigger.trimmed());
     if (replacement != base.replacement)
         body.insert(QStringLiteral("replacement"), replacement);
-    if (!description.isEmpty() && description != base.description)
-        body.insert(QStringLiteral("description"), description);
+    if (description.trimmed() != base.description.trimmed())
+        body.insert(QStringLiteral("description"), description.trimmed());
     return body;
 }
 
@@ -536,6 +565,29 @@ bool ShortcutsModel::appendPage(const ShortcutPage &page) {
     m_activeCount = page.activeCount;
     if (page.activeLimit > 0)
         m_activeLimit = page.activeLimit;
+    return true;
+}
+
+bool ShortcutsModel::reconcileRefresh(const ShortcutPage &first, const QVector<ShortcutPage> &tail,
+                                      bool tailComplete) {
+    if (!tailComplete || tail.size() > kShortcutRefreshTailPages)
+        return false;
+    QSet<QString> firstIds;
+    QVector<ShortcutItem> merged = first.shortcuts;
+    for (const ShortcutItem &item : first.shortcuts)
+        firstIds.insert(item.id);
+    QSet<QString> seen;
+    for (const ShortcutPage &page : tail) {
+        for (const ShortcutItem &item : page.shortcuts) {
+            if (firstIds.contains(item.id) || seen.contains(item.id))
+                continue;
+            seen.insert(item.id);
+            merged.append(item);
+        }
+    }
+    m_items = merged;
+    m_nextCursor = tail.isEmpty() ? first.nextCursor : tail.last().nextCursor;
+    m_hasMore = false;
     return true;
 }
 
@@ -604,9 +656,12 @@ bool ShortcutsModel::deleteShortcut(const QString &id, bool moveSelection) {
 bool ShortcutsModel::undoDelete(const QString &id) {
     QString target = id;
     if (target.isEmpty()) {
-        const QStringList waiting = waitingDeleteIds();
-        if (!waiting.isEmpty())
-            target = waiting.last();
+        for (int i = m_pendingDeletes.size() - 1; i >= 0; --i) {
+            if (m_waiting.contains(m_pendingDeletes.at(i))) {
+                target = m_pendingDeletes.at(i);
+                break;
+            }
+        }
     }
     if (target.isEmpty() || !m_waiting.remove(target))
         return false;

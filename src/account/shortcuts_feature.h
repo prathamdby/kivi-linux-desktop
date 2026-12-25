@@ -83,9 +83,16 @@ QString shortcutAtLimitCopy(int limit);
 QString shortcutDeletedCopy(const QString &trigger);
 QString shortcutDeleteFailedCopy(const QString &trigger);
 QString shortcutGoneCopy();
+QString shortcutLoadMoreFailedCopy();
+QString shortcutNoMatchTitle(const QString &query);
+QString shortcutNoMatchAdd(const QString &query);
 QString shortcutSaveErrorMessage(int status, const QString &body, bool isNew, int limit,
                                  bool editGone = false);
 ShortcutSaveOutcome shortcutSaveOutcome(int status, const QString &body, bool editGone = false);
+bool shortcutListAttemptMatches(int mutationsAtFetch, int mutationsNow);
+bool shortcutListAttemptsExhausted(int attempt);
+bool shortcutLoadAllContinues(int pagesFetched, bool hasMore, bool failed);
+bool shortcutRefreshNeedsTail(bool firstHasMore, int localCount, int firstCount);
 
 QJsonObject shortcutCreateRequest(const QString &trigger, const QString &replacement,
                                   const QString &creationId, const QString &description = QString());
@@ -98,6 +105,8 @@ constexpr int kShortcutTextCountFrom = 15000;
 constexpr int kShortcutRowCharacters = 400;
 constexpr int kShortcutPageSize = 50;
 constexpr int kShortcutLoadAllPages = 20;
+constexpr int kShortcutListRetryAttempts = 3;
+constexpr int kShortcutRefreshTailPages = 40;
 constexpr int kShortcutUndoWindowMs = 5000;
 
 class ShortcutsModel {
@@ -105,6 +114,7 @@ public:
     void installFirstPage(const ShortcutPage &page);
     void mergeFirstPage(const ShortcutPage &page);
     bool appendPage(const ShortcutPage &page);
+    bool reconcileRefresh(const ShortcutPage &first, const QVector<ShortcutPage> &tail, bool tailComplete);
     bool canLoadMore() const;
     QVector<ShortcutItem> visibleItems() const;
     QVector<ShortcutItem> allItems() const { return m_items; }

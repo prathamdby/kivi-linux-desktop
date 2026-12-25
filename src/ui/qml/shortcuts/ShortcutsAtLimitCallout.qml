@@ -14,7 +14,10 @@ Rectangle {
     border.color: theme.colors.border1 || theme.colors.hairline || theme.colors.selection
 
     property int activeLimit: 500
-    readonly property string message: "You have " + activeLimit + " shortcuts, the most Kivi keeps. Delete one to add another."
+    function grouped(n) {
+        return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+    }
+    readonly property string message: "You have " + grouped(activeLimit) + " shortcuts, the most Kivi keeps. Delete one to add another."
 
     RowLayout {
         anchors.fill: parent

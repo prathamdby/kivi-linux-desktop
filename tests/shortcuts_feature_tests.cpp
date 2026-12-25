@@ -197,7 +197,12 @@ private slots:
         QCOMPARE(normalizeShortcutText(QStringLiteral("  My   Sign—off!! ")), QStringLiteral("my sign off"));
         QCOMPARE(normalizeShortcutText(QStringLiteral("“Hi” ‘there’")), QStringLiteral("\"hi\" 'there'"));
         QCOMPARE(normalizeShortcutText(QStringLiteral("my 🎉 sign")), QStringLiteral("my sign"));
-        QCOMPARE(normalizeShortcutText(QStringLiteral("Café")), normalizeShortcutText(QStringLiteral("cafe\u0301")));
+        QCOMPARE(normalizeShortcutText(QStringLiteral("Café")), QStringLiteral("caf\u00e9"));
+        QCOMPARE(normalizeShortcutText(QStringLiteral("cafe\u0301")), QStringLiteral("cafe\u0301"));
+        QVERIFY(normalizeShortcutText(QStringLiteral("Café")) != normalizeShortcutText(QStringLiteral("cafe\u0301")));
+        QVERIFY(shortcutContains(QStringLiteral("Café"), QStringLiteral("cafe")));
+        QVERIFY(!shortcutContains(QString(QChar(0xFB01)) + QStringLiteral("le"), QStringLiteral("file")));
+        QVERIFY(!shortcutContains(QStringLiteral("x\u00b2"), QStringLiteral("2")));
 
         const ShortcutItem signOff = makeShortcut(QStringLiteral("s1"), QStringLiteral("My Sign-off"),
                                                   QStringLiteral("Warm regards,\nPranav"));
@@ -225,6 +230,7 @@ private slots:
         QCOMPARE(segments.at(1).text, QStringLiteral(" regards"));
 
         QCOMPARE(shortcutPreview(QStringLiteral("  line one \n\n line two\t")), QStringLiteral("line one\nline two"));
+        QCOMPARE(shortcutPreview(QStringLiteral("\u00A0hello")), QStringLiteral("\u00A0hello"));
         QCOMPARE(shortcutShort(QStringLiteral("my   sign-off\nplease")), QStringLiteral("my sign-off please"));
         const QString longTrigger(60, QLatin1Char('a'));
         QVERIFY(shortcutShort(longTrigger).endsWith(QStringLiteral("…")));
@@ -248,6 +254,13 @@ private slots:
         QVERIFY(!lineExcerpt.contains(QStringLiteral("line 0")));
         const QString huge = QString(500, QLatin1Char('x')) + QStringLiteral(" target");
         QVERIFY(shortcutRowPreview(huge, QString()).size() <= kShortcutRowCharacters);
+
+        QString ligatureText = QString(QChar(0xFB01)) + QString(QChar(0xFB01));
+        ligatureText += QString(100, QLatin1Char('x'));
+        ligatureText += QStringLiteral(" target");
+        const QString ligatureExcerpt = shortcutExcerpt(ligatureText, QStringLiteral("target"));
+        QVERIFY(ligatureExcerpt.contains(QStringLiteral("target")));
+        QVERIFY(!ligatureExcerpt.contains(QChar(0xFB01)));
     }
 
     void limitsCounterAndNotes() {
@@ -311,11 +324,11 @@ private slots:
         const QJsonObject create = shortcutCreateRequest(QStringLiteral("  my sign-off  "),
                                                          QStringLiteral("Warm regards"),
                                                          QStringLiteral("11111111-2222-3333-4444-555555555555"));
-        QCOMPARE(create.keys().size(), 3);
+        QCOMPARE(create.keys().size(), 4);
         QCOMPARE(create.value(QStringLiteral("creation_id")).toString(), QStringLiteral("11111111-2222-3333-4444-555555555555"));
         QCOMPARE(create.value(QStringLiteral("trigger")).toString(), QStringLiteral("my sign-off"));
         QCOMPARE(create.value(QStringLiteral("replacement")).toString(), QStringLiteral("Warm regards"));
-        QVERIFY(!create.contains(QStringLiteral("description")));
+        QCOMPARE(create.value(QStringLiteral("description")).toString(), QString());
 
         const QJsonObject createWithDescription = shortcutCreateRequest(QStringLiteral("phrase"),
                                                                          QStringLiteral("text"),
@@ -326,13 +339,22 @@ private slots:
         ShortcutItem base = makeShortcut(QStringLiteral("s1"), QStringLiteral("my sign-off"),
                                          QStringLiteral("Warm regards"));
         base.description = QStringLiteral("old note");
-        QVERIFY(shortcutEditRequest(base, QStringLiteral("my sign-off"), QStringLiteral("Warm regards")).isEmpty());
-        const QJsonObject editTrigger = shortcutEditRequest(base, QStringLiteral("  my sign-off "), QStringLiteral("Warm regards"));
+        QVERIFY(shortcutEditRequest(base, QStringLiteral("my sign-off"), QStringLiteral("Warm regards"),
+                                    QStringLiteral("old note")).isEmpty());
+        const QJsonObject cleared = shortcutEditRequest(base, QStringLiteral("my sign-off"),
+                                                        QStringLiteral("Warm regards"), QString());
+        QCOMPARE(cleared.keys().size(), 1);
+        QCOMPARE(cleared.value(QStringLiteral("description")).toString(), QString());
+        const QJsonObject editTrigger = shortcutEditRequest(base, QStringLiteral("  my sign-off "),
+                                                            QStringLiteral("Warm regards"),
+                                                            QStringLiteral("old note"));
         QVERIFY(editTrigger.isEmpty());
-        const QJsonObject editOne = shortcutEditRequest(base, QStringLiteral("cheers"), QStringLiteral("Warm regards"));
+        const QJsonObject editOne = shortcutEditRequest(base, QStringLiteral("cheers"), QStringLiteral("Warm regards"),
+                                                        QStringLiteral("old note"));
         QCOMPARE(editOne.keys().size(), 1);
         QCOMPARE(editOne.value(QStringLiteral("trigger")).toString(), QStringLiteral("cheers"));
-        const QJsonObject editTwo = shortcutEditRequest(base, QStringLiteral("cheers"), QStringLiteral("Kind regards"));
+        const QJsonObject editTwo = shortcutEditRequest(base, QStringLiteral("cheers"), QStringLiteral("Kind regards"),
+                                                        QStringLiteral("old note"));
         QCOMPARE(editTwo.keys().size(), 2);
         const QJsonObject editDesc = shortcutEditRequest(base, QStringLiteral("my sign-off"), QStringLiteral("Warm regards"), QStringLiteral("new note"));
         QCOMPARE(editDesc.keys().size(), 1);
@@ -362,7 +384,31 @@ private slots:
         QCOMPARE(shortcutSaveOutcome(409, QStringLiteral("limit"), false), ShortcutSaveOutcome::Limit);
         QCOMPARE(shortcutSaveOutcome(409, QStringLiteral("dup"), false), ShortcutSaveOutcome::Duplicate);
         QCOMPARE(shortcutSaveOutcome(404, QString(), true), ShortcutSaveOutcome::Gone);
+        QCOMPARE(shortcutSaveOutcome(404, QString(), false), ShortcutSaveOutcome::Failed);
+        QCOMPARE(shortcutSaveErrorMessage(404, QString(), false, 500, false),
+                 QStringLiteral("We couldn’t save your changes. They’re still here, so try again."));
+        QCOMPARE(shortcutSaveOutcome(500, QStringLiteral("limit reached"), false), ShortcutSaveOutcome::Failed);
+        QCOMPARE(shortcutSaveOutcome(0, QStringLiteral("You've reached the shortcut limit."), false),
+                 ShortcutSaveOutcome::Limit);
+        QCOMPARE(shortcutSaveOutcome(0, QStringLiteral("That spoken phrase is already in use."), false),
+                 ShortcutSaveOutcome::Duplicate);
         QCOMPARE(shortcutSaveOutcome(500, QString(), false), ShortcutSaveOutcome::Failed);
+        QCOMPARE(shortcutLoadMoreFailedCopy(), QStringLiteral("We couldn’t load more shortcuts."));
+        QCOMPARE(shortcutNoMatchTitle(QStringLiteral("warm")), QStringLiteral("No shortcuts match “warm”"));
+        QCOMPARE(shortcutNoMatchAdd(QStringLiteral("warm")), QStringLiteral("Add “warm”"));
+        QCOMPARE(kShortcutListRetryAttempts, 3);
+        QCOMPARE(kShortcutRefreshTailPages, 40);
+        QVERIFY(shortcutListAttemptMatches(2, 2));
+        QVERIFY(!shortcutListAttemptMatches(2, 3));
+        QVERIFY(!shortcutListAttemptsExhausted(2));
+        QVERIFY(shortcutListAttemptsExhausted(3));
+        QVERIFY(shortcutLoadAllContinues(19, true, false));
+        QVERIFY(!shortcutLoadAllContinues(20, true, false));
+        QVERIFY(!shortcutLoadAllContinues(1, true, true));
+        QVERIFY(!shortcutLoadAllContinues(1, false, false));
+        QVERIFY(shortcutRefreshNeedsTail(true, 80, 50));
+        QVERIFY(!shortcutRefreshNeedsTail(true, 50, 50));
+        QVERIFY(!shortcutRefreshNeedsTail(false, 80, 50));
     }
 
     void undoDeleteAndSelection() {
@@ -446,6 +492,41 @@ private slots:
         model.setQuery(QStringLiteral("gamma"));
         model.applyCreate(makeShortcut(QStringLiteral("other"), QStringLiteral("different"), QStringLiteral("D")));
         QVERIFY(model.query().isEmpty());
+
+        ShortcutsModel pending;
+        pending.installFirstPage(makePage({makeShortcut(QStringLiteral("a"), QStringLiteral("alpha"), QStringLiteral("A")),
+                                           makeShortcut(QStringLiteral("b"), QStringLiteral("beta"), QStringLiteral("B")),
+                                           makeShortcut(QStringLiteral("c"), QStringLiteral("gamma"), QStringLiteral("C"))}));
+        QVERIFY(pending.deleteShortcut(QStringLiteral("a")));
+        QVERIFY(pending.deleteShortcut(QStringLiteral("b")));
+        QVERIFY(pending.undoDelete());
+        QVERIFY(pending.isPendingDelete(QStringLiteral("a")));
+        QVERIFY(!pending.isPendingDelete(QStringLiteral("b")));
+        QCOMPARE(pending.selectedId(), QStringLiteral("b"));
+
+        ShortcutsModel refresh;
+        refresh.installFirstPage(makePage({makeShortcut(QStringLiteral("a"), QStringLiteral("a"), QStringLiteral("A")),
+                                           makeShortcut(QStringLiteral("b"), QStringLiteral("b"), QStringLiteral("B")),
+                                           makeShortcut(QStringLiteral("tail"), QStringLiteral("tail"), QStringLiteral("T"))},
+                                          QStringLiteral("c2"), true, 3, 500));
+        QVERIFY(!refresh.reconcileRefresh(makePage({makeShortcut(QStringLiteral("z"), QStringLiteral("z"), QStringLiteral("Z"))},
+                                                   QStringLiteral("n1"), true),
+                                          {makePage({makeShortcut(QStringLiteral("tail"), QStringLiteral("tail"), QStringLiteral("T"))})},
+                                          false));
+        QCOMPARE(refresh.allItems().size(), 3);
+        QVERIFY(refresh.reconcileRefresh(makePage({makeShortcut(QStringLiteral("z"), QStringLiteral("z"), QStringLiteral("Z")),
+                                                   makeShortcut(QStringLiteral("tail"), QStringLiteral("tail"), QStringLiteral("kept"))},
+                                                  QStringLiteral("n1"), true),
+                                         {makePage({makeShortcut(QStringLiteral("tail"), QStringLiteral("tail"), QStringLiteral("dup")),
+                                                    makeShortcut(QStringLiteral("e"), QStringLiteral("e"), QStringLiteral("E"))},
+                                                   QString(), false)},
+                                         true));
+        QStringList refreshed;
+        for (const ShortcutItem &item : refresh.allItems())
+            refreshed.append(item.id);
+        QCOMPARE(refreshed, strings({QStringLiteral("z"), QStringLiteral("tail"), QStringLiteral("e")}));
+        QVERIFY(!refresh.hasMore());
+        QCOMPARE(refresh.activeCount(), 3);
     }
 
     void toolbarQml() {
@@ -500,6 +581,15 @@ private slots:
         toolbar->setProperty("query", QString());
         QTest::qWait(20);
         QVERIFY(!count->isVisible());
+        toolbar->setProperty("query", QStringLiteral("warm"));
+        toolbar->setProperty("matchCount", 0);
+        QTest::qWait(20);
+        QVERIFY(!count->isVisible());
+        toolbar->setProperty("activeCount", 1000);
+        toolbar->setProperty("activeLimit", 1000);
+        QTest::qWait(20);
+        QCOMPARE(accessibleText(add, QAccessible::Description),
+                 QStringLiteral("You have 1,000 shortcuts, the most Kivi keeps. Delete one to add another."));
         toolbar->setParentItem(nullptr);
         delete toolbar;
     }
@@ -545,9 +635,11 @@ private slots:
         QVERIFY(trigger);
         const QString triggerText = textOf(trigger);
         QVERIFY(triggerText.contains(QStringLiteral("My ")));
-        QVERIFY(triggerText.contains(QStringLiteral("<b>sign</b>")));
-        auto *inactive = findItem(row, QStringLiteral("shortcutsRowInactiveMark"));
-        QVERIFY(inactive && inactive->isVisible());
+        QVERIFY(triggerText.contains(QStringLiteral("background-color: rgba(252,252,98,0.55)")));
+        QVERIFY(triggerText.contains(QStringLiteral("sign")));
+        QVERIFY(!triggerText.contains(QStringLiteral("<b>")));
+        QCOMPARE(row->property("inactiveTooltip").toString(), QStringLiteral("Not in use"));
+        QVERIFY(!findItem(row, QStringLiteral("shortcutsRowInactiveMark")));
         auto *imported = findItem(row, QStringLiteral("shortcutsRowImportedMark"));
         QVERIFY(imported && imported->isVisible());
         auto *menu = findItem(row, QStringLiteral("shortcutsRowMenu"));
@@ -556,6 +648,17 @@ private slots:
         QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, QPoint(100, 26));
         QCOMPARE(clickSpy.count(), 1);
         QCOMPARE(clickSpy.at(0).at(0).toString(), QStringLiteral("s1"));
+        row->setProperty("spokenPreview", QStringLiteral("Warm regards,\nPranav"));
+        row->setProperty("preview", QStringLiteral("…regards"));
+        QTest::qWait(20);
+        QCOMPARE(accessibleText(row, QAccessible::Name), QStringLiteral("My sign-off. Warm regards,\nPranav"));
+        row->setWidth(900);
+        QTest::qWait(40);
+        QVERIFY(!row->property("stacked").toBool());
+        auto *wideTrigger = findItem(row, QStringLiteral("shortcutsRowTrigger"));
+        auto *widePreview = findItem(row, QStringLiteral("shortcutsRowPreview"));
+        QVERIFY(wideTrigger && widePreview);
+        QVERIFY(widePreview->x() > wideTrigger->x());
         row->setParentItem(nullptr);
         delete row;
     }
@@ -585,6 +688,11 @@ private slots:
         auto *title = findItem(editor, QStringLiteral("shortcutsEditorTitle"));
         QVERIFY(title);
         QCOMPARE(textOf(title), QStringLiteral("my sign-off"));
+        editor->setProperty("trigger", QStringLiteral("my   sign-off"));
+        QCOMPARE(textOf(title), QStringLiteral("my sign-off"));
+        editor->setProperty("trigger", QString(130, QLatin1Char('a')));
+        QCOMPARE(textOf(title), QString(119, QLatin1Char('a')) + QStringLiteral("…"));
+        editor->setProperty("trigger", QStringLiteral("my sign-off"));
         auto *phrase = findItem(editor, QStringLiteral("shortcutsPhraseField"));
         QVERIFY(phrase);
         QCOMPARE(phrase->property("placeholderText").toString(), QString());
@@ -703,7 +811,46 @@ private slots:
                  QStringLiteral("You have 500 shortcuts, the most Kivi keeps. Delete one to add another."));
         QCOMPARE(accessibleText(callout, QAccessible::Name),
                  QStringLiteral("You have 500 shortcuts, the most Kivi keeps. Delete one to add another."));
+        callout->setProperty("activeLimit", 1000);
+        QCOMPARE(textOf(calloutText),
+                 QStringLiteral("You have 1,000 shortcuts, the most Kivi keeps. Delete one to add another."));
         delete callout;
+
+        QQuickItem *empty = createItem(engine, QStringLiteral("qrc:/shortcuts/ShortcutsEmptySearch.qml"),
+                                       {{QStringLiteral("query"), QStringLiteral("warm")},
+                                        {QStringLiteral("mode"), QStringLiteral("nomatch")}},
+                                       QSize(640, 160));
+        QVERIFY(empty);
+        QCOMPARE(textOf(findItem(empty, QStringLiteral("shortcutsNoMatchTitle"))), shortcutNoMatchTitle(QStringLiteral("warm")));
+        QCOMPARE(textOf(findItem(empty, QStringLiteral("shortcutsNoMatchSubtitle"))),
+                 QStringLiteral("Check the spelling, or add it as a new shortcut."));
+        auto *addMatch = findItem(empty, QStringLiteral("ShortcutsPage.NoMatchAdd"));
+        QVERIFY(addMatch && addMatch->isVisible());
+        QCOMPARE(textOf(addMatch), shortcutNoMatchAdd(QStringLiteral("warm")));
+        QSignalSpy addMatchSpy(empty, SIGNAL(addRequested(QString)));
+        QMetaObject::invokeMethod(addMatch, "clicked");
+        QCOMPARE(addMatchSpy.count(), 1);
+        QCOMPARE(addMatchSpy.at(0).at(0).toString(), QStringLiteral("warm"));
+        empty->setProperty("atLimit", true);
+        QVERIFY(!addMatch->isVisible());
+        empty->setProperty("mode", QStringLiteral("failed"));
+        auto *retry = findItem(empty, QStringLiteral("ShortcutsPage.LoadMoreRetry"));
+        QVERIFY(retry && retry->isVisible());
+        QCOMPARE(textOf(retry), QStringLiteral("Try again"));
+        delete empty;
+
+        QQuickItem *status = createItem(engine, QStringLiteral("qrc:/shortcuts/ShortcutsStatusLine.qml"),
+                                        {{QStringLiteral("loading"), false}}, QSize(640, 40));
+        QVERIFY(status);
+        QCOMPARE(textOf(findItem(status, QStringLiteral("shortcutsStatusMessage"))), shortcutLoadMoreFailedCopy());
+        auto *statusRetry = findItem(status, QStringLiteral("ShortcutsPage.LoadMoreRetry"));
+        QVERIFY(statusRetry);
+        QSignalSpy statusSpy(status, SIGNAL(retryRequested()));
+        QMetaObject::invokeMethod(statusRetry, "clicked");
+        QCOMPARE(statusSpy.count(), 1);
+        status->setProperty("loading", true);
+        QVERIFY(findItem(status, QStringLiteral("ShortcutsPage.LoadingMore")));
+        delete status;
     }
 
     void screenshotsRenderWhenRequested() {
@@ -797,6 +944,19 @@ private slots:
                                            QSize(360, 48));
             QVERIFY(toast);
             QVERIFY(grab(toast, QStringLiteral("ShortcutsUndoToast"), 360, 48));
+
+            QQuickItem *empty = createItem(engine, QStringLiteral("qrc:/shortcuts/ShortcutsEmptySearch.qml"),
+                                           {{QStringLiteral("query"), QStringLiteral("sign")},
+                                            {QStringLiteral("mode"), QStringLiteral("nomatch")}},
+                                           QSize(640, 180));
+            QVERIFY(empty);
+            QVERIFY(grab(empty, QStringLiteral("ShortcutsEmptySearch"), 640, 180));
+
+            QQuickItem *status = createItem(engine, QStringLiteral("qrc:/shortcuts/ShortcutsStatusLine.qml"),
+                                            {{QStringLiteral("message"), QStringLiteral("We couldn’t load more shortcuts.")}},
+                                            QSize(640, 40));
+            QVERIFY(status);
+            QVERIFY(grab(status, QStringLiteral("ShortcutsStatusLine"), 640, 40));
         }
     }
 };
