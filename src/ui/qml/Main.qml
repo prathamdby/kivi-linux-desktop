@@ -21,43 +21,54 @@ ApplicationWindow {
     readonly property bool rightToLeft: Qt.application.layoutDirection === Qt.RightToLeft
     readonly property color muted: theme.colors.inkSecondary || theme.colors.muted || theme.foreground
     readonly property color danger: theme.colors.danger || theme.colors.red || "#c0392b"
-    readonly property bool typing: recordPage.typing || historyPage.typing || settingsPage.typing
-                                 || shortcutsPage.typing || dictionaryPage.typing || stylesPage.typing
-                                 || clipboardPage.typing
-    property alias confirmation: confirmDialog
-    property alias history: historyPage
-    property alias shortcuts: shortcutsPage
+    // The focused control decides which single-key shortcuts it keeps:
+    // text fields, drop-downs, spin boxes and sliders keep every key, while
+    // switches, check boxes and buttons keep only Space.
+    readonly property string focusKind: {
+        let item = win.activeFocusItem;
+        while (item) {
+            if (item instanceof TextInput || item instanceof TextEdit
+                    || item instanceof ComboBox || item instanceof SpinBox || item instanceof Slider)
+                return "editing";
+            if (item instanceof Switch || item instanceof CheckBox || item instanceof Button
+                    || item instanceof RadioButton || item instanceof ToolButton
+                    || item instanceof RoundButton || item instanceof DelayButton)
+                return "button";
+            item = item.parent;
+        }
+        return "";
+    }
+    readonly property bool typing: win.focusKind === "editing"
+    readonly property bool spaceTaken: win.focusKind === "button"
     property alias dictionary: dictionaryPage
     property int page: 0
     onPageChanged: {
         win.contentItem.forceActiveFocus();
         if (page === 2) {
-            backend.refreshAudioDevices();
-            if (backend.signedIn) {
-                backend.refreshPrivacy();
-                backend.refreshUsage();
+            settingsModel.refreshAudioDevices();
+            if (accountModel.signedIn) {
+                privacyModel.refresh();
+                usageModel.refresh();
             }
         } else if (page === 3)
-            backend.refreshShortcuts();
-        else if (page === 4 || page === 5)
-            backend.refreshMemory();
+            shortcutsModel.refresh();
+        else if (page === 4)
+            dictionaryModel.refresh();
+        else if (page === 5)
+            memoryModel.refresh();
         else if (page === 6)
-            backend.refreshStyles();
+            stylesModel.refresh();
         else if (page === 7)
-            backend.refreshClipboard();
+            clipboardModel.refresh();
     }
-    property string pendingDeleteId: ""
-    property string pendingClipboardText: ""
-    property string pendingShortcutId: ""
-    property string pendingMemoryId: ""
 
     function primaryAction() {
-        if (!backend.signedIn)
+        if (!accountModel.signedIn)
             return;
-        if (backend.phase === "listening" || backend.phase === "connecting")
-            backend.stopDictation();
-        else if (backend.phase === "idle")
-            backend.startDictation();
+        if (recordModel.phase === "listening" || recordModel.phase === "connecting")
+            recordModel.stopDictation();
+        else if (recordModel.phase === "idle")
+            recordModel.startDictation();
     }
 
     function indexOfValue(options, value) {
@@ -68,11 +79,16 @@ ApplicationWindow {
         return 0;
     }
 
+    function confirm(request) {
+        confirmDialog.request = request;
+        confirmDialog.open();
+    }
+
     Shortcut { sequence: "?"; enabled: !win.typing; onActivated: help.opened ? help.close() : help.open() }
     Shortcut { sequence: "Q"; enabled: !win.typing && !help.opened; onActivated: Qt.quit() }
     Shortcut {
         sequence: "Space"
-        enabled: !win.typing && !help.opened && backend.signedIn
+        enabled: !win.typing && !win.spaceTaken && !help.opened && accountModel.signedIn
         onActivated: win.primaryAction()
     }
     Shortcut { sequence: "1"; enabled: !win.typing && !help.opened; onActivated: win.page = 0 }
@@ -85,16 +101,16 @@ ApplicationWindow {
     Shortcut { sequence: "8"; enabled: !win.typing && !help.opened; onActivated: win.page = 7 }
 
     Connections {
-        target: backend
+        target: accountModel
         function onChanged() {
-            if (!backend.signedIn) {
+            if (!accountModel.signedIn) {
                 shortcutsPage.resetForm();
                 dictionaryPage.resetForm();
             }
-            if (win.page === 2 && backend.signedIn && !backend.privacyLoaded && !backend.privacyLoading)
-                backend.refreshPrivacy();
-            else if (win.page === 6 && backend.signedIn && !backend.stylesLoaded && !backend.stylesLoading)
-                backend.refreshStyles();
+            if (win.page === 2 && accountModel.signedIn && !privacyModel.loaded && !privacyModel.loading)
+                privacyModel.refresh();
+            else if (win.page === 6 && accountModel.signedIn && !stylesModel.loaded && !stylesModel.loading)
+                stylesModel.refresh();
         }
     }
     Shortcut {
@@ -104,7 +120,7 @@ ApplicationWindow {
             if (help.opened)
                 help.close();
             else
-                backend.cancelDictation();
+                recordModel.cancelDictation();
         }
     }
 
@@ -174,6 +190,29 @@ ApplicationWindow {
                     shell: win
                 }
             }
+        }
+    }
+
+    Rectangle {
+        objectName: "outdatedBanner"
+        visible: serviceLink.outdated
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.top: parent.top
+        anchors.topMargin: 12
+        z: 100
+        implicitWidth: outdatedLabel.implicitWidth + 32
+        implicitHeight: outdatedLabel.implicitHeight + 20
+        color: theme.colors.surface1 || theme.background
+        border.color: win.danger
+        radius: Math.min(10, theme.radius)
+
+        Label {
+            id: outdatedLabel
+            anchors.centerIn: parent
+            text: qsTr("Kivi was updated. Close this window and open it again.")
+            color: win.danger
+            wrapMode: Text.Wrap
+            font.pixelSize: 13
         }
     }
 

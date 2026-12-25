@@ -8,8 +8,6 @@ Item {
     id: dictionaryPage
     objectName: "dictionaryPage"
     required property var shell
-    readonly property bool typing: dictionaryWordField.activeFocus || dictionaryNoteField.activeFocus
-                                 || dictionaryAliasField.activeFocus
 
     property var dictionaryCategoryOptions: [
         { label: qsTr("People"), value: "people" },
@@ -68,7 +66,7 @@ Item {
     function syncAliases() {
         if (editingId === "")
             return;
-        const terms = backend.dictionaryTerms;
+        const terms = dictionaryModel.terms;
         for (let i = 0; i < terms.length; ++i) {
             if (terms[i].id === editingId) {
                 editingAliases = (terms[i].wrongForms || []).slice();
@@ -88,9 +86,9 @@ Item {
         const note = dictionaryNoteField.text.trim();
         const category = dictionaryPage.dictionaryCategoryOptions[dictionaryCategoryBox.currentIndex].value;
         if (editingId !== "")
-            pendingSave = backend.updateDictionaryTerm(editingId, word, note, category);
+            pendingSave = dictionaryModel.updateTerm(editingId, word, note, category);
         else
-            pendingSave = backend.createDictionaryTerm(word, note, category,
+            pendingSave = dictionaryModel.createTerm(word, note, category,
                                                        dictionaryAliasField.text.trim());
     }
 
@@ -102,15 +100,15 @@ Item {
             return;
         }
         formError = "";
-        pendingAlias = backend.addDictionaryAlias(editingId, form);
+        pendingAlias = dictionaryModel.addAlias(editingId, form);
     }
 
     function removeAlias(aliasId) {
-        pendingAlias = backend.removeDictionaryAlias(aliasId);
+        pendingAlias = dictionaryModel.removeAlias(aliasId);
     }
 
     Connections {
-        target: backend
+        target: dictionaryModel
         function onRequestFinished(requestId, ok) {
             if (requestId === dictionaryPage.pendingAlias) {
                 dictionaryPage.pendingAlias = -1;
@@ -157,7 +155,7 @@ Item {
             }
 
             Rectangle {
-                visible: !backend.signedIn
+                visible: !accountModel.signedIn
                 Layout.fillWidth: true
                 implicitHeight: signedOutDictionary.implicitHeight + 48
                 color: theme.colors.surface1 || theme.background
@@ -196,12 +194,12 @@ Item {
             }
 
             ColumnLayout {
-                visible: backend.signedIn
+                visible: accountModel.signedIn
                 Layout.fillWidth: true
                 spacing: 20
 
                 Rectangle {
-                    visible: backend.memoryError !== ""
+                    visible: dictionaryModel.error !== ""
                     Layout.fillWidth: true
                     implicitHeight: dictionaryErrorRow.implicitHeight + 20
                     color: "transparent"
@@ -216,7 +214,7 @@ Item {
                         spacing: 8
                         Label {
                             Layout.fillWidth: true
-                            text: qsTr("Memory request failed: %1").arg(backend.memoryError)
+                            text: qsTr("Memory request failed: %1").arg(dictionaryModel.error)
                             color: shell.danger
                             wrapMode: Text.Wrap
                             font.pixelSize: 13
@@ -226,7 +224,7 @@ Item {
                             flat: true
                             focusPolicy: Qt.NoFocus
                             Material.roundedScale: theme.radius
-                            onClicked: backend.refreshMemory()
+                            onClicked: dictionaryModel.refresh()
                         }
                     }
                 }
@@ -265,7 +263,7 @@ Item {
                                 objectName: "dictionaryWordField"
                                 Layout.fillWidth: true
                                 placeholderText: qsTr("How Kivi should spell it")
-                                enabled: !backend.memoryLoading
+                                enabled: !dictionaryModel.loading
                                 Accessible.name: qsTr("Word or name")
                                 Material.roundedScale: theme.radius
                             }
@@ -282,7 +280,7 @@ Item {
                                 objectName: "dictionaryNoteField"
                                 Layout.fillWidth: true
                                 placeholderText: qsTr("What it means or where it comes from")
-                                enabled: !backend.memoryLoading
+                                enabled: !dictionaryModel.loading
                                 Accessible.name: qsTr("Note (optional)")
                                 Material.roundedScale: theme.radius
                             }
@@ -302,7 +300,7 @@ Item {
                                 model: dictionaryPage.dictionaryCategoryOptions
                                 textRole: "label"
                                 valueRole: "value"
-                                enabled: !backend.memoryLoading
+                                enabled: !dictionaryModel.loading
                                 Accessible.name: qsTr("Category")
                                 Material.roundedScale: theme.radius
                             }
@@ -367,7 +365,7 @@ Item {
                                     objectName: "dictionaryAliasField"
                                     Layout.fillWidth: true
                                     placeholderText: qsTr("A misheard form")
-                                    enabled: !backend.memoryLoading
+                                    enabled: !dictionaryModel.loading
                                     Accessible.name: qsTr("A misheard form")
                                     Material.roundedScale: theme.radius
                                     onAccepted: dictionaryPage.editingId !== ""
@@ -378,7 +376,7 @@ Item {
                                     objectName: "dictionaryAddAliasButton"
                                     visible: dictionaryPage.editingId !== ""
                                     text: qsTr("Add wrong form")
-                                    enabled: !backend.memoryLoading
+                                    enabled: !dictionaryModel.loading
                                     flat: true
                                     focusPolicy: Qt.NoFocus
                                     Material.roundedScale: theme.radius
@@ -405,7 +403,7 @@ Item {
                                 text: dictionaryPage.editingId !== ""
                                       ? qsTr("Save changes")
                                       : qsTr("Add word")
-                                enabled: !backend.memoryLoading
+                                enabled: !dictionaryModel.loading
                                 onClicked: dictionaryPage.submitForm()
                             }
                         }
@@ -418,7 +416,7 @@ Item {
                     font.pixelSize: 13
                 }
                 Label {
-                    visible: backend.memoryLoading && backend.dictionaryTerms.length === 0
+                    visible: dictionaryModel.loading && dictionaryModel.terms.length === 0
                     Layout.fillWidth: true
                     horizontalAlignment: Text.AlignHCenter
                     text: qsTr("Loading dictionary…")
@@ -426,8 +424,8 @@ Item {
                     font.pixelSize: 13
                 }
                 ColumnLayout {
-                    visible: !backend.memoryLoading && backend.dictionaryTerms.length === 0
-                             && backend.memoryError === ""
+                    visible: !dictionaryModel.loading && dictionaryModel.terms.length === 0
+                             && dictionaryModel.error === ""
                     Layout.fillWidth: true
                     spacing: 6
                     Label {
@@ -446,7 +444,7 @@ Item {
                     }
                 }
                 Repeater {
-                    model: backend.dictionaryTerms
+                    model: dictionaryModel.terms
                     delegate: Rectangle {
                         required property var modelData
                         Layout.fillWidth: true
@@ -486,14 +484,16 @@ Item {
                                     flat: true
                                     focusPolicy: Qt.NoFocus
                                     Material.roundedScale: theme.radius
-                                    onClicked: {
-                                        shell.pendingMemoryId = modelData.id || "";
-                                        shell.confirmation.clearAll = false;
-                                        shell.confirmation.shortcutDelete = false;
-                                        shell.confirmation.memoryForget = false;
-                                        shell.confirmation.dictionaryDelete = true;
-                                        shell.confirmation.open();
-                                    }
+                                    onClicked: shell.confirm({
+                                        title: qsTr("Delete this word?"),
+                                        body: qsTr("This removes the word and its taught pronunciations from your dictionary."),
+                                        acceptLabel: qsTr("Delete word"),
+                                        accept: function() {
+                                            if (dictionaryPage.editingId === modelData.id)
+                                                dictionaryPage.resetForm();
+                                            dictionaryModel.deleteTerm(modelData.id || "");
+                                        }
+                                    })
                                 }
                             }
                             Label {

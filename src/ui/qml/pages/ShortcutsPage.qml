@@ -8,8 +8,6 @@ Item {
     id: shortcutsPage
     objectName: "shortcutsPage"
     required property var shell
-    readonly property bool typing: shortcutTriggerField.activeFocus || shortcutReplacementField.activeFocus
-                                 || shortcutDescriptionField.activeFocus
 
     property string editingId: ""
     property int pendingSave: -1
@@ -47,21 +45,21 @@ Item {
             shortcutReplacementField.forceActiveFocus();
             return;
         }
-        if (editingId === "" && backend.shortcutsActiveLimit > 0
-                && backend.shortcutsActiveCount >= backend.shortcutsActiveLimit) {
+        if (editingId === "" && shortcutsModel.activeLimit > 0
+                && shortcutsModel.activeCount >= shortcutsModel.activeLimit) {
             formError = qsTr("You've reached the limit of %1 active shortcuts. Delete one to add another.")
-                    .arg(backend.shortcutsActiveLimit);
+                    .arg(shortcutsModel.activeLimit);
             return;
         }
         formError = "";
         if (editingId !== "")
-            pendingSave = backend.updateShortcut(editingId, trigger, replacement, description);
+            pendingSave = shortcutsModel.updateShortcut(editingId, trigger, replacement, description);
         else
-            pendingSave = backend.createShortcut(trigger, replacement, description);
+            pendingSave = shortcutsModel.createShortcut(trigger, replacement, description);
     }
 
     Connections {
-        target: backend
+        target: shortcutsModel
         function onRequestFinished(requestId, ok) {
             if (requestId !== shortcutsPage.pendingSave)
                 return;
@@ -101,7 +99,7 @@ Item {
             }
 
             Rectangle {
-                visible: !backend.signedIn
+                visible: !accountModel.signedIn
                 Layout.fillWidth: true
                 implicitHeight: signedOutShortcuts.implicitHeight + 48
                 color: theme.colors.surface1 || theme.background
@@ -141,12 +139,12 @@ Item {
             }
 
             ColumnLayout {
-                visible: backend.signedIn
+                visible: accountModel.signedIn
                 Layout.fillWidth: true
                 spacing: 20
 
                 Rectangle {
-                    visible: backend.shortcutsError !== ""
+                    visible: shortcutsModel.error !== ""
                     Layout.fillWidth: true
                     implicitHeight: shortcutsErrorRow.implicitHeight + 20
                     color: "transparent"
@@ -163,7 +161,7 @@ Item {
 
                         Label {
                             Layout.fillWidth: true
-                            text: qsTr("Shortcut request failed: %1").arg(backend.shortcutsError)
+                            text: qsTr("Shortcut request failed: %1").arg(shortcutsModel.error)
                             color: shell.danger
                             wrapMode: Text.Wrap
                             font.pixelSize: 13
@@ -173,7 +171,7 @@ Item {
                             flat: true
                             focusPolicy: Qt.NoFocus
                             Material.roundedScale: theme.radius
-                            onClicked: backend.refreshShortcuts()
+                            onClicked: shortcutsModel.refresh()
                         }
                     }
                 }
@@ -213,7 +211,7 @@ Item {
                                 Layout.fillWidth: true
                                 placeholderText: qsTr("What you say")
                                 maximumLength: 120
-                                enabled: !backend.shortcutsLoading
+                                enabled: !shortcutsModel.loading
                                 Accessible.name: qsTr("Trigger")
                                 Material.roundedScale: theme.radius
                             }
@@ -232,9 +230,17 @@ Item {
                                 Layout.preferredHeight: 86
                                 placeholderText: qsTr("What Kivi types instead")
                                 wrapMode: TextEdit.Wrap
-                                enabled: !backend.shortcutsLoading
+                                enabled: !shortcutsModel.loading
                                 Accessible.name: qsTr("Replacement")
                                 Material.roundedScale: theme.radius
+                                Keys.onTabPressed: function(event) {
+                                    nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason);
+                                    event.accepted = true;
+                                }
+                                Keys.onBacktabPressed: function(event) {
+                                    nextItemInFocusChain(false).forceActiveFocus(Qt.BacktabFocusReason);
+                                    event.accepted = true;
+                                }
                             }
                         }
                         ColumnLayout {
@@ -250,7 +256,7 @@ Item {
                                 Layout.fillWidth: true
                                 placeholderText: qsTr("Optional note")
                                 maximumLength: 1000
-                                enabled: !backend.shortcutsLoading
+                                enabled: !shortcutsModel.loading
                                 Accessible.name: qsTr("Description (optional)")
                                 Material.roundedScale: theme.radius
                                 onAccepted: shortcutsPage.submitForm()
@@ -270,10 +276,10 @@ Item {
 
                             Label {
                                 Layout.fillWidth: true
-                                visible: backend.shortcutsActiveLimit > 0
+                                visible: shortcutsModel.activeLimit > 0
                                 text: qsTr("%1 of %2 shortcuts used")
-                                      .arg(backend.shortcutsActiveCount)
-                                      .arg(backend.shortcutsActiveLimit)
+                                      .arg(shortcutsModel.activeCount)
+                                      .arg(shortcutsModel.activeLimit)
                                 color: shell.muted
                                 font.pixelSize: 12
                             }
@@ -291,20 +297,20 @@ Item {
                                 text: shortcutsPage.editingId !== ""
                                       ? qsTr("Save changes")
                                       : qsTr("Add shortcut")
-                                enabled: !backend.shortcutsLoading
+                                enabled: !shortcutsModel.loading
                                          && (shortcutsPage.editingId !== ""
-                                             || backend.shortcutsActiveLimit <= 0
-                                             || backend.shortcutsActiveCount < backend.shortcutsActiveLimit)
+                                             || shortcutsModel.activeLimit <= 0
+                                             || shortcutsModel.activeCount < shortcutsModel.activeLimit)
                                 onClicked: shortcutsPage.submitForm()
                             }
                         }
                         Label {
                             visible: shortcutsPage.editingId === ""
-                                     && backend.shortcutsActiveLimit > 0
-                                     && backend.shortcutsActiveCount >= backend.shortcutsActiveLimit
+                                     && shortcutsModel.activeLimit > 0
+                                     && shortcutsModel.activeCount >= shortcutsModel.activeLimit
                             Layout.fillWidth: true
                             text: qsTr("You've reached the limit of %1 active shortcuts. Delete one to add another.")
-                                  .arg(backend.shortcutsActiveLimit)
+                                  .arg(shortcutsModel.activeLimit)
                             color: shell.muted
                             wrapMode: Text.Wrap
                             font.pixelSize: 12
@@ -318,7 +324,7 @@ Item {
                     font.pixelSize: 13
                 }
                 Label {
-                    visible: backend.shortcutsLoading && backend.shortcuts.length === 0
+                    visible: shortcutsModel.loading && shortcutsModel.items.length === 0
                     Layout.fillWidth: true
                     horizontalAlignment: Text.AlignHCenter
                     text: qsTr("Loading shortcuts…")
@@ -326,8 +332,8 @@ Item {
                     font.pixelSize: 13
                 }
                 ColumnLayout {
-                    visible: !backend.shortcutsLoading && backend.shortcuts.length === 0
-                             && backend.shortcutsError === ""
+                    visible: !shortcutsModel.loading && shortcutsModel.items.length === 0
+                             && shortcutsModel.error === ""
                     Layout.fillWidth: true
                     spacing: 6
                     Label {
@@ -346,7 +352,7 @@ Item {
                     }
                 }
                 Repeater {
-                    model: backend.shortcuts
+                    model: shortcutsModel.items
                     delegate: Rectangle {
                         required property var modelData
                         Layout.fillWidth: true
@@ -384,12 +390,16 @@ Item {
                                     flat: true
                                     focusPolicy: Qt.NoFocus
                                     Material.roundedScale: theme.radius
-                                    onClicked: {
-                                        shell.pendingShortcutId = modelData.id || "";
-                                        shell.confirmation.clearAll = false;
-                                        shell.confirmation.shortcutDelete = true;
-                                        shell.confirmation.open();
-                                    }
+                                    onClicked: shell.confirm({
+                                        title: qsTr("Delete this shortcut?"),
+                                        body: qsTr("This removes the spoken shortcut from your Sarvam account."),
+                                        acceptLabel: qsTr("Delete shortcut"),
+                                        accept: function() {
+                                            if (shortcutsPage.editingId === modelData.id)
+                                                shortcutsPage.resetForm();
+                                            shortcutsModel.deleteShortcut(modelData.id || "");
+                                        }
+                                    })
                                 }
                             }
                             Label {

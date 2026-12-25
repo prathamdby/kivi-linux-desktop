@@ -6,7 +6,6 @@ import QtQuick.Layouts
 Item {
     id: historyPage
     required property var shell
-    readonly property bool typing: historySearchField.activeFocus
     readonly property alias searchText: historySearchField.text
 
     function formatWhen(iso) {
@@ -38,21 +37,21 @@ Item {
                 flat: true
                 focusPolicy: Qt.NoFocus
                 Material.roundedScale: theme.radius
-                onClicked: backend.refreshHistory()
+                onClicked: historyModel.refresh()
             }
             Button {
                 text: qsTr("Retry all")
                 flat: true
-                visible: backend.signedIn && backend.history.some(function(item) {
+                visible: accountModel.signedIn && historyModel.items.some(function(item) {
                     return item.canRetry === true;
                 })
-                enabled: !backend.retrying
+                enabled: !recordModel.retrying
                 focusPolicy: Qt.NoFocus
                 Material.roundedScale: theme.radius
-                onClicked: backend.retryAllFailed()
+                onClicked: historyModel.retryAll()
             }
             Label {
-                visible: backend.retrying
+                visible: recordModel.retrying
                 text: qsTr("Retrying…")
                 color: shell.muted
                 font.pixelSize: 12
@@ -60,13 +59,15 @@ Item {
             Button {
                 text: qsTr("Clear history")
                 flat: true
-                enabled: backend.history.length > 0
+                enabled: historyModel.items.length > 0
                 focusPolicy: Qt.NoFocus
                 Material.roundedScale: theme.radius
-                onClicked: {
-                    shell.confirmation.clearAll = true;
-                    shell.confirmation.open();
-                }
+                onClicked: shell.confirm({
+                    title: qsTr("Clear all history?"),
+                    body: qsTr("This removes every saved dictation from this computer."),
+                    acceptLabel: qsTr("Clear history"),
+                    accept: function() { historyModel.clear(); }
+                })
             }
         }
 
@@ -78,12 +79,12 @@ Item {
             placeholderText: qsTr("Search history")
             Accessible.name: qsTr("Search history")
             Material.roundedScale: theme.radius
-            onTextEdited: backend.searchHistory(text)
-            onAccepted: backend.searchHistory(text)
+            onTextEdited: historyModel.search(text)
+            onAccepted: historyModel.search(text)
         }
 
         Item {
-            visible: backend.history.length === 0
+            visible: historyModel.items.length === 0
             Layout.fillWidth: true
             Layout.fillHeight: true
 
@@ -122,12 +123,12 @@ Item {
         ListView {
             id: historyList
             objectName: "historyList"
-            visible: backend.history.length > 0
+            visible: historyModel.items.length > 0
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
             spacing: 8
-            model: backend.history
+            model: historyModel.items
 
             delegate: Rectangle {
                 required property var modelData
@@ -183,11 +184,11 @@ Item {
                         Button {
                             text: qsTr("Retry")
                             flat: true
-                            visible: backend.signedIn && modelData.canRetry === true
-                            enabled: !backend.retrying
+                            visible: accountModel.signedIn && modelData.canRetry === true
+                            enabled: !recordModel.retrying
                             focusPolicy: Qt.NoFocus
                             Material.roundedScale: theme.radius
-                            onClicked: backend.retryHistory(modelData.id)
+                            onClicked: historyModel.retry(modelData.id)
                         }
                         Button {
                             text: qsTr("Copy")
@@ -195,18 +196,19 @@ Item {
                             enabled: modelData.formatted_text !== "" || modelData.raw_text !== ""
                             focusPolicy: Qt.NoFocus
                             Material.roundedScale: theme.radius
-                            onClicked: backend.copyText(modelData.formatted_text !== "" ? modelData.formatted_text : modelData.raw_text)
+                            onClicked: clipboardModel.copyText(modelData.formatted_text !== "" ? modelData.formatted_text : modelData.raw_text)
                         }
                         Button {
                             text: qsTr("Delete")
                             flat: true
                             focusPolicy: Qt.NoFocus
                             Material.roundedScale: theme.radius
-                            onClicked: {
-                                shell.pendingDeleteId = modelData.id;
-                                shell.confirmation.clearAll = false;
-                                shell.confirmation.open();
-                            }
+                            onClicked: shell.confirm({
+                                title: qsTr("Delete this dictation?"),
+                                body: qsTr("This removes the dictation from this computer."),
+                                acceptLabel: qsTr("Delete dictation"),
+                                accept: function() { historyModel.deleteTake(modelData.id); }
+                            })
                         }
                     }
                 }

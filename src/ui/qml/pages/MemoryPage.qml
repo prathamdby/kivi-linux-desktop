@@ -38,7 +38,7 @@ Item {
             }
 
             Rectangle {
-                visible: !backend.signedIn
+                visible: !accountModel.signedIn
                 Layout.fillWidth: true
                 implicitHeight: signedOutMemory.implicitHeight + 48
                 color: theme.colors.surface1 || theme.background
@@ -77,12 +77,12 @@ Item {
             }
 
             ColumnLayout {
-                visible: backend.signedIn
+                visible: accountModel.signedIn
                 Layout.fillWidth: true
                 spacing: 20
 
                 Rectangle {
-                    visible: backend.memoryError !== ""
+                    visible: memoryModel.error !== ""
                     Layout.fillWidth: true
                     implicitHeight: memoryErrorRow.implicitHeight + 20
                     color: "transparent"
@@ -97,7 +97,7 @@ Item {
                         spacing: 8
                         Label {
                             Layout.fillWidth: true
-                            text: qsTr("Memory request failed: %1").arg(backend.memoryError)
+                            text: qsTr("Memory request failed: %1").arg(memoryModel.error)
                             color: shell.danger
                             wrapMode: Text.Wrap
                             font.pixelSize: 13
@@ -107,7 +107,7 @@ Item {
                             flat: true
                             focusPolicy: Qt.NoFocus
                             Material.roundedScale: theme.radius
-                            onClicked: backend.refreshMemory()
+                            onClicked: memoryModel.refresh()
                         }
                     }
                 }
@@ -118,7 +118,7 @@ Item {
                     font.pixelSize: 13
                 }
                 Label {
-                    visible: backend.memoryLoading && backend.memoryItems.length === 0
+                    visible: memoryModel.loading && memoryModel.items.length === 0
                     Layout.fillWidth: true
                     horizontalAlignment: Text.AlignHCenter
                     text: qsTr("Loading memory…")
@@ -126,8 +126,8 @@ Item {
                     font.pixelSize: 13
                 }
                 ColumnLayout {
-                    visible: !backend.memoryLoading && backend.memoryItems.length === 0
-                             && backend.memoryError === ""
+                    visible: !memoryModel.loading && memoryModel.items.length === 0
+                             && memoryModel.error === ""
                     Layout.fillWidth: true
                     spacing: 6
                     Label {
@@ -146,7 +146,7 @@ Item {
                     }
                 }
                 Repeater {
-                    model: backend.memoryItems
+                    model: memoryModel.items
                     delegate: Rectangle {
                         required property var modelData
                         Layout.fillWidth: true
@@ -178,14 +178,16 @@ Item {
                                     flat: true
                                     focusPolicy: Qt.NoFocus
                                     Material.roundedScale: theme.radius
-                                    onClicked: {
-                                        shell.pendingMemoryId = modelData.id || "";
-                                        shell.confirmation.clearAll = false;
-                                        shell.confirmation.shortcutDelete = false;
-                                        shell.confirmation.dictionaryDelete = false;
-                                        shell.confirmation.memoryForget = true;
-                                        shell.confirmation.open();
-                                    }
+                                    onClicked: shell.confirm({
+                                        title: qsTr("Forget this memory?"),
+                                        body: qsTr("Kivi will stop using this memory. You can restore forgotten items from Memory."),
+                                        acceptLabel: qsTr("Forget"),
+                                        accept: function() {
+                                            if (shell.dictionary.editingId === modelData.id)
+                                                shell.dictionary.resetForm();
+                                            memoryModel.forget(modelData.id || "");
+                                        }
+                                    })
                                 }
                             }
                             Label {
@@ -225,9 +227,9 @@ Item {
                                 }
                                 Switch {
                                     checked: modelData.learningEnabled === true
-                                    enabled: !backend.memoryLoading && !modelData.readOnly
+                                    enabled: !memoryModel.loading && !modelData.readOnly
                                     Material.roundedScale: theme.radius
-                                    onToggled: backend.setMemoryLearning(modelData.id || "", checked)
+                                    onToggled: memoryModel.setLearning(modelData.id || "", checked)
                                 }
                             }
                         }
@@ -235,7 +237,7 @@ Item {
                 }
 
                 ColumnLayout {
-                    visible: backend.memoryTombstones.length > 0
+                    visible: memoryModel.tombstones.length > 0
                     Layout.fillWidth: true
                     spacing: 10
                     Label {
@@ -244,7 +246,7 @@ Item {
                         font.pixelSize: 13
                     }
                     Repeater {
-                        model: backend.memoryTombstones
+                        model: memoryModel.tombstones
                         delegate: Rectangle {
                             required property var modelData
                             Layout.fillWidth: true
@@ -277,10 +279,10 @@ Item {
                                 Button {
                                     text: qsTr("Restore")
                                     flat: true
-                                    enabled: !backend.memoryLoading
+                                    enabled: !memoryModel.loading
                                     focusPolicy: Qt.NoFocus
                                     Material.roundedScale: theme.radius
-                                    onClicked: backend.restoreMemoryTombstone(modelData.id || "")
+                                    onClicked: memoryModel.restore(modelData.id || "")
                                 }
                             }
                         }

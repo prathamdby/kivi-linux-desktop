@@ -3,15 +3,15 @@ import QtQuick
 Item {
     id: pill
 
-    readonly property real uiScale: Math.max(0.8, Math.min(1.6, backend.pillScale || 1.3))
-    readonly property bool talking: backend.phase === "connecting"
-                                    || backend.phase === "listening"
-                                    || backend.phase === "finishing"
-    readonly property bool listening: backend.phase === "listening"
-    readonly property bool waveLive: backend.phase === "connecting" || backend.phase === "listening"
-    readonly property bool shouldShow: backend.connected && backend.signedIn
-                                        && backend.pillVisibility !== "hide"
-                                        && (backend.pillVisibility === "show" || talking)
+    readonly property real uiScale: Math.max(0.8, Math.min(1.6, settingsModel.pillScale || 1.3))
+    readonly property bool talking: recordModel.phase === "connecting"
+                                    || recordModel.phase === "listening"
+                                    || recordModel.phase === "finishing"
+    readonly property bool listening: recordModel.phase === "listening"
+    readonly property bool waveLive: recordModel.phase === "connecting" || recordModel.phase === "listening"
+    readonly property bool shouldShow: serviceLink.connected && accountModel.signedIn
+                                        && settingsModel.pillVisibility !== "hide"
+                                        && (settingsModel.pillVisibility === "show" || talking)
     opacity: shouldShow ? 1 : 0
     Behavior on opacity {
         enabled: !pill.shouldShow
@@ -57,7 +57,7 @@ Item {
             waveCount = 0;
             wavePeak = 0;
         }
-        const height = voiceHeight(backend.micLevel || 0);
+        const height = voiceHeight(recordModel.micLevel || 0);
         waveSum += height;
         waveCount += 1;
         wavePeak = Math.max(wavePeak, height);
