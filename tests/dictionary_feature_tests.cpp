@@ -518,6 +518,7 @@ private slots:
         QCOMPARE(accessibleText(search, QAccessible::Name), QStringLiteral("Search dictionary"));
         auto *clear = findItem(toolbar, QStringLiteral("dictionarySearchClear"));
         QVERIFY(clear && clear->isVisible());
+        QCOMPARE(clear->focusPolicy(), Qt::NoFocus);
         QCOMPARE(accessibleText(clear, QAccessible::Name), QStringLiteral("Clear search"));
         auto *clearGlyph = qobject_cast<QQuickItem *>(clear->property("contentItem").value<QObject *>());
         QVERIFY(clearGlyph);

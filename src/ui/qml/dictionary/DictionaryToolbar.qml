@@ -123,6 +123,7 @@ Item {
                     topInset: 0
                     bottomInset: 0
                     flat: true
+                    focusPolicy: Qt.NoFocus
                     font.pixelSize: 16
                     text: "×"
                     Accessible.name: "Clear search"
