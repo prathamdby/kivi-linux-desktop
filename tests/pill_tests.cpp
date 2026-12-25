@@ -393,7 +393,7 @@ private slots:
 
     void thePillDrawsItsDotsAsCircles() {
         QTemporaryDir dir;
-        Theme theme(dir.path() + "/theme");
+        Theme theme(dir.path() + "/theme", nullptr);
         QQmlEngine engine;
         engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
         QQmlComponent component(&engine);
@@ -1199,7 +1199,7 @@ private slots:
 
     void aFocusedPositionListShowsIt() {
         QTemporaryDir dir;
-        Theme theme(dir.path() + "/theme");
+        Theme theme(dir.path() + "/theme", nullptr);
         QmlView settings(theme);
         QVERIFY2(settings.load(QUrl(QStringLiteral("qrc:/pill/PillSettings.qml"))),
                  qPrintable(settings.warnings.join('\n')));
@@ -1216,7 +1216,7 @@ private slots:
 
     void thePositionListAndItsMenuKeepTheirCorners() {
         QTemporaryDir dir;
-        Theme theme(dir.path() + "/theme");
+        Theme theme(dir.path() + "/theme", nullptr);
         QmlView settings(theme);
         QVERIFY2(settings.load(QUrl(QStringLiteral("qrc:/pill/PillSettings.qml"))),
                  qPrintable(settings.warnings.join('\n')));
@@ -1245,7 +1245,7 @@ private slots:
 
     void aFocusedSwitchLightsItsHandle() {
         QTemporaryDir dir;
-        Theme theme(dir.path() + "/theme");
+        Theme theme(dir.path() + "/theme", nullptr);
         QmlView settings(theme);
         QVERIFY2(settings.load(QUrl(QStringLiteral("qrc:/pill/PillSettings.qml"))),
                  qPrintable(settings.warnings.join('\n')));
@@ -1269,7 +1269,7 @@ private slots:
 
     void theDragStageKeepsItsBottomCornersRound() {
         QTemporaryDir dir;
-        Theme theme(dir.path() + "/theme");
+        Theme theme(dir.path() + "/theme", nullptr);
         theme.setAppearance(QStringLiteral("dark"));
         QmlView stage(theme);
         stage.view.resize(400, 300);

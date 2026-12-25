@@ -386,7 +386,7 @@ private slots:
 
     void theSignInNoticeInksItsQuitButtonFromTheTheme() {
         QTemporaryDir dir;
-        Theme theme(dir.path());
+        Theme theme(dir.path(), nullptr);
         theme.setAppearance(QStringLiteral("dark"));
         QQmlEngine engine;
         engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
