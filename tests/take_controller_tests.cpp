@@ -808,11 +808,15 @@ private slots:
         app.desktop.selections.hold = true;
         const auto edit = app.send(TakeCommand::EditToggle);
         const auto start = app.send(TakeCommand::Start);
+        const auto retry = app.send(TakeCommand::Retry, "take-1");
         QTRY_COMPARE(app.desktop.selections.waiting(), 1);
         app.account.current.reset();
         app.controller->signedOut();
         QCOMPARE(edit->count, 1);
         QCOMPARE(start->count, 1);
+        QCOMPARE(start->error, "Sign in with your Sarvam account first.");
+        QCOMPARE(retry->count, 1);
+        QCOMPARE(retry->error, "Sign in to retry a failed dictation.");
         QVERIFY(!edit->ok && !start->ok);
         app.desktop.selections.release();
         QTest::qWait(10);

@@ -152,7 +152,12 @@ public:
         wait.lateFinalPoll = wait.lateFinalPollMin = 5;
         wait.lateFinalPollMax = 20;
         config.bearer = "token-1";
-        config.refreshBearer = [this](QObject *, BearerCallback done) { refreshed(done); };
+        config.refreshBearer = [this](QObject *context, BearerCallback done) {
+            refreshed([context = QPointer(context), done](bool ok, const QString &bearer, const QString &error) {
+                if (context)
+                    done(ok, bearer, error);
+            });
+        };
     }
 
     void start() {
@@ -709,6 +714,32 @@ private slots:
         QCOMPARE(take.rest.requests.first().headers.value("authorization"), "Bearer token-1");
         QCOMPARE(take.rest.requests.first().headers.value("user-agent"), "Kivi/1.9.9");
         QCOMPARE(take.service.links.size(), size_t(1));
+    }
+
+    void aTokenRenewedAsTheConnectionEndsIsUsed() {
+        Dictation take;
+        take.timings.dictation.authRefresh = 20;
+        BearerCallback answer;
+        take.refreshed = [&](const BearerCallback &done) { answer = done; };
+        take.service.onMessage = [](DictationService::Link &link, const QJsonObject &message) {
+            if (!isType(message, "end_of_speech"))
+                return false;
+            link.socket->close();
+            return true;
+        };
+        take.rest.respond = [&](const FakeJsonServer::Request &request) {
+            if (request.headers.value("authorization") == "Bearer token-2")
+                return completedText();
+            answer(true, "token-2", {});
+            return FakeJsonServer::Response{200, R"({"state":"in_progress"})"};
+        };
+        QVERIFY(take.listen());
+        QTRY_VERIFY(answer);
+        take.finish();
+        QVERIFY(take.ended());
+        QCOMPARE(take.failure, "");
+        QCOMPARE(take.text.formatted, "Recovered");
+        QCOMPARE(take.rest.requests.size(), 2);
     }
 
     void theServerSaysWhenToAskAgain_data() {
