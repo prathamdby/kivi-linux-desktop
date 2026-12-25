@@ -14,6 +14,10 @@ class TrayPopoverModel;
 // Which screen corner the popover hangs from: the one nearest the click.
 Qt::Edges popoverEdges(const QPoint &pointer, const QRect &screen);
 
+// Top-left of the popover so its right edge meets the pointer and its bottom
+// sits 8 px above, then both axes stay 4 px inside the work area.
+QPoint popoverPosition(const QPoint &pointer, const QRect &workArea, int width, int height);
+
 // The window around the popover. It opens beside the tray icon and closes on
 // Escape, on losing focus and when one of its links is followed.
 class TrayPopoverWindow : public QObject {
