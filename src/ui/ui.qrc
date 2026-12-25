@@ -45,5 +45,12 @@
         <file alias="history/HistoryPager.qml">qml/history/HistoryPager.qml</file>
         <file alias="history/HistoryRow.qml">qml/history/HistoryRow.qml</file>
         <file alias="history/HistoryUndoToast.qml">qml/history/HistoryUndoToast.qml</file>
+        <file alias="record/RecordHomeHeader.qml">qml/record/RecordHomeHeader.qml</file>
+        <file alias="record/RecordLimitCallout.qml">qml/record/RecordLimitCallout.qml</file>
+        <file alias="record/RecordOfflineMark.qml">qml/record/RecordOfflineMark.qml</file>
+        <file alias="record/RecordRecentSection.qml">qml/record/RecordRecentSection.qml</file>
+        <file alias="record/RecordFinishedRow.qml">qml/record/RecordFinishedRow.qml</file>
+        <file alias="record/RecordUnfinishedRow.qml">qml/record/RecordUnfinishedRow.qml</file>
+        <file alias="record/RecordRetryMoreButton.qml">qml/record/RecordRetryMoreButton.qml</file>
     </qresource>
 </RCC>
