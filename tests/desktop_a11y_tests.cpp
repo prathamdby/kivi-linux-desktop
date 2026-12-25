@@ -139,6 +139,8 @@ struct Node {
     Extents extents;
     bool hang = false;
     bool rejectSelection = false;
+    bool failText = false;
+    bool dropFocusOnText = false;
 };
 
 struct Call {
@@ -156,6 +158,7 @@ public:
     }
 
     void reset() {
+        splitExtents = false;
         nodes.clear();
         calls.clear();
         add(kRoot, Node{QStringLiteral("desktop frame"), QStringLiteral("Desktop"), {}, {}, stateBits({}),
@@ -285,11 +288,14 @@ public:
         if (message.interface() == QLatin1String("org.a11y.atspi.Accessible"))
             return accessible(message, connection, node);
         if (message.interface() == QLatin1String("org.a11y.atspi.Text"))
-            return text(message, connection, node);
+            return text(message, connection, nodes[path]);
         if (message.interface() == QLatin1String("org.a11y.atspi.Component")
             && method == QLatin1String("GetExtents")) {
             QDBusMessage reply = message.createReply();
-            reply << QVariant::fromValue(node.extents);
+            if (splitExtents)
+                reply << node.extents.x << node.extents.y << node.extents.width << node.extents.height;
+            else
+                reply << QVariant::fromValue(node.extents);
             connection.send(reply);
             return true;
         }
@@ -318,6 +324,7 @@ public:
     QMutex mutex;
     QHash<QString, Node> nodes;
     QList<Call> calls;
+    bool splitExtents = false;
 
 private:
     void add(const QString &path, const Node &node) { nodes.insert(path, node); }
@@ -342,7 +349,7 @@ private:
         return true;
     }
 
-    bool text(const QDBusMessage &message, const QDBusConnection &connection, const Node &node) {
+    bool text(const QDBusMessage &message, const QDBusConnection &connection, Node &node) {
         const QVariantList arguments = message.arguments();
         QDBusMessage reply = message.createReply();
         if (message.member() == QLatin1String("GetCharacterCount")) {
@@ -356,6 +363,10 @@ private:
             }
             reply << points;
         } else if (message.member() == QLatin1String("GetText")) {
+            if (node.failText)
+                return false;
+            if (node.dropFocusOnText)
+                node.states &= ~(1u << kFocused);
             const int start = arguments.value(0).toInt();
             const int end = arguments.value(1).toInt();
             reply << sliceCodePoints(node.text, start, end);
@@ -810,6 +821,144 @@ private slots:
         qputenv("AT_SPI_BUS_ADDRESS", saved);
         QVERIFY(field.answered);
         QCOMPARE(field.value, QStringLiteral("hello world"));
+    }
+
+    void unreadableFieldHasNoValue() {
+        ScopedEnv bus("AT_SPI_BUS_ADDRESS", m_bus.address.toUtf8());
+        auto reader = kivi::desktop::makeAtspiReader();
+        const auto chat = windowFor(QStringLiteral("firefox"), QStringLiteral("Chat"));
+        {
+            QMutexLocker locker(&m_bus.tree.mutex);
+            Node *message = m_bus.tree.edit(QStringLiteral("/org/a11y/atspi/accessible/message"));
+            QVERIFY(message);
+            message->failText = true;
+            message->hasSelection = true;
+            message->selectionStart = 0;
+            message->selectionEnd = 5;
+        }
+        const FieldState field = reader->focusedField(chat, 2000);
+        QVERIFY(field.answered);
+        QVERIFY(!field.value.has_value());
+        QCOMPARE(field.caret, -1);
+        QCOMPARE(field.selectionStart, -1);
+        QCOMPARE(field.selection, QString());
+    }
+
+    void frameUsesExtentArguments() {
+        ScopedEnv bus("AT_SPI_BUS_ADDRESS", m_bus.address.toUtf8());
+        auto reader = kivi::desktop::makeAtspiReader();
+        {
+            QMutexLocker locker(&m_bus.tree.mutex);
+            m_bus.tree.splitExtents = true;
+        }
+        const Kivi::ScreenContext context =
+            reader->screenContext(windowFor(QStringLiteral("firefox"), QStringLiteral("Chat")), 2000);
+        const Kivi::ScreenNode *message = nodeNamed(context, QStringLiteral("Message"));
+        QVERIFY(message);
+        QVERIFY(message->hasFrame);
+        QCOMPARE(message->frame.x, 8.0);
+        QCOMPARE(message->frame.y, 16.0);
+        QCOMPARE(message->frame.width, 120.0);
+        QCOMPARE(message->frame.height, 24.0);
+    }
+
+    void selectTextRequiresTheFieldStayFocused() {
+        ScopedEnv bus("AT_SPI_BUS_ADDRESS", m_bus.address.toUtf8());
+        auto reader = kivi::desktop::makeAtspiReader();
+        const auto chat = windowFor(QStringLiteral("firefox"), QStringLiteral("Chat"));
+        const FieldState field = reader->focusedField(chat, 2000);
+        QVERIFY(field.answered);
+        {
+            QMutexLocker locker(&m_bus.tree.mutex);
+            Node *message = m_bus.tree.edit(QStringLiteral("/org/a11y/atspi/accessible/message"));
+            QVERIFY(message);
+            message->dropFocusOnText = true;
+            m_bus.tree.clearCalls();
+        }
+        QVERIFY(!reader->selectText(chat, field.id, 1, 3, 2000));
+        {
+            QMutexLocker locker(&m_bus.tree.mutex);
+            QVERIFY(m_bus.tree.arguments(QStringLiteral("/org/a11y/atspi/accessible/message"),
+                                         QStringLiteral("SetSelection"))
+                        .isEmpty());
+            QVERIFY(m_bus.tree.arguments(QStringLiteral("/org/a11y/atspi/accessible/message"),
+                                         QStringLiteral("SetCaretOffset"))
+                        .isEmpty());
+        }
+    }
+
+    void terminalWindowClassMarksTheField() {
+        ScopedEnv bus("AT_SPI_BUS_ADDRESS", m_bus.address.toUtf8());
+        auto reader = kivi::desktop::makeAtspiReader();
+        {
+            QMutexLocker locker(&m_bus.tree.mutex);
+            Node *prompt = m_bus.tree.edit(QStringLiteral("/org/a11y/atspi/accessible/prompt"));
+            QVERIFY(prompt);
+            prompt->role = QStringLiteral("entry");
+        }
+        const FieldState field =
+            reader->focusedField(windowFor(QStringLiteral("kitty"), QStringLiteral("Shell")), 2000);
+        QVERIFY(field.answered);
+        QVERIFY(field.terminal);
+        QCOMPARE(field.wire.value(QStringLiteral("role")).toString(), QStringLiteral("AXTextField"));
+    }
+
+    void focusedFieldHonorsEditable() {
+        ScopedEnv bus("AT_SPI_BUS_ADDRESS", m_bus.address.toUtf8());
+        auto reader = kivi::desktop::makeAtspiReader();
+        {
+            QMutexLocker locker(&m_bus.tree.mutex);
+            Node *message = m_bus.tree.edit(QStringLiteral("/org/a11y/atspi/accessible/message"));
+            QVERIFY(message);
+            message->states = stateBits({kFocused});
+        }
+        const FieldState field =
+            reader->focusedField(windowFor(QStringLiteral("firefox"), QStringLiteral("Chat")), 2000);
+        QVERIFY(field.answered);
+        QVERIFY(!field.editable);
+    }
+
+    void cursorContextKeepsWholeCharacters() {
+        ScopedEnv bus("AT_SPI_BUS_ADDRESS", m_bus.address.toUtf8());
+        auto reader = kivi::desktop::makeAtspiReader();
+        const QString emoji = QString(QChar(0xD83D)) + QString(QChar(0xDE00));
+        QString text = QStringLiteral("A");
+        for (int i = 0; i < 800; ++i)
+            text += emoji;
+        text += QStringLiteral("Z");
+        {
+            QMutexLocker locker(&m_bus.tree.mutex);
+            Node *message = m_bus.tree.edit(QStringLiteral("/org/a11y/atspi/accessible/message"));
+            QVERIFY(message);
+            message->text = text;
+            message->caret = 802;
+            message->hasSelection = false;
+        }
+        const Kivi::ScreenContext context =
+            reader->screenContext(windowFor(QStringLiteral("firefox"), QStringLiteral("Chat")), 2000);
+        QVERIFY(context.hasCursorContext);
+        QVERIFY(!context.cursorContext.textBefore.isEmpty());
+        QVERIFY(!context.cursorContext.textBefore.front().isLowSurrogate());
+        QVERIFY(!context.cursorContext.textBefore.back().isHighSurrogate());
+    }
+
+    void selectTextDoesNotReadASecureField() {
+        ScopedEnv bus("AT_SPI_BUS_ADDRESS", m_bus.address.toUtf8());
+        auto reader = kivi::desktop::makeAtspiReader();
+        const auto locker = windowFor(QStringLiteral("locker"), QStringLiteral("Unlock"));
+        const FieldState field = reader->focusedField(locker, 2000);
+        QVERIFY(field.answered);
+        QVERIFY(field.secure);
+        {
+            QMutexLocker lockerGuard(&m_bus.tree.mutex);
+            m_bus.tree.clearCalls();
+        }
+        reader->selectText(locker, field.id, 0, 0, 2000);
+        {
+            QMutexLocker lockerGuard(&m_bus.tree.mutex);
+            QVERIFY(!m_bus.tree.called(QStringLiteral("/org/a11y/atspi/accessible/secret"),
+                                       QStringLiteral("GetText")));
+        }
     }
 
     void focusedFieldStopsAtScreenBudget() {

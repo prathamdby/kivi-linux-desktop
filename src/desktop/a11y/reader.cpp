@@ -569,6 +569,22 @@ bool extentsOf(const QVariant &value, Kivi::ScreenFrame *frame) {
     return apply(x, y, width, height);
 }
 
+bool extentsOf(const Reply &reply, Kivi::ScreenFrame *frame) {
+    if (reply.args.size() >= 4 && reply.args.at(0).userType() != qMetaTypeId<QDBusArgument>()) {
+        bool xOk = false;
+        bool yOk = false;
+        bool widthOk = false;
+        bool heightOk = false;
+        const int x = reply.args.at(0).toInt(&xOk);
+        const int y = reply.args.at(1).toInt(&yOk);
+        const int width = reply.args.at(2).toInt(&widthOk);
+        const int height = reply.args.at(3).toInt(&heightOk);
+        if (xOk && yOk && widthOk && heightOk)
+            return extentsOf(QVariant::fromValue(QVariantList{x, y, width, height}), frame);
+    }
+    return extentsOf(first(reply), frame);
+}
+
 bool selectionOf(const Reply &reply, int *start, int *end) {
     if (!reply.ok)
         return false;
@@ -675,6 +691,8 @@ public:
                 startPoint = codePointAt(text, start);
         }
         if (scope.timedOut || scope.left() <= Kivi::kTimings.desktop.accessibilityCallSlack)
+            return false;
+        if (!stateBit(states(scope, node->ref), kStateFocused) || scope.timedOut)
             return false;
         if (length == 0) {
             const Reply reply = scope.call(node->ref, kText, QStringLiteral("SetCaretOffset"), {startPoint});
@@ -1031,29 +1049,41 @@ private:
             if (scope.timedOut)
                 return {};
             if (count && *count >= 0) {
-                const int wanted = qMin(*count, kMaxFieldChars + 8);
-                const QString text = wanted > 0 ? readText(scope, node.ref, 0, wanted) : QString();
-                if (scope.timedOut)
-                    return {};
-                field.value = cap(text, kMaxFieldChars);
-                const std::optional<int> caret = integer(scope.call(node.ref, kText, QStringLiteral("GetCaretOffset")));
-                if (caret && *caret >= 0)
-                    field.caret = utf16At(text, *caret);
-                const std::optional<int> selections = integer(scope.call(node.ref, kText,
-                    QStringLiteral("GetNSelections")));
-                if (selections && *selections > 0) {
-                    int start = 0;
-                    int end = 0;
-                    if (selectionOf(scope.call(node.ref, kText, QStringLiteral("GetSelection"), {0}), &start, &end)) {
-                        if (end < start)
-                            std::swap(start, end);
-                        field.selectionStart = utf16At(text, start);
-                        const QString selected = readText(scope, node.ref, start, qMin(end,
-                            start + kMaxFieldSelectionChars + 8));
-                        field.selection = cap(selected, kMaxFieldSelectionChars);
+                QString text;
+                bool readable = *count == 0;
+                if (!readable) {
+                    const int wanted = qMin(*count, kMaxFieldChars + 8);
+                    const Reply textReply = scope.call(node.ref, kText, QStringLiteral("GetText"), {0, wanted});
+                    if (scope.timedOut)
+                        return {};
+                    if (textReply.ok) {
+                        text = first(textReply).toString();
+                        readable = true;
                     }
                 }
-                wire.value = cap(*field.value, kMaxFocusedValueChars);
+                if (readable) {
+                    field.value = cap(text, kMaxFieldChars);
+                    const std::optional<int> caret = integer(scope.call(node.ref, kText,
+                        QStringLiteral("GetCaretOffset")));
+                    if (caret && *caret >= 0)
+                        field.caret = utf16At(text, *caret);
+                    const std::optional<int> selections = integer(scope.call(node.ref, kText,
+                        QStringLiteral("GetNSelections")));
+                    if (selections && *selections > 0) {
+                        int start = 0;
+                        int end = 0;
+                        if (selectionOf(scope.call(node.ref, kText, QStringLiteral("GetSelection"), {0}), &start,
+                                &end)) {
+                            if (end < start)
+                                std::swap(start, end);
+                            field.selectionStart = utf16At(text, start);
+                            const QString selected = readText(scope, node.ref, start,
+                                qMin(end, start + kMaxFieldSelectionChars + 8));
+                            field.selection = cap(selected, kMaxFieldSelectionChars);
+                        }
+                    }
+                    wire.value = cap(*field.value, kMaxFocusedValueChars);
+                }
             } else if (!count) {
                 const QString number = valueNumber(scope, node.ref);
                 if (!number.isEmpty()) {
@@ -1113,6 +1143,10 @@ private:
         QString before = textRange(walk, ref, qMax(0, start - kMaxCursorChars), start);
         if (before.size() > kMaxCursorChars)
             before = before.right(kMaxCursorChars);
+        if (!before.isEmpty() && before.front().isLowSurrogate())
+            before.remove(0, 1);
+        if (!before.isEmpty() && before.back().isHighSurrogate())
+            before.chop(1);
         QString after = cap(textRange(walk, ref, end, qMin(count, end + kMaxCursorChars)), kMaxCursorChars);
         if (!before.isEmpty() || !after.isEmpty()) {
             walk.context->cursorContext.textBefore = before;
@@ -1199,7 +1233,7 @@ private:
                 node.identifier = identifier;
                 node.depth = depth;
                 const Reply extents = walk.scope->call(ref, kComponent, QStringLiteral("GetExtents"), {0});
-                node.hasFrame = extentsOf(first(extents), &node.frame);
+                node.hasFrame = extentsOf(extents, &node.frame);
                 node.hasIsFocused = true;
                 node.isFocused = focused;
                 node.hasIsSelected = stateBit(bits, kStateSelectable) || selectableRole(role);
