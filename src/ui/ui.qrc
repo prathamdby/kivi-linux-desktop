@@ -30,5 +30,25 @@
         <file alias="i18n/en.json">i18n/en.json</file>
         <file alias="i18n/da.json">i18n/da.json</file>
         <file alias="Pill.qml">qml/Pill.qml</file>
+        <file alias="settings/HotkeyCaptureField.qml">qml/settings/HotkeyCaptureField.qml</file>
+        <file alias="settings/SettingsAboutPane.qml">qml/settings/SettingsAboutPane.qml</file>
+        <file alias="settings/SettingsAccountPane.qml">qml/settings/SettingsAccountPane.qml</file>
+        <file alias="settings/SettingsAvatar.qml">qml/settings/SettingsAvatar.qml</file>
+        <file alias="settings/SettingsButton.qml">qml/settings/SettingsButton.qml</file>
+        <file alias="settings/SettingsConfirmButton.qml">qml/settings/SettingsConfirmButton.qml</file>
+        <file alias="settings/SettingsGeneralPane.qml">qml/settings/SettingsGeneralPane.qml</file>
+        <file alias="settings/SettingsMicrophonePane.qml">qml/settings/SettingsMicrophonePane.qml</file>
+        <file alias="settings/SettingsMicrophoneStatus.qml">qml/settings/SettingsMicrophoneStatus.qml</file>
+        <file alias="settings/SettingsMicrophoneTest.qml">qml/settings/SettingsMicrophoneTest.qml</file>
+        <file alias="settings/SettingsOrbPane.qml">qml/settings/SettingsOrbPane.qml</file>
+        <file alias="settings/SettingsPane.qml">qml/settings/SettingsPane.qml</file>
+        <file alias="settings/SettingsPaneLayout.qml">qml/settings/SettingsPaneLayout.qml</file>
+        <file alias="settings/SettingsPermissionsPane.qml">qml/settings/SettingsPermissionsPane.qml</file>
+        <file alias="settings/SettingsPlanPane.qml">qml/settings/SettingsPlanPane.qml</file>
+        <file alias="settings/SettingsPrivacyPane.qml">qml/settings/SettingsPrivacyPane.qml</file>
+        <file alias="settings/SettingsRow.qml">qml/settings/SettingsRow.qml</file>
+        <file alias="settings/SettingsSection.qml">qml/settings/SettingsSection.qml</file>
+        <file alias="settings/SettingsShortcutsPane.qml">qml/settings/SettingsShortcutsPane.qml</file>
+        <file alias="settings/SettingsSwitch.qml">qml/settings/SettingsSwitch.qml</file>
     </qresource>
 </RCC>
