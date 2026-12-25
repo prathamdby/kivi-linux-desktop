@@ -346,7 +346,7 @@ struct WindowFixture {
     Service service;
     kivi::ui::Models models;
     Translator translator;
-    Theme theme;
+    kivi::ui::Theme theme;
     QQmlApplicationEngine engine;
     QQuickWindow *window = nullptr;
 };

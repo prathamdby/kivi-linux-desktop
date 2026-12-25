@@ -4,7 +4,7 @@
 #include "desktop/targets.h"
 #include "ipc/client.h"
 #include "ui/models/models.h"
-#include "ui/kivi_theme.h"
+#include "ui/theme.h"
 #include "ui/translator.h"
 
 #include <QQmlContext>

@@ -32,10 +32,7 @@ struct Secret {
 };
 
 Secret keyringRead(const QString &key);
-// The value of keyringRead().
-QString keyringLookup(const QString &key);
 bool keyringStore(const QString &key, const QString &value);
-bool keyringClear(const QString &key);
 // Calls `done` with whether the default collection is there and unlocked, without
 // waiting and without prompting; not at all once `context` is gone.
 void keyringIsOpen(QObject *context, std::function<void(bool)> done);

@@ -185,16 +185,8 @@ Secret keyringRead(const QString &key) {
     return {*state, *state == SecretState::Found ? QString::fromUtf8(lookup.out) : QString()};
 }
 
-QString keyringLookup(const QString &key) {
-    return keyringRead(key).value;
-}
-
 bool keyringStore(const QString &key, const QString &value) {
     return keyringAvailable() && run(QStringLiteral("store"), key, value.toUtf8()).succeeded();
-}
-
-bool keyringClear(const QString &key) {
-    return keyringAvailable() && run(QStringLiteral("clear"), key).succeeded();
 }
 
 KeyringWrites::KeyringWrites(QObject *parent) : QObject(parent), m_limit(new QTimer(this)) {

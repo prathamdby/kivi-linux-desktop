@@ -3,15 +3,21 @@
 #include <QColor>
 #include <QFileSystemWatcher>
 #include <QHash>
-#include <QLocalSocket>
 #include <QObject>
-#include <QProcess>
 #include <QString>
 #include <QTimer>
 #include <QVariantMap>
 
+#include <memory>
+
+namespace kivi::desktop {
+class Compositor;
+}
+
+namespace kivi::ui {
+
 // Kivi's official branding palette. The current Omarchy appearance selects
-// Kivi's dark or light palette and Hyprland supplies window rounding.
+// Kivi's dark or light palette. Window rounding comes from the compositor.
 class Theme : public QObject {
     Q_OBJECT
     Q_PROPERTY(QColor accent READ accent NOTIFY changed)
@@ -26,9 +32,10 @@ class Theme : public QObject {
     Q_PROPERTY(QString readingFont READ readingFont CONSTANT)
 
 public:
-    // Tests pass a temp directory, a fake hyprctl, and their own event socket.
-    explicit Theme(const QString &currentDirectory = {}, QObject *parent = nullptr, const QString &hyprctl = {},
-                   const QString &hyprlandEvents = {});
+    explicit Theme(QObject *parent = nullptr);
+    // Tests pass a palette directory and a compositor. A null compositor gives
+    // no rounding and does not talk to this session.
+    Theme(const QString &directory, kivi::desktop::Compositor *compositor, QObject *parent = nullptr);
     ~Theme() override;
 
     QColor accent() const { return color(QStringLiteral("accent")); }
@@ -39,7 +46,7 @@ public:
     bool light() const { return m_light; }
     QString appearance() const { return m_appearance; }
     void setAppearance(const QString &appearance);
-    int radius() const { return m_radius; }
+    int radius() const;
     QString displayFont() const { return QStringLiteral("Space Grotesk SemiBold"); }
     QString readingFont() const { return QStringLiteral("Kivi Reading"); }
 
@@ -47,21 +54,18 @@ signals:
     void changed();
 
 private:
+    void start(const QString &directory);
     QColor color(const QString &key) const;
     void reload();
-    void refreshRounding();
 
+    std::unique_ptr<kivi::desktop::Compositor> m_owned;
+    kivi::desktop::Compositor *m_compositor = nullptr;
     QString m_directory;
     QHash<QString, QColor> m_colors;
     bool m_light = false;
     QString m_appearance = QStringLiteral("system");
     QFileSystemWatcher m_watcher;
     QTimer m_debounce;
-    QString m_hyprctl;
-    int m_radius = 0;
-    bool m_roundingAgain = false;
-    QProcess m_roundingProcess;
-    QTimer m_roundingTimeout;
-    QLocalSocket m_events;
-    QTimer m_reconnect;
 };
+
+} // namespace kivi::ui

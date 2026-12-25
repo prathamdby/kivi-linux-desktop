@@ -8,4 +8,4 @@ Icon=kivi
 Terminal=false
 Categories=Utility;
 Keywords=dictation;voice;speech;transcription;
-StartupWMClass=kivi
+StartupWMClass=io.github.prathamdby.kivi

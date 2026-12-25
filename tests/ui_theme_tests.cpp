@@ -10,7 +10,7 @@
 #include <cmath>
 
 #include "desktop/compositor/compositor.h"
-#include "ui/kivi_theme.h"
+#include "ui/theme.h"
 
 #include "support/fake_desktop.h"
 #include "support/files.h"

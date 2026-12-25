@@ -1,15 +1,16 @@
 #include "ui/theme.h"
+
 #include "core/timings.h"
+#include "desktop/compositor/compositor.h"
 
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
-#include <QJsonDocument>
-#include <QJsonObject>
 #include <QRegularExpression>
-#include <QStandardPaths>
-#include <algorithm>
+
 #include <cmath>
+
+namespace kivi::ui {
 
 namespace {
 
@@ -102,6 +103,7 @@ double luminance(const QColor &c) {
     return .2126 * linear(c.redF()) + .7152 * linear(c.greenF()) + .0722 * linear(c.blueF());
 }
 
+// A missing colors.toml is not light, so "system" on a desktop without Omarchy is Kivi's dark palette.
 bool lightModeFromColorsToml(const QString &path) {
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly))
@@ -132,75 +134,31 @@ bool lightModeFromColorsToml(const QString &path) {
 
 } // namespace
 
-Theme::Theme(const QString &directory, QObject *parent, const QString &hyprctl, const QString &hyprlandEvents)
-    : QObject(parent),
-      m_directory(directory.isEmpty() ? QDir::homePath() + "/.local/state/omarchy/current" : directory) {
+Theme::Theme(QObject *parent) : QObject(parent), m_owned(desktop::makeCompositor()) {
+    m_compositor = m_owned.get();
+    start({});
+}
+
+Theme::Theme(const QString &directory, desktop::Compositor *compositor, QObject *parent)
+    : QObject(parent), m_compositor(compositor) {
+    start(directory);
+}
+
+Theme::~Theme() {
+    if (m_compositor)
+        disconnect(m_compositor, nullptr, this, nullptr);
+}
+
+void Theme::start(const QString &directory) {
+    m_directory = directory.isEmpty() ? QDir::homePath() + "/.local/state/omarchy/current" : directory;
     m_debounce.setSingleShot(true);
     m_debounce.setInterval(Kivi::kTimings.ui.reload);
     connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, [this] { m_debounce.start(); });
     connect(&m_watcher, &QFileSystemWatcher::fileChanged, this, [this] { m_debounce.start(); });
     connect(&m_debounce, &QTimer::timeout, this, &Theme::reload);
-
-    // Corners follow Hyprland's effective rounding, which themes and personal
-    // overrides can both set, so ask hyprctl rather than reading its config.
-    const bool hyprland = directory.isEmpty() && !qEnvironmentVariableIsEmpty("HYPRLAND_INSTANCE_SIGNATURE");
-    m_hyprctl = !hyprctl.isEmpty() ? hyprctl : hyprland ? QStandardPaths::findExecutable("hyprctl") : QString();
-    m_roundingTimeout.setSingleShot(true);
-    m_roundingTimeout.setInterval(Kivi::kTimings.ui.rounding);
-    connect(&m_roundingTimeout, &QTimer::timeout, &m_roundingProcess, &QProcess::kill);
-    connect(&m_roundingProcess, &QProcess::errorOccurred, this, [this] { m_roundingTimeout.stop(); });
-    connect(&m_roundingProcess, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
-        m_roundingTimeout.stop();
-        const auto value = QJsonDocument::fromJson(m_roundingProcess.readAllStandardOutput()).object().value("int");
-        if (code == 0 && status == QProcess::NormalExit && value.isDouble() && value.toInt(-1) >= 0
-            && value.toInt() != m_radius) {
-            m_radius = value.toInt();
-            emit changed();
-        }
-        if (m_roundingAgain) {
-            m_roundingAgain = false;
-            refreshRounding();
-        }
-    });
-
-    // Hyprland announces a reload on its event socket once the new values are
-    // in effect, so ask again then rather than polling.
-    const QString events = !hyprlandEvents.isEmpty() ? hyprlandEvents
-                         : hyprland ? qEnvironmentVariable("XDG_RUNTIME_DIR") + "/hypr/"
-                                          + qEnvironmentVariable("HYPRLAND_INSTANCE_SIGNATURE") + "/.socket2.sock"
-                                    : QString();
-    connect(&m_events, &QLocalSocket::readyRead, this, [this] {
-        while (m_events.canReadLine())
-            if (m_events.readLine().startsWith("configreloaded>>"))
-                refreshRounding();
-    });
-    connect(&m_events, &QLocalSocket::connected, this, [this] {
-        m_reconnect.setInterval(Kivi::kTimings.ui.themeReconnect);
-        refreshRounding();
-    });
-    m_reconnect.setSingleShot(true);
-    m_reconnect.setInterval(Kivi::kTimings.ui.themeReconnect);
-    connect(&m_events, &QLocalSocket::disconnected, &m_reconnect, qOverload<>(&QTimer::start));
-    connect(&m_events, &QLocalSocket::errorOccurred, &m_reconnect, qOverload<>(&QTimer::start));
-    connect(&m_reconnect, &QTimer::timeout, this, [this, events] {
-        m_reconnect.setInterval(std::min(m_reconnect.interval() * 2, Kivi::kTimings.ui.themeReconnectMax));
-        m_events.abort();
-        m_events.connectToServer(events, QIODevice::ReadOnly);
-    });
-    if (!events.isEmpty())
-        m_events.connectToServer(events, QIODevice::ReadOnly);
-    refreshRounding();
+    if (m_compositor)
+        connect(m_compositor, &desktop::Compositor::cornerRadiusChanged, this, &Theme::changed);
     reload();
-}
-
-Theme::~Theme() {
-    // Nothing reconnects or asks again while the members go.
-    m_events.disconnect();
-    m_roundingProcess.disconnect();
-    if (m_roundingProcess.state() != QProcess::NotRunning) {
-        m_roundingProcess.kill();
-        m_roundingProcess.waitForFinished(Kivi::kTimings.ui.roundingProcessExit);
-    }
 }
 
 void Theme::setAppearance(const QString &appearance) {
@@ -214,16 +172,8 @@ void Theme::setAppearance(const QString &appearance) {
     emit changed();
 }
 
-void Theme::refreshRounding() {
-    if (m_hyprctl.isEmpty())
-        return;
-    // A query still running may have read the value from before the reload.
-    if (m_roundingProcess.state() != QProcess::NotRunning) {
-        m_roundingAgain = true;
-        return;
-    }
-    m_roundingProcess.start(m_hyprctl, {"-j", "getoption", "decoration:rounding"});
-    m_roundingTimeout.start();
+int Theme::radius() const {
+    return m_compositor ? m_compositor->cornerRadius() : 0;
 }
 
 QColor Theme::color(const QString &key) const {
@@ -251,8 +201,8 @@ void Theme::reload() {
     QString ancestor = m_directory;
     while (!QFileInfo::exists(ancestor) && ancestor != "/")
         ancestor = QFileInfo(ancestor).absolutePath();
-    QStringList candidates{ancestor, QFileInfo(ancestor).absolutePath(), m_directory,
-                           m_directory + "/theme", m_directory + "/theme/colors.toml"};
+    QStringList candidates{ancestor, QFileInfo(ancestor).absolutePath(), m_directory, m_directory + "/theme",
+                           m_directory + "/theme/colors.toml"};
     candidates.removeDuplicates();
     for (const auto &path : candidates)
         if (QFileInfo::exists(path))
@@ -272,3 +222,5 @@ void Theme::reload() {
         emit changed();
     }
 }
+
+} // namespace kivi::ui

@@ -3,7 +3,7 @@
 
 #include "core/paths.h"
 #include "desktop/pill/surface.h"
-#include "ui/kivi_theme.h"
+#include "ui/theme.h"
 #include "ui/pill.h"
 #include "ui/pill_window.h"
 

@@ -520,7 +520,7 @@ private slots:
 
     void primaryButtonUsesThemeColors() {
         QTemporaryDir dir;
-        Theme theme(dir.path());
+        kivi::ui::Theme theme(dir.path(), nullptr);
         theme.setAppearance(QStringLiteral("light"));
 
         QQmlEngine engine;
