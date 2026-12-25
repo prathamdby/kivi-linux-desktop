@@ -19,6 +19,21 @@ Item {
         { label: qsTr("Other"), value: "other" }
     ]
 
+    function confirmDelete(id) {
+        shell.confirm({
+            title: qsTr("Delete this word?"),
+            body: qsTr("This removes the word and its taught pronunciations from your dictionary."),
+            acceptLabel: qsTr("Delete word"),
+            accept: function() {
+                if (id === "")
+                    return;
+                if (dictionaryPage.editingId === id)
+                    dictionaryPage.resetForm();
+                dictionaryModel.deleteTerm(id);
+            }
+        });
+    }
+
     function categoryLabel(value) {
         const index = shell.indexOfValue(dictionaryPage.dictionaryCategoryOptions, value);
         return dictionaryPage.dictionaryCategoryOptions[index].label;
@@ -484,16 +499,7 @@ Item {
                                     flat: true
                                     focusPolicy: Qt.NoFocus
                                     Material.roundedScale: theme.radius
-                                    onClicked: shell.confirm({
-                                        title: qsTr("Delete this word?"),
-                                        body: qsTr("This removes the word and its taught pronunciations from your dictionary."),
-                                        acceptLabel: qsTr("Delete word"),
-                                        accept: function() {
-                                            if (dictionaryPage.editingId === modelData.id)
-                                                dictionaryPage.resetForm();
-                                            dictionaryModel.deleteTerm(modelData.id || "");
-                                        }
-                                    })
+                                    onClicked: dictionaryPage.confirmDelete(modelData.id || "")
                                 }
                             }
                             Label {

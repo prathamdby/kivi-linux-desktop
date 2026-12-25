@@ -8,6 +8,18 @@ Item {
     required property var shell
     readonly property alias searchText: historySearchField.text
 
+    function confirmDelete(id) {
+        shell.confirm({
+            title: qsTr("Delete this dictation?"),
+            body: qsTr("This removes the dictation from this computer."),
+            acceptLabel: qsTr("Delete dictation"),
+            accept: function() {
+                if (id !== "")
+                    historyModel.deleteTake(id);
+            }
+        });
+    }
+
     function formatWhen(iso) {
         // Reading the language re-evaluates the date format on a language switch.
         const date = new Date(iso);
@@ -203,12 +215,7 @@ Item {
                             flat: true
                             focusPolicy: Qt.NoFocus
                             Material.roundedScale: theme.radius
-                            onClicked: shell.confirm({
-                                title: qsTr("Delete this dictation?"),
-                                body: qsTr("This removes the dictation from this computer."),
-                                acceptLabel: qsTr("Delete dictation"),
-                                accept: function() { historyModel.deleteTake(modelData.id); }
-                            })
+                            onClicked: historyPage.confirmDelete(modelData.id || "")
                         }
                     }
                 }

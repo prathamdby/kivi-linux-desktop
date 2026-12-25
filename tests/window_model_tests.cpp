@@ -983,6 +983,43 @@ private slots:
         QTest::qWait(50);
         QCOMPARE(seen, QStringList({QStringLiteral("system"), QStringLiteral("dark")}));
     }
+
+    void aScopeWithoutAnEverywhereIdStaysEditable() {
+        Service service;
+        QVERIFY(service.ready);
+        kivi::ui::Models models(service.client);
+        const QJsonObject forest = QJsonDocument::fromJson(R"({
+          "scope_catalog":[
+            {"id":""},
+            {"id":"mine","ancestor_scope_node_ids":[1]},
+            {"id":"org","ancestor_scope_node_ids":["org"]}
+          ],
+          "trees":[
+            {"node":{"id":"own","canonical_words":"Own","state":"active","kind":"term",
+                     "scopes":[{"scope_node_id":"mine"}]},"aliases":[],"children":[]},
+            {"node":{"id":"shared","canonical_words":"Shared","state":"active","kind":"term",
+                     "scopes":[{"scope_node_id":"org"}]},"aliases":[],"children":[]}
+          ]
+        })").object();
+        service.publish(QStringLiteral("memory"),
+                        QJsonObject{{QStringLiteral("forest"), forest},
+                                    {QStringLiteral("loaded"), true}});
+        QTRY_COMPARE(models.dictionaryModel()->terms().size(), 2);
+        bool own = false;
+        bool shared = false;
+        for (const QVariant &entry : models.dictionaryModel()->terms()) {
+            const QVariantMap row = entry.toMap();
+            if (row.value(QStringLiteral("id")).toString() == QStringLiteral("own")) {
+                own = true;
+                QVERIFY(!row.value(QStringLiteral("readOnly")).toBool());
+            }
+            if (row.value(QStringLiteral("id")).toString() == QStringLiteral("shared")) {
+                shared = true;
+                QVERIFY(row.value(QStringLiteral("readOnly")).toBool());
+            }
+        }
+        QVERIFY(own && shared);
+    }
 };
 
 QTEST_MAIN(WindowModelTests)

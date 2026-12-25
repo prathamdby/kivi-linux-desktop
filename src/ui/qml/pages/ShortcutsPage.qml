@@ -13,6 +13,21 @@ Item {
     property int pendingSave: -1
     property string formError: ""
 
+    function confirmDelete(id) {
+        shell.confirm({
+            title: qsTr("Delete this shortcut?"),
+            body: qsTr("This removes the spoken shortcut from your Sarvam account."),
+            acceptLabel: qsTr("Delete shortcut"),
+            accept: function() {
+                if (id === "")
+                    return;
+                if (shortcutsPage.editingId === id)
+                    shortcutsPage.resetForm();
+                shortcutsModel.deleteShortcut(id);
+            }
+        });
+    }
+
     function resetForm() {
         editingId = "";
         shortcutTriggerField.text = "";
@@ -390,16 +405,7 @@ Item {
                                     flat: true
                                     focusPolicy: Qt.NoFocus
                                     Material.roundedScale: theme.radius
-                                    onClicked: shell.confirm({
-                                        title: qsTr("Delete this shortcut?"),
-                                        body: qsTr("This removes the spoken shortcut from your Sarvam account."),
-                                        acceptLabel: qsTr("Delete shortcut"),
-                                        accept: function() {
-                                            if (shortcutsPage.editingId === modelData.id)
-                                                shortcutsPage.resetForm();
-                                            shortcutsModel.deleteShortcut(modelData.id || "");
-                                        }
-                                    })
+                                    onClicked: shortcutsPage.confirmDelete(modelData.id || "")
                                 }
                             }
                             Label {

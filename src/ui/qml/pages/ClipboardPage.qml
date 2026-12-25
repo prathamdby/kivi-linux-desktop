@@ -72,7 +72,10 @@ Item {
             title: qsTr("Forget this clip?"),
             body: qsTr("This removes the clip from this computer."),
             acceptLabel: qsTr("Forget clip"),
-            accept: function() { clipboardModel.remove(text); }
+            accept: function() {
+                if (text !== "")
+                    clipboardModel.remove(text);
+            }
         });
     }
 
