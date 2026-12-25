@@ -23,8 +23,10 @@ public:
     explicit Client(const QString &role = QStringLiteral("window"), QObject *parent = nullptr);
     ~Client() override;
 
-    // Starts the service whenever none answers, and lets a window replace an older one.
-    void keepServiceRunning(std::function<bool()> start, int retryMs = Kivi::kTimings.ipc.serviceRestart);
+    // Starts the service whenever none answers, and lets a window replace an older
+    // one that has been idle for `settleMs`.
+    void keepServiceRunning(std::function<bool()> start, int retryMs = Kivi::kTimings.ipc.serviceRestart,
+                            int settleMs = Kivi::kTimings.ipc.replaceSettle);
     void connectToService();
     bool connected() const { return m_connected; } // and past the handshake
     bool serviceFailed() const { return !m_connected && (m_startRefused || m_starts > 1); }

@@ -1201,15 +1201,16 @@ private slots:
                                 });
                 return replacement->listen(home.path);
             },
-            40);
+            40, 100);
         client.connectToService();
         QTRY_VERIFY_WITH_TIMEOUT(older.count(QStringLiteral("shutdown")) == 1, 2000);
         QCOMPARE(older.count(QStringLiteral("settings_set")), 0);
         QTRY_VERIFY_WITH_TIMEOUT(client.connected(), 2000);
         QVERIFY(starts >= 1);
-        QTRY_VERIFY_WITH_TIMEOUT(settings.value(QStringLiteral("incognito")).toBool(), 1000);
+        QTRY_VERIFY_WITH_TIMEOUT(!settings.isEmpty(), 1000);
         QCOMPARE(keysOf(settings),
-                 QStringList({QStringLiteral("command"), QStringLiteral("id"), QStringLiteral("incognito")}));
+                 QStringList({QStringLiteral("command"), QStringLiteral("id"), QStringLiteral("settings")}));
+        QCOMPARE(settings.value(QStringLiteral("settings")).toObject(), (QJsonObject{{QStringLiteral("incognito"), true}}));
         QVERIFY(!client.outdated());
     }
 
@@ -1230,7 +1231,7 @@ private slots:
                 older.server.close();
                 return false;
             },
-            40);
+            40, 100);
         client.connectToService();
         QTRY_COMPARE_WITH_TIMEOUT(older.count(QStringLiteral("shutdown")), 1, 2000);
         QVERIFY(older.count(QStringLiteral("hello")) >= 1);
@@ -1247,7 +1248,7 @@ private slots:
         kivi::ipc::Client client;
         QSignalSpy events(&client, &kivi::ipc::Client::event);
         int starts = 0;
-        client.keepServiceRunning([&] { ++starts; return false; }, 40);
+        client.keepServiceRunning([&] { ++starts; return false; }, 40, 100);
         client.connectToService();
         QTRY_VERIFY_WITH_TIMEOUT(events.count() >= 1, 2000);
         QCOMPARE(events.first().at(0).toString(), QStringLiteral("state"));
@@ -1291,7 +1292,7 @@ private slots:
         kivi::ipc::Client client;
         QSignalSpy newerSignal(&client, &kivi::ipc::Client::serviceIsNewer);
         int starts = 0;
-        client.keepServiceRunning([&] { ++starts; return false; }, 40);
+        client.keepServiceRunning([&] { ++starts; return false; }, 40, 100);
         client.connectToService();
         QTRY_VERIFY_WITH_TIMEOUT(client.outdated(), 2000);
         QCOMPARE(newerSignal.count(), 1);
@@ -1324,7 +1325,7 @@ private slots:
         older.setState(stateBody("idle", false, false, false, true));
         int starts = 0;
         kivi::ipc::Client pill(QStringLiteral("pill"));
-        pill.keepServiceRunning([&] { ++starts; return false; }, 40);
+        pill.keepServiceRunning([&] { ++starts; return false; }, 40, 100);
         pill.connectToService();
         QTRY_VERIFY_WITH_TIMEOUT(older.count(QStringLiteral("hello")) >= 1, 2000);
         QTest::qWait(250);
@@ -1342,7 +1343,7 @@ private slots:
                  qPrintable(peer.process.errorString()));
         int starts = 0;
         kivi::ipc::Client client;
-        client.keepServiceRunning([&] { ++starts; return false; }, 40);
+        client.keepServiceRunning([&] { ++starts; return false; }, 40, 100);
         client.connectToService();
         QTRY_VERIFY_WITH_TIMEOUT(QFileInfo(peer.sawHello).size() > 0, 2000);
         QTest::qWait(250);
@@ -1370,7 +1371,7 @@ private slots:
         Started peer;
         QVERIFY(peer.start(QStringLiteral("kivi"), stateBody("listening"), false));
         kivi::ipc::Client client;
-        client.keepServiceRunning([] { return false; }, 40);
+        client.keepServiceRunning([] { return false; }, 40, 100);
         client.connectToService();
         QTRY_VERIFY_WITH_TIMEOUT(QFileInfo(peer.sawHello).size() > 0, 2000);
         QVERIFY(QFile::remove(peer.exe));
@@ -1388,7 +1389,7 @@ private slots:
                  qPrintable(peer.process.errorString()));
         kivi::ipc::Client client;
         int starts = 0;
-        client.keepServiceRunning([&] { ++starts; return false; }, 40);
+        client.keepServiceRunning([&] { ++starts; return false; }, 40, 100);
         client.connectToService();
         QTRY_VERIFY_WITH_TIMEOUT(QFileInfo(peer.sawHello).size() > 0, 2000);
         QTest::qWait(400);
@@ -1403,7 +1404,7 @@ private slots:
         Started peer;
         QVERIFY(peer.start(QStringLiteral("kivi"), stateBody("idle"), true));
         kivi::ipc::Client client;
-        client.keepServiceRunning([] { return false; }, 40);
+        client.keepServiceRunning([] { return false; }, 40, 100);
         client.connectToService();
         QTRY_VERIFY_WITH_TIMEOUT(peer.terms() >= 1, 2000);
         QVERIFY(peer.setState(stateBody("idle")));

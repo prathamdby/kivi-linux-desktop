@@ -53,7 +53,6 @@ Client::Client(const QString &role, QObject *parent) : QObject(parent), m_role(r
         }
     });
     m_settle.setSingleShot(true);
-    m_settle.setInterval(Kivi::kTimings.ipc.replaceSettle);
     connect(&m_settle, &QTimer::timeout, this, &Client::replace);
     connect(&m_socket, &QLocalSocket::connected, this, &Client::socketConnected);
     connect(&m_socket, &QLocalSocket::disconnected, this, &Client::socketLost);
@@ -66,7 +65,8 @@ Client::~Client() {
     m_socket.abort();
 }
 
-void Client::keepServiceRunning(std::function<bool()> start, int retryMs) {
+void Client::keepServiceRunning(std::function<bool()> start, int retryMs, int settleMs) {
+    m_settle.setInterval(settleMs);
     m_start = std::move(start);
     m_retryMs = retryMs;
     m_reconnect.setInterval(qMin(Kivi::kTimings.ipc.windowReconnect, retryMs));
