@@ -501,5 +501,17 @@
   "Kivi can save the clipboard and tell when an app reads it.": "Kivi can save the clipboard and tell when an app reads it.",
   "Kivi can see the focused window, but not its process, so it will not press Enter.": "Kivi can see the focused window, but not its process, so it will not press Enter.",
   "Kivi can see the focused window.": "Kivi can see the focused window.",
-  "Kivi can't see which app is focused.": "Kivi can't see which app is focused."
+  "Kivi can't see which app is focused.": "Kivi can't see which app is focused.",
+  "Paste these lines into the Hyprland config.": "Paste these lines into the Hyprland config.",
+  "Paste these lines into the sway config.": "Paste these lines into the sway config.",
+  "Kivi can't grab keys on this desktop. Bind Alt+Space to kivi --dictation toggle, Right Alt's press to kivi --dictation start and its release to kivi --dictation stop, and Super+Alt+E to kivi --edit toggle.": "Kivi can't grab keys on this desktop. Bind Alt+Space to kivi --dictation toggle, Right Alt's press to kivi --dictation start and its release to kivi --dictation stop, and Super+Alt+E to kivi --edit toggle.",
+  "This desktop has no global shortcut portal. Bind a shortcut that runs kivi --dictation toggle.": "This desktop has no global shortcut portal. Bind a shortcut that runs kivi --dictation toggle.",
+  "Kivi could not register its shortcut.": "Kivi could not register its shortcut.",
+  "Hold to dictate": "Hold to dictate",
+  "Allow the dictation shortcut, or ask again.": "Allow the dictation shortcut, or ask again.",
+  "Hold to dictate: %1.": "Hold to dictate: %1.",
+  "This keyboard has no Right Alt key.": "This keyboard has no Right Alt key.",
+  "Right Alt is already used by another program.": "Right Alt is already used by another program.",
+  "Kivi could not grab Right Alt.": "Kivi could not grab Right Alt.",
+  "Hold Right Alt to dictate. Bind Alt+Space to kivi --dictation toggle and Super+Alt+E to kivi --edit toggle.": "Hold Right Alt to dictate. Bind Alt+Space to kivi --dictation toggle and Super+Alt+E to kivi --edit toggle."
 }
