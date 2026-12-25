@@ -9,6 +9,8 @@
 #include <QSet>
 #include <QThread>
 
+#include <linux/input-event-codes.h>
+
 ActiveWindow parseActiveWindow(const QJsonObject &object) {
     ActiveWindow window;
     window.className = object.value(QStringLiteral("class")).toString();
@@ -210,24 +212,36 @@ bool runWtype(const QStringList &args) {
     return process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0;
 }
 
-bool sendChord(bool terminal, const QString &key) {
+// wtype numbers keys from evdev code 1 in order of first use, so releasing
+// never-pressed placeholders first puts the key on its usual code, which
+// XWayland needs. GTK 3 ignores the last code, so VoidSymbol follows the key.
+// Adapted from Hex; see NOTICE.
+bool sendKey(const QStringList &modifiers, const QString &key, int evdevCode) {
     QStringList args;
-    args << QStringLiteral("-M") << QStringLiteral("ctrl");
-    if (terminal)
-        args << QStringLiteral("-M") << QStringLiteral("shift");
+    for (int code = 1; code < evdevCode; ++code)
+        args << QStringLiteral("-p") << QStringLiteral("U%1").arg(0x2460 + code - 1, 0, 16);
+    for (const QString &modifier : modifiers)
+        args << QStringLiteral("-M") << modifier;
     args << QStringLiteral("-k") << key;
-    if (terminal)
-        args << QStringLiteral("-m") << QStringLiteral("shift");
-    args << QStringLiteral("-m") << QStringLiteral("ctrl");
+    for (auto modifier = modifiers.crbegin(); modifier != modifiers.crend(); ++modifier)
+        args << QStringLiteral("-m") << *modifier;
+    args << QStringLiteral("-p") << QStringLiteral("VoidSymbol");
     return runWtype(args);
 }
 
+bool sendChord(bool terminal, const QString &key, int evdevCode) {
+    QStringList modifiers{QStringLiteral("ctrl")};
+    if (terminal)
+        modifiers << QStringLiteral("shift");
+    return sendKey(modifiers, key, evdevCode);
+}
+
 bool sendPasteShortcut(bool terminal) {
-    return sendChord(terminal, QStringLiteral("v"));
+    return sendChord(terminal, QStringLiteral("v"), KEY_V);
 }
 
 bool sendReturnKey() {
-    return runWtype({QStringLiteral("-k"), QStringLiteral("Return")});
+    return sendKey({}, QStringLiteral("Return"), KEY_ENTER);
 }
 
 Kivi::ScreenTarget screenTargetForWindow(const ActiveWindow &window) {
@@ -406,7 +420,7 @@ QString captureClipboardSelection(const ActiveWindow &window, int timeoutMs) {
     QString previous;
     if (!readClipboard(&previous))
         previous = before.text;
-    sendChord(window.valid && isTerminalClass(window.className), QStringLiteral("c"));
+    sendChord(window.valid && isTerminalClass(window.className), QStringLiteral("c"), KEY_C);
 
     QString selected;
     QElapsedTimer timer;

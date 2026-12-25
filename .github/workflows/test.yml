@@ -31,6 +31,12 @@ jobs:
           deps=("${depends[@]}" "${makedepends[@]}" "${checkdepends[@]}")
           pacman -S --noconfirm --needed base-devel cmake dbus ccache "${deps[@]%%[<>=]*}"
 
+      - name: Install the apps keys_tests types into
+        # Arch gives sway a capability that a container can't grant, so it won't start until that's removed.
+        run: |
+          pacman -S --noconfirm --needed sway xorg-xwayland foot gtk3 gtk4 python-gobject ttf-dejavu
+          setcap -r /usr/bin/sway
+
       - name: Set up a user and a locale like a desktop's
         # Root can read any file, so tests about unreadable ones need an ordinary user, with a second group for tests that change a file's group; and the container generates no locale.
         run: |
@@ -61,4 +67,4 @@ jobs:
         run: su tester -c bin/build
 
       - name: Test
-        run: su tester -c 'LANG=en_US.UTF-8 dbus-run-session -- ctest --test-dir build --output-on-failure --no-tests=error'
+        run: su tester -c 'KIVI_REQUIRE_SWAY=1 LANG=en_US.UTF-8 dbus-run-session -- ctest --test-dir build --output-on-failure --no-tests=error'
