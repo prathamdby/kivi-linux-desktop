@@ -38,7 +38,6 @@ Item {
 
     function choose(id) {
         chosen(id);
-        field.forceActiveFocus();
     }
 
     function matches(query) {
