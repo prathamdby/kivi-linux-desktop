@@ -36,6 +36,8 @@ set_target_properties(kivi_muffle PROPERTIES PREFIX "lib" OUTPUT_NAME "kivi_muff
 enable_testing()
 add_executable(kivi_tests tests/kivi_tests.cpp src/resources.qrc)
 target_link_libraries(kivi_tests PRIVATE kivi_core Qt6::Test)
+# The test file is mostly Qt template instantiations; unoptimized builds cut compile time.
+target_compile_options(kivi_tests PRIVATE -O0)
 add_test(NAME kivi_tests COMMAND kivi_tests)
 set_tests_properties(kivi_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;KIVI_DISABLE_SECRET_SERVICE=1")
 

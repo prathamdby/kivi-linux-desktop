@@ -812,7 +812,8 @@ bool RetainedAudioStore::clearOwner(const QString &ownerId) {
     return ok;
 }
 
-int RetainedAudioStore::purgeBefore(const QString &ownerId, const QDateTime &beforeUtc) {
+int RetainedAudioStore::purgeBefore(const QString &ownerId, const QDateTime &beforeUtc,
+                                    const QString &orgId, const QString &workspaceId) {
     m_lastError.clear();
     if (!beforeUtc.isValid() || m_directory.trimmed().isEmpty())
         return 0;
@@ -825,6 +826,10 @@ int RetainedAudioStore::purgeBefore(const QString &ownerId, const QDateTime &bef
         if (!ownerId.isEmpty() && entry.ownerId != ownerId)
             continue;
         if (!entry.createdAt.isValid() || entry.createdAt >= beforeUtc.toUTC())
+            continue;
+        if (!orgId.isEmpty() && entry.meta.value(QStringLiteral("orgId")).toString() != orgId)
+            continue;
+        if (!workspaceId.isEmpty() && entry.meta.value(QStringLiteral("workspaceId")).toString() != workspaceId)
             continue;
         QString error;
         if (deleteTakeFiles(m_directory, entry.takeId, &error)) {

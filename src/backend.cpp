@@ -21,25 +21,26 @@ Backend::~Backend() {
 Backend::Backend(QObject *parent) : QObject(parent) {
     m_reconnect.setInterval(1000);
     connect(&m_reconnect, &QTimer::timeout, this, [this] {
-        if (m_wantsConnection && !m_connected && m_socket.state() == QLocalSocket::UnconnectedState)
+        if (m_wantsConnection && !m_connected && m_socket.state() == QLocalSocket::UnconnectedState) {
             m_socket.connectToServer(KiviPaths::socketPath());
+            if (m_socket.state() == QLocalSocket::UnconnectedState)
+                startService();
+        }
     });
     connect(&m_socket, &QLocalSocket::connected, this, [this] {
         m_connected = true;
+        m_startRefused = false;
+        m_connectedFor.start();
         m_reconnect.stop();
         emit changed();
     });
     connect(&m_socket, &QLocalSocket::disconnected, this, [this] {
-        m_connected = false;
-        emit changed();
+        onDisconnected();
         if (m_wantsConnection && !m_reconnect.isActive())
             m_reconnect.start();
     });
     connect(&m_socket, &QLocalSocket::errorOccurred, this, [this](QLocalSocket::LocalSocketError) {
-        if (m_connected) {
-            m_connected = false;
-            emit changed();
-        }
+        onDisconnected();
         if (m_wantsConnection && !m_reconnect.isActive())
             m_reconnect.start();
     });
@@ -52,6 +53,32 @@ void Backend::connectToDaemon() {
         m_socket.connectToServer(KiviPaths::socketPath());
     else if (m_socket.state() == QLocalSocket::ConnectedState)
         m_reconnect.stop();
+}
+
+void Backend::keepServiceRunning(std::function<bool()> start, int retryMs) {
+    m_startService = std::move(start);
+    m_retryMs = retryMs;
+    m_reconnect.setInterval(qMin(1000, retryMs));
+}
+
+void Backend::startService() {
+    if (!m_startService || !m_nextStart.hasExpired())
+        return;
+    m_nextStart.setRemainingTime(qMin(m_retryMs << qMin(m_starts, 4), longestWaitMs()));
+    ++m_starts;
+    m_startRefused = !m_startService();
+    emit changed();
+}
+
+void Backend::onDisconnected() {
+    if (!m_connected)
+        return;
+    m_connected = false;
+    if (m_connectedFor.hasExpired(longestWaitMs())) {
+        m_starts = 0;
+        m_nextStart = QDeadlineTimer();
+    }
+    emit changed();
 }
 
 void Backend::onReadyRead() {
@@ -492,8 +519,9 @@ void Backend::refreshAudioDevices() {
         {QStringLiteral("label"), tr("System default")},
     });
     bool selectedFound = m_inputDevice.isEmpty();
-    const QList<AudioInputDevice> inputs = listAudioInputDevices();
-    for (const AudioInputDevice &device : inputs) {
+    const std::optional<QList<AudioInputDevice>> inputs = listAudioInputDevices();
+    m_audioDevicesFailed = !inputs.has_value();
+    for (const AudioInputDevice &device : inputs.value_or(QList<AudioInputDevice>())) {
         devices.append(QVariantMap{
             {QStringLiteral("name"), device.name},
             {QStringLiteral("label"), device.description.isEmpty() ? device.name : device.description},
