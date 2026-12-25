@@ -38,12 +38,15 @@ QtObject {
     signal answerSubmitted()
 
     function enter(next) {
+        const takeActive = pressed || listening || processing;
         scene = next;
         phase = previousPhase = "idle";
         text = hint = notice = "";
         ratable = authored = holding = false;
         clarification = null;
         pressed = verified = completed = armed = escapePending = false;
+        if (takeActive)
+            cancelled();
     }
 
     function press(role) { edge(role, true); }

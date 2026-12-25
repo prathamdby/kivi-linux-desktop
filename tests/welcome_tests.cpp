@@ -511,6 +511,31 @@ private slots:
         QCOMPARE(app.warnings, QStringList());
     }
 
+    void languageAndPermissionsEndTheRunningTake() {
+        Walkthrough app(QVariantMap{{"settings", QVariantMap{{"onboardingScene", "Meet"}}}});
+        QVERIFY(app.active);
+        QCOMPARE(app.practice()->property("scene").toString(), QStringLiteral("Permissions"));
+
+        app.go(QStringLiteral("Dictate"));
+        app.practice()->setProperty("phase", "processing");
+        QSignalSpy cancelled(app.practice(), SIGNAL(cancelled()));
+        QVERIFY(QMetaObject::invokeMethod(app.flow(), "language", Q_ARG(QVariant, true)));
+        QCOMPARE(app.practice()->property("scene").toString(), QStringLiteral("Language"));
+        QCOMPARE(cancelled.count(), 1);
+        app.press(QStringLiteral("talk"));
+        QVERIFY(!app.practice()->property("pressed").toBool());
+
+        app.go(QStringLiteral("Dictate"));
+        app.practice()->setProperty("pressed", true);
+        QSignalSpy again(app.practice(), SIGNAL(cancelled()));
+        QVERIFY(QMetaObject::invokeMethod(app.flow(), "leaveLanguage", Q_ARG(QVariant, QVariant())));
+        QCOMPARE(app.practice()->property("scene").toString(), QStringLiteral("Permissions"));
+        QCOMPARE(again.count(), 1);
+        app.press(QStringLiteral("talk"));
+        QVERIFY(!app.practice()->property("pressed").toBool());
+        QCOMPARE(app.warnings, QStringList());
+    }
+
     void pendingScriptBeatsTheAccountValue() {
         const QString owner = QStringLiteral("tenant-v1:[\"User-1\",\"org-1\",\"ws-1\"]");
         const QVariantMap pending{{"pendingOnboardingScriptOwner", owner}, {"pendingOnboardingRomanize", false}};

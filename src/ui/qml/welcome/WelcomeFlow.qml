@@ -72,6 +72,7 @@ Item {
         if (replay) {
             show("", "greeting");
         } else if (Progress.savedScene(settings, account)) {
+            session.enter("Permissions");
             show("Permissions", "permissions");
         } else {
             splash();
@@ -84,10 +85,13 @@ Item {
     }
 
     function language(revisit) {
-        if (!revisit && !replay && Progress.languageDone(settings, account))
+        if (!revisit && !replay && Progress.languageDone(settings, account)) {
+            session.enter("Permissions");
             show("Permissions", "permissions");
-        else
+        } else {
+            session.enter("Language");
             show("Language", "language");
+        }
     }
 
     function leaveLanguage(choice) {
@@ -100,6 +104,7 @@ Item {
         }
         if (!replay)
             store(Progress.saveLanguageDone(settings, account));
+        session.enter("Permissions");
         show("Permissions", "permissions");
     }
 
