@@ -2399,13 +2399,15 @@ void KiviDaemon::handleRequest(QLocalSocket *socket, const QJsonObject &request)
         else
             reply(socket, id, true, stateJson());
     } else if (command == QLatin1String("edit_toggle")) {
-        if (m_editMode || m_editPending) {
-            if (m_starting || (m_session && m_session->isActive()))
+        const bool editing = m_editMode || m_editPending;
+        if (editing) {
+            const bool connecting = m_starting && m_retryCurrentId.isEmpty();
+            if (connecting || (m_session && m_session->isActive()))
                 stopDictation();
         } else {
             startEdit();
         }
-        if (!m_editMode && !m_editPending && m_phase == QLatin1String("idle") && !m_error.isEmpty())
+        if (!editing && !m_editMode && !m_editPending && m_phase == QLatin1String("idle") && !m_error.isEmpty())
             reply(socket, id, false, QJsonObject(), m_error);
         else
             reply(socket, id, true, stateJson());
@@ -2420,7 +2422,7 @@ void KiviDaemon::handleRequest(QLocalSocket *socket, const QJsonObject &request)
         stopDictation();
         reply(socket, id, true, stateJson());
     } else if (command == QLatin1String("start") || command == QLatin1String("toggle")) {
-        const bool connecting = m_starting && m_retryCurrentId.isEmpty();
+        const bool connecting = m_starting && !m_editMode && m_retryCurrentId.isEmpty();
         bool accepted = true;
         if (command == QLatin1String("toggle") && (connecting || (m_session && m_session->isActive())))
             stopDictation();

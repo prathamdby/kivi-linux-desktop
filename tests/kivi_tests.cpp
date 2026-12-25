@@ -4060,10 +4060,15 @@ private slots:
         QVERIFY(writeFakeSelection(app.dir.path()));
         QVERIFY(app.quietSettings(false));
         QVERIFY(app.call("edit_start"));
-        QJsonObject response;
-        QVERIFY2(!app.call("start", {}, &response), "start reported success during an edit");
-        QCOMPARE(response.value("error").toString(), QStringLiteral("Finish the current edit first."));
-        QVERIFY(app.call("edit_cancel"));
+        for (const QString &command : {QStringLiteral("start"), QStringLiteral("toggle")}) {
+            QJsonObject response;
+            QVERIFY2(!app.call(command, {}, &response),
+                     qPrintable(command + " reported success during an edit"));
+            QCOMPARE(response.value("error").toString(), QStringLiteral("Finish the current edit first."));
+            QCOMPARE(app.state().value("phase").toString(), QStringLiteral("connecting"));
+        }
+        QVERIFY2(app.call("edit_toggle"), "cancelling the edit reported an earlier refusal");
+        QCOMPARE(app.state().value("phase").toString(), QStringLiteral("idle"));
     }
 
     void toggleStopsWhileConnecting_data() {
@@ -4101,6 +4106,34 @@ private slots:
         QCOMPARE(app.state().value("phase").toString(), QStringLiteral("connecting"));
         QVERIFY(app.call("toggle"));
         QTRY_VERIFY_WITH_TIMEOUT(app.capture.started, 4000);
+        QVERIFY(app.call("cancel"));
+    }
+
+    void editToggleKeepsPendingEditDuringRetry() {
+        DaemonHarness app;
+        QVERIFY(writeDemoSession(app.dir.path() + "/data", "org-1", "workspace-1", -60));
+        app.sarvam.respond = [](const FakeSarvam::Request &request) {
+            if (request.path == "/v1/edit")
+                return FakeSarvam::Response{200, compactJson({{"text", "Edited words"}}), 800};
+            return slowJwtMint(request);
+        };
+        app.service.finalFor = [](const QJsonObject &) { return finalMessage("Try again", true); };
+        QVERIFY(app.start());
+        QVERIFY(app.quietSettings(true));
+        QVERIFY(app.dictate());
+        const QString takeId = app.state().value("lastTakeId").toString();
+        app.service.finalFor = [](const QJsonObject &) { return finalMessage("Make it shorter"); };
+        QVERIFY(writeFakeSelection(app.dir.path()));
+        app.service.sawContext = false;
+        QVERIFY(app.call("edit_start"));
+        QTRY_VERIFY_WITH_TIMEOUT(app.service.client && app.service.sawContext, 4000);
+        app.capture.feed(QByteArray(Kivi::kFrameBytes, 'a'));
+        QVERIFY(app.call("edit_stop"));
+        QTRY_COMPARE_WITH_TIMEOUT(app.sarvam.count("/v1/edit"), 1, 4000);
+        QVERIFY(app.call("take_retry", {{"id", takeId}}));
+        QVERIFY(app.call("edit_toggle"));
+        QTRY_COMPARE_WITH_TIMEOUT(app.state().value("lastText").toString(), QStringLiteral("Edited words"), 4000);
+        QVERIFY(app.call("start"));
         QVERIFY(app.call("cancel"));
     }
 
