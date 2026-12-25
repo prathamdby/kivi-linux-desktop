@@ -42,6 +42,7 @@ struct Timings {
         int windowReconnect = 1000;
         int serviceRestart = 4000;
         int serviceRestartLongestFactor = 15;
+        int replaceSettle = 2250; // idle this long before an older service is replaced
     } ipc;
     struct {
         int clipboardCapture = 1500;
