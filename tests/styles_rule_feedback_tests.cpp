@@ -175,7 +175,7 @@ private slots:
             {QStringLiteral("unreadable"),
              QStringLiteral("We couldn't read these rules. Try loading them again.")},
             {QStringLiteral("rule_rejected"),
-             QStringLiteral("We couldn't save your rules. Your saved rules haven't changed.")}};
+             QStringLiteral("We couldn't save your rules. Your saved rules haven't changed. We refreshed your styles, so try again.")}};
         for (const auto &kind : kinds) {
             feedback->setProperty("errorKind", kind.first);
             feedback->setProperty("savedAsTyped", false);
@@ -190,7 +190,12 @@ private slots:
         QCOMPARE(feedback->property("message").toString(), QStringLiteral("Server says these are too long."));
         feedback->setProperty("serviceMessage", QString());
         QCOMPARE(feedback->property("message").toString(),
-                 QStringLiteral("These rules are too long together. Remove or shorten some and save again."));
+                 QStringLiteral("These rules are too long together. Shorten this rule or remove another."));
+        feedback->setProperty("errorKind", QStringLiteral("rule_rejected"));
+        feedback->setProperty("causeKind", QStringLiteral("offline"));
+        QCOMPARE(feedback->property("message").toString(),
+                 QStringLiteral("We couldn't save your rules. Your saved rules haven't changed. We refreshed your styles, so try again."));
+        feedback->setProperty("causeKind", QString());
 
         feedback->setProperty("errorKind", QStringLiteral("inherited"));
         feedback->setProperty("causeKind", QStringLiteral("offline"));
@@ -229,10 +234,9 @@ private slots:
 
         feedback->setProperty("savedAsTyped", false);
         feedback->setProperty("compileFallback", true);
-        QCOMPARE(feedback->property("message").toString(), QStringLiteral("Saved as you wrote it."));
-        QCOMPARE(feedback->property("feedbackKind").toString(), QStringLiteral("compile_fallback"));
-        QVERIFY(findItem(feedback, QStringLiteral("stylesCompileFallback")));
-        QCOMPARE(findItem(feedback, QStringLiteral("stylesCompileFallback"))->property("color").value<QColor>(), savedColor);
+        QCOMPARE(feedback->property("message").toString(), QString());
+        QVERIFY(!findItem(feedback, QStringLiteral("stylesSavedAsTyped")));
+        QVERIFY(!findItem(feedback, QStringLiteral("stylesCompileFallback")));
 
         feedback->setProperty("savedAsTyped", true);
         QCOMPARE(feedback->property("feedbackKind").toString(), QStringLiteral("saved_as_typed"));
@@ -415,8 +419,28 @@ private slots:
         list->setProperty("savedAsTyped", false);
         list->setProperty("compileFallback", true);
         settle(list);
-        QVERIFY(findItem(list, QStringLiteral("stylesCompileFallback")));
-        QCOMPARE(textOf(findItem(list, QStringLiteral("stylesCompileFallback"))), QStringLiteral("Saved as you wrote it."));
+        QVERIFY(!findItem(list, QStringLiteral("stylesCompileFallback")));
+        QVERIFY(!findItem(list, QStringLiteral("stylesSavedAsTyped")));
+        QCOMPARE(findItem(list, QStringLiteral("stylesRuleListMessage"))->property("message").toString(), QString());
+
+        list->setProperty("compileFallback", false);
+        list->setProperty("scope", QStringLiteral("persona"));
+        list->setProperty("voice", QStringLiteral("email"));
+        list->setProperty("rules", QVariantList());
+        settle(list);
+        auto *topic = findItem(list, QStringLiteral("stylesSuggestionRow-card_25"));
+        QVERIFY(topic);
+        auto *after = findItem(topic, QStringLiteral("stylesSuggestionAfter"));
+        auto *arrow = findItem(topic, QStringLiteral("stylesSuggestionArrow"));
+        QVERIFY(after && arrow);
+        const QString afterText = textOf(after);
+        QVERIFY(afterText.contains(QStringLiteral("Venue")));
+        QVERIFY(afterText.contains(QStringLiteral("Slides")));
+        QVERIFY(afterText.contains(QStringLiteral("Send the slides")));
+        QVERIFY(afterText.indexOf(QStringLiteral("Venue")) < afterText.indexOf(QStringLiteral("Slides")));
+        QVERIFY(arrow->y() <= after->y() + 4);
+        QVERIFY(after->height() > arrow->height() + 8);
+        QVERIFY(arrow->y() + arrow->height() < after->y() + after->height() - 8);
         delete list;
     }
 
@@ -453,8 +477,24 @@ private slots:
         QCOMPARE(accessibleText(field, QAccessible::Name), QStringLiteral("New custom rule"));
         QCOMPARE(field->property("placeholderText").toString(), QStringLiteral("e.g. keep messages short, skip sign-offs"));
         list->setProperty("draftText", QStringLiteral("Keep messages short"));
+        theme.setAppearance(QStringLiteral("light"));
         settle(list);
         auto *save = findVisible(list, QStringLiteral("stylesRuleSave"));
+        auto *saveFill = findVisible(list, QStringLiteral("stylesRuleSaveFill"));
+        auto *saveLabel = findVisible(list, QStringLiteral("stylesRuleSaveLabel"));
+        QVERIFY(saveFill && saveLabel);
+        QCOMPARE(saveFill->property("color").value<QColor>(), theme.accent());
+        QCOMPARE(saveLabel->property("color").value<QColor>(), theme.accentForeground());
+        QVERIFY(theme.accent().lightness() < 140);
+        QVERIFY(saveLabel->property("color").value<QColor>().lightness() > 180);
+        theme.setAppearance(QStringLiteral("dark"));
+        settle(list);
+        QCOMPARE(saveFill->property("color").value<QColor>(), theme.accent());
+        QCOMPARE(saveLabel->property("color").value<QColor>(), theme.accentForeground());
+        QVERIFY(theme.accent().lightness() > 140);
+        QVERIFY(saveLabel->property("color").value<QColor>().lightness() < 80);
+        theme.setAppearance(QStringLiteral("light"));
+        settle(list);
         QVERIFY(save && save->property("enabled").toBool());
         QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier,
                           save->mapToScene(QPointF(save->width() / 2, save->height() / 2)).toPoint());
@@ -476,7 +516,12 @@ private slots:
             rule(QStringLiteral("in2"), QStringLiteral("From everywhere"),
                  {{QStringLiteral("inherited"), false}, {QStringLiteral("inherited"), true},
                   {QStringLiteral("enabled"), false},
-                  {QStringLiteral("source"), QStringLiteral("global")}})});
+                  {QStringLiteral("source"), QStringLiteral("global")}}),
+            rule(QStringLiteral("in3"), dash,
+                 {{QStringLiteral("inherited"), true},
+                  {QStringLiteral("enabled"), true},
+                  {QStringLiteral("source"), QStringLiteral("style")},
+                  {QStringLiteral("suggestionId"), QStringLiteral("card_02")}})});
         list->setProperty("advancedOpen", true);
         settle(list);
         QCOMPARE(call(list, "keptSuggestionId", {list->property("rules").toList().at(0), dash}).toString(),
@@ -538,6 +583,14 @@ private slots:
 
         QCOMPARE(textOf(findItem(list, QStringLiteral("stylesInheritedIntro"))),
                  QStringLiteral("Toggle on and off specific global and other apps custom rules. These toggles apply in Slack only."));
+        list->setProperty("voice", QStringLiteral("work"));
+        settle(list);
+        QCOMPARE(textOf(findItem(list, QStringLiteral("stylesInheritedGroup-style"))),
+                 QStringLiteral("From Work messaging"));
+        QCOMPARE(textOf(findItem(list, QStringLiteral("stylesInheritedGroup-global"))),
+                 QStringLiteral("From global rules"));
+        QCOMPARE(textOf(findItem(findItem(list, QStringLiteral("stylesRuleRow-in3")), QStringLiteral("stylesInheritedText"))),
+                 dash);
         auto *off = findItem(findItem(list, QStringLiteral("stylesRuleRow-in2")), QStringLiteral("stylesInheritedOff"));
         QVERIFY(off && off->isVisible());
         QCOMPARE(textOf(off), QStringLiteral("Off in Slack"));
@@ -626,15 +679,33 @@ private slots:
         QCOMPARE(textOf(findVisible(list, QStringLiteral("stylesRuleChangedElsewhere"))),
                  QStringLiteral("Changed on another device: New text"));
 
+        const QVariantList word = call(list, "rangesOf", {QStringLiteral("bomb"), QStringLiteral("do not bomb anyone")}).toList();
+        QCOMPARE(word.size(), 1);
+        QCOMPARE(word.at(0).toMap().value(QStringLiteral("start")).toInt(), 7);
+        QCOMPARE(call(list, "rangesOf", {QStringLiteral("bomb"), QStringLiteral("do not bombard anyone")}).toList().size(), 0);
+        QCOMPARE(call(list, "rangesOf", {QStringLiteral("bomb"), QStringLiteral("thebomb")}).toList().size(), 0);
+
         list->setProperty("errorKind", QStringLiteral("rule_unsafe"));
         list->setProperty("unsafeParts", QVariantList{QVariantMap{{QStringLiteral("text"), QStringLiteral("bomb")}}});
         list->setProperty("draftText", QStringLiteral("do not bomb anyone"));
         settle(list);
         QCOMPARE(list->property("marksHelp").toString(), QStringLiteral("Kivi can't use \"bomb\"."));
+        auto *markedRow = findItem(list, QStringLiteral("stylesRuleRow-r9"));
+        QVERIFY(markedRow);
+        QVERIFY(!findItem(markedRow, QStringLiteral("stylesRuleMark-0")));
+        QVERIFY(!findItem(markedRow, QStringLiteral("stylesRuleMarksHelp")));
+        QTRY_VERIFY(call(markedRow, "underlineCount").toInt() > 0);
         QCOMPARE(list->property("editorMessage").toString(),
                  QStringLiteral("This rule was flagged as unsafe. Rules can only describe how your text should look, not ask Kivi to do something. Edit and try saving again."));
         QCOMPARE(accessibleText(findVisible(list, QStringLiteral("stylesRuleEditorField")), QAccessible::Description),
                  QStringLiteral("Kivi can't use \"bomb\"."));
+        auto *markedField = findVisible(list, QStringLiteral("stylesRuleEditorField"));
+        markedField->forceActiveFocus();
+        QTest::keyClick(&window, Qt::Key_X);
+        settle(list);
+        QCOMPARE(list->property("marksHelp").toString(), QString());
+        QCOMPARE(call(markedRow, "underlineCount").toInt(), 0);
+        QVERIFY(!findItem(markedRow, QStringLiteral("stylesRuleMark-0")));
 
         list->setProperty("errorKind", QStringLiteral("rule_not_a_rule"));
         list->setProperty("unsafeParts", QVariantList());
@@ -705,10 +776,26 @@ private slots:
             QVERIFY(warned);
             QVERIFY(grab(warned, QStringLiteral("StylesRuleList-warnings"), 640, 640));
 
-            QQuickItem *fallback = createItem(engine, QStringLiteral("qrc:/styles/StylesRuleFeedback.qml"),
-                                              {{QStringLiteral("compileFallback"), true}}, QSize(480, 40));
-            QVERIFY(fallback);
-            QVERIFY(grab(fallback, QStringLiteral("StylesRuleFeedback-compile"), 480, 40));
+            QQuickItem *savedNotice = createItem(engine, QStringLiteral("qrc:/styles/StylesRuleFeedback.qml"),
+                                                 {{QStringLiteral("savedAsTyped"), true}}, QSize(480, 40));
+            QVERIFY(savedNotice);
+            QVERIFY(grab(savedNotice, QStringLiteral("StylesRuleFeedback-saved"), 480, 40));
+
+            QQuickItem *editor = createItem(engine, QStringLiteral("qrc:/styles/StylesRuleList.qml"),
+                                            {{QStringLiteral("scope"), QStringLiteral("app")},
+                                             {QStringLiteral("appName"), QStringLiteral("Slack")},
+                                             {QStringLiteral("suggestions"), QVariantList()},
+                                             {QStringLiteral("draftOpen"), true},
+                                             {QStringLiteral("draftRuleId"), QStringLiteral("r1")},
+                                             {QStringLiteral("draftText"), QStringLiteral("do not bomb anyone")},
+                                             {QStringLiteral("errorKind"), QStringLiteral("rule_unsafe")},
+                                             {QStringLiteral("unsafeParts"),
+                                              QVariantList{QVariantMap{{QStringLiteral("text"), QStringLiteral("bomb")}}}},
+                                             {QStringLiteral("rules"),
+                                              QVariantList{rule(QStringLiteral("r1"), QStringLiteral("Keep it short"))}}},
+                                            QSize(640, 280));
+            QVERIFY(editor);
+            QVERIFY(grab(editor, QStringLiteral("StylesRuleEditor-marks"), 640, 280));
         }
     }
 };

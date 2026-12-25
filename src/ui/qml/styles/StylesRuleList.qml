@@ -49,6 +49,7 @@ Item {
     property string confirmingId: ""
     property bool deletedElsewhere: false
     property bool advancedOpen: false
+    property bool marksStale: false
 
     readonly property int ruleCount: listedCount()
     readonly property bool atLimit: ruleCount >= ruleLimit
@@ -70,7 +71,12 @@ Item {
             && draftText.trim() !== (draftRuleId.length > 0 ? originalText(draftRuleId) : "")
     readonly property string editorMessage: editorLine()
     readonly property string marksHelp: activeMarks().help
-    readonly property var markedPhrases: activeMarks().phrases
+    readonly property var markRanges: activeMarks().ranges
+
+    onErrorKindChanged: marksStale = false
+    onUnsafePartsChanged: marksStale = false
+    onNotRulePartsChanged: marksStale = false
+    onRefusalChanged: marksStale = false
     readonly property string changedElsewhere: changedElsewhereText()
 
     function builtInCatalog() {
@@ -329,22 +335,168 @@ Item {
         return { start: start, length: end + 1 - start, end: end + 1 }
     }
 
-    function rangesOf(part, text) {
-        const needle = String(part || "").trim()
-        if (needle.length === 0 || text.length === 0)
+    function codePointAt(text, index) {
+        const code = text.charCodeAt(index)
+        if (code >= 0xD800 && code <= 0xDBFF && index + 1 < text.length) {
+            const next = text.charCodeAt(index + 1)
+            if (next >= 0xDC00 && next <= 0xDFFF)
+                return { cp: (code - 0xD800) * 0x400 + (next - 0xDC00) + 0x10000, size: 2 }
+        }
+        return { cp: code, size: 1 }
+    }
+
+    function lastCodePoint(text) {
+        if (!text || text.length === 0)
+            return 0
+        let index = text.length - 1
+        const code = text.charCodeAt(index)
+        if (code >= 0xDC00 && code <= 0xDFFF && index > 0) {
+            const prev = text.charCodeAt(index - 1)
+            if (prev >= 0xD800 && prev <= 0xDBFF)
+                return codePointAt(text, index - 1).cp
+        }
+        return code
+    }
+
+    function isWordRune(cp) {
+        if ((cp >= 48 && cp <= 57) || (cp >= 65 && cp <= 90) || (cp >= 97 && cp <= 122))
+            return true
+        if (cp < 128)
+            return false
+        try {
+            return /\p{L}|\p{N}|\p{M}/u.test(String.fromCodePoint(cp))
+        } catch (error) {
+            return false
+        }
+    }
+
+    function isPunctuation(cp) {
+        if ((cp >= 33 && cp <= 47) || (cp >= 58 && cp <= 64) || (cp >= 91 && cp <= 96) || (cp >= 123 && cp <= 126))
+            return true
+        if (cp < 128)
+            return false
+        try {
+            return /\p{P}/u.test(String.fromCodePoint(cp))
+        } catch (error) {
+            return false
+        }
+    }
+
+    function isSpaceCp(cp) {
+        return cp === 9 || cp === 10 || cp === 11 || cp === 12 || cp === 13 || cp === 32 || cp === 0xA0
+                || cp === 0x1680 || (cp >= 0x2000 && cp <= 0x200A) || cp === 0x2028 || cp === 0x2029
+                || cp === 0x202F || cp === 0x205F || cp === 0x3000
+    }
+
+    function wordRuneAt(text, index) {
+        if (index < 0 || index >= text.length)
+            return false
+        return isWordRune(codePointAt(text, index).cp)
+    }
+
+    function wordRuneBefore(text, index) {
+        if (index <= 0)
+            return false
+        let at = index - 1
+        const code = text.charCodeAt(at)
+        if (code >= 0xDC00 && code <= 0xDFFF && at > 0) {
+            const prev = text.charCodeAt(at - 1)
+            if (prev >= 0xD800 && prev <= 0xDBFF)
+                at -= 1
+        }
+        return isWordRune(codePointAt(text, at).cp)
+    }
+
+    function fold(value) {
+        return String(value || "").toLowerCase()
+    }
+
+    function findToken(text, token, from) {
+        const want = fold(token)
+        const last = text.length - token.length
+        for (let i = from; i <= last; ++i) {
+            if (fold(text.slice(i, i + token.length)) === want)
+                return i
+        }
+        return -1
+    }
+
+    function matchTokens(text, tokens, start) {
+        let cursor = start + tokens[0].length
+        for (let i = 1; i < tokens.length; ++i) {
+            if (cursor >= text.length || !isSpaceCp(text.charCodeAt(cursor)))
+                return -1
+            while (cursor < text.length && isSpaceCp(text.charCodeAt(cursor)))
+                cursor++
+            if (cursor + tokens[i].length > text.length)
+                return -1
+            if (fold(text.slice(cursor, cursor + tokens[i].length)) !== fold(tokens[i]))
+                return -1
+            cursor += tokens[i].length
+        }
+        return cursor
+    }
+
+    function allMatches(part, text) {
+        const tokens = String(part).split(/\s+/).filter(function(token) { return token.length > 0 })
+        if (tokens.length === 0 || text.length === 0)
             return []
+        const firstWord = isWordRune(codePointAt(part, 0).cp)
+        const lastWord = isWordRune(lastCodePoint(part))
         const out = []
-        const lower = text.toLowerCase()
-        const want = needle.toLowerCase()
         let from = 0
         while (from < text.length) {
-            const at = lower.indexOf(want, from)
+            const at = findToken(text, tokens[0], from)
             if (at < 0)
                 break
-            out.push({ start: at, length: needle.length, end: at + needle.length })
-            from = at + Math.max(1, needle.length)
+            const end = firstWord && wordRuneBefore(text, at) ? -1 : matchTokens(text, tokens, at)
+            if (end > at && !(lastWord && wordRuneAt(text, end))) {
+                out.push({ start: at, length: end - at, end: end })
+                from = end
+            } else {
+                from = at + 1
+            }
         }
         return out
+    }
+
+    function trimSpaceAndPunctuation(value) {
+        let start = 0
+        let end = value.length
+        while (start < end) {
+            const point = codePointAt(value, start)
+            if (!isSpaceCp(point.cp) && !isPunctuation(point.cp))
+                break
+            start += point.size
+        }
+        while (end > start) {
+            let index = end - 1
+            const code = value.charCodeAt(index)
+            if (code >= 0xDC00 && code <= 0xDFFF && index > start) {
+                const prev = value.charCodeAt(index - 1)
+                if (prev >= 0xD800 && prev <= 0xDBFF)
+                    index -= 1
+            }
+            const point = codePointAt(value, index)
+            if (!isSpaceCp(point.cp) && !isPunctuation(point.cp))
+                break
+            end = index
+        }
+        return value.slice(start, end)
+    }
+
+    function rangesOf(part, text) {
+        const needle = String(part || "").trim()
+        const value = String(text || "")
+        if (needle.length === 0 || value.length === 0)
+            return []
+        const found = allMatches(needle, value)
+        if (found.length > 0)
+            return found
+        const trimmed = trimSpaceAndPunctuation(needle)
+        if (trimmed.length === 0 || trimmed === needle)
+            return []
+        return allMatches(trimmed, value)
     }
 
     function rangesFromParts(parts, text) {
@@ -438,16 +590,21 @@ Item {
         return lines.join(" ")
     }
 
-    function phraseModels(text, ranges, unsafe) {
+    function rangeModels(ranges, unsafe) {
         const out = []
         for (let i = 0; i < ranges.length; ++i)
-            out.push({ text: String(text).slice(ranges[i].start, ranges[i].end), unsafe: unsafe })
+            out.push({
+                start: ranges[i].start,
+                end: ranges[i].end,
+                length: ranges[i].length,
+                unsafe: unsafe
+            })
         return out
     }
 
     function activeMarks() {
-        if (!draftOpen)
-            return { help: "", phrases: [] }
+        if (!draftOpen || marksStale)
+            return { help: "", ranges: [] }
         const text = draftText
         let kind = refusal
         if (kind.length === 0) {
@@ -458,13 +615,13 @@ Item {
         }
         if (kind === "unsafe") {
             const unsafe = rangesFromParts(unsafeParts, text)
-            return { help: accessibilityHelp(text, unsafe, []), phrases: phraseModels(text, unsafe, true) }
+            return { help: accessibilityHelp(text, unsafe, []), ranges: rangeModels(unsafe, true) }
         }
         if (kind === "not_a_rule") {
             const caution = rangesFromParts(notRuleParts, text)
-            return { help: accessibilityHelp(text, [], caution), phrases: phraseModels(text, caution, false) }
+            return { help: accessibilityHelp(text, [], caution), ranges: rangeModels(caution, false) }
         }
-        return { help: "", phrases: [] }
+        return { help: "", ranges: [] }
     }
 
     function changedElsewhereText() {
@@ -486,6 +643,7 @@ Item {
             return
         confirmingId = ""
         deletedElsewhere = false
+        marksStale = false
         draftRuleId = ""
         draftText = ""
         draftOpen = true
@@ -497,6 +655,7 @@ Item {
             return
         confirmingId = ""
         deletedElsewhere = false
+        marksStale = false
         draftRuleId = id
         draftText = String(rule.text || "")
         draftOpen = true
@@ -552,6 +711,24 @@ Item {
             return
         confirmingId = ""
         accept(suggestion.id, suggestion.text || "")
+    }
+
+    function inheritedGroups() {
+        const style = []
+        const global = []
+        const listed = shownInherited
+        for (let i = 0; i < listed.length; ++i) {
+            if (listed[i].source === "global")
+                global.push(listed[i])
+            else
+                style.push(listed[i])
+        }
+        const groups = []
+        if (style.length > 0)
+            groups.push({ key: "style", title: "From " + voiceTitle(), rules: style })
+        if (global.length > 0)
+            groups.push({ key: "global", title: "From global rules", rules: global })
+        return groups
     }
 
     function inheritedIntro() {
@@ -657,10 +834,13 @@ Item {
             editorMessage: root.editorMessage
             changedElsewhere: ""
             marksHelp: root.marksHelp
-            markedPhrases: root.markedPhrases
+            markRanges: root.markRanges
             saveEnabled: root.saveEnabled
             saving: root.saving
-            onDraftEdited: function(text) { root.draftText = text }
+            onDraftEdited: function(text) {
+                root.marksStale = true
+                root.draftText = text
+            }
             onSaveRequested: root.commitDraft()
             onCancelEdit: root.closeDraft()
         }
@@ -686,13 +866,16 @@ Item {
                 editorMessage: root.editorMessage
                 changedElsewhere: root.changedElsewhere
                 marksHelp: editing ? root.marksHelp : ""
-                markedPhrases: editing ? root.markedPhrases : []
+                markRanges: editing ? root.markRanges : []
                 saveEnabled: root.saveEnabled
                 onEditRequested: root.beginEdit(modelData.id || "")
                 onDeleteRequested: root.askDelete(modelData.id || "")
                 onConfirmDelete: root.commitDelete(modelData.id || "")
                 onCancelDelete: { if (!root.saving) root.confirmingId = "" }
-                onDraftEdited: function(text) { root.draftText = text }
+                onDraftEdited: function(text) {
+                    root.marksStale = true
+                    root.draftText = text
+                }
                 onSaveRequested: root.commitDraft()
                 onCancelEdit: root.closeDraft()
             }
@@ -775,19 +958,37 @@ Item {
                 font.pixelSize: 13
             }
             Repeater {
-                model: root.advancedOpen ? root.shownInherited : []
-                delegate: StylesRuleRow {
+                model: root.advancedOpen ? root.inheritedGroups() : []
+                delegate: Column {
                     required property var modelData
-                    width: column.width
-                    inherited: true
-                    ruleId: modelData.id || ""
-                    ruleText: root.displayTextFor(modelData)
-                    enabledRule: modelData.enabled !== false
-                    canToggle: root.canToggleInherited && !root.saving
-                    offLabel: root.offLabelFor(modelData)
-                    rowError: modelData.error || ""
-                    saving: root.saving
-                    onToggled: function(enabled) { root.toggle(modelData.id || "", enabled) }
+                    width: parent.width
+                    spacing: 8
+                    topPadding: 14
+                    Label {
+                        objectName: "stylesInheritedGroup-" + modelData.key
+                        width: parent.width
+                        text: modelData.title
+                        color: theme.colors.inkTertiary || theme.colors.muted || theme.foreground
+                        font.pixelSize: 12
+                        font.weight: Font.Medium
+                        wrapMode: Text.Wrap
+                    }
+                    Repeater {
+                        model: modelData.rules
+                        delegate: StylesRuleRow {
+                            required property var modelData
+                            width: parent.width
+                            inherited: true
+                            ruleId: modelData.id || ""
+                            ruleText: modelData.text || ""
+                            enabledRule: modelData.enabled !== false
+                            canToggle: root.canToggleInherited && !root.saving
+                            offLabel: root.offLabelFor(modelData)
+                            rowError: modelData.error || ""
+                            saving: root.saving
+                            onToggled: function(enabled) { root.toggle(modelData.id || "", enabled) }
+                        }
+                    }
                 }
             }
         }

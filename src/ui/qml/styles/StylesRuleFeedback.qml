@@ -29,6 +29,8 @@ Item {
     function tooLongMessage() { return "This rule is too long. Keep each rule under 750 characters." }
     function tooManyMessage() { return "You can have up to 6 custom rules here. Remove one to add another." }
     function scopeTooLongMessage() { return "These rules are too long together. Remove or shorten some and save again." }
+    function stackTooLongMessage() { return "These rules are too long together. Shorten this rule or remove another." }
+    function refreshedSentence() { return "We refreshed your styles, so try again." }
     function unavailableMessage() { return "Couldn't save right now. Please try again in a moment." }
     function rulesChangedMessage() { return "These rules changed on another device, so this didn't save. Here they are now; try again." }
     function unsafeMessage() { return "This rule was flagged as unsafe. Rules can only describe how your text should look, not ask Kivi to do something. Edit and try saving again." }
@@ -63,7 +65,7 @@ Item {
         case "too_many_rules": return tooManyMessage()
         case "rules_scope_too_long": return scopeTooLongMessage()
         case "rules_stack_too_long":
-            return serviceMessage.length > 0 ? serviceMessage : scopeTooLongMessage()
+            return serviceMessage.length > 0 ? serviceMessage : stackTooLongMessage()
         case "rule_validation_unavailable":
         case "timeout":
             return unavailableMessage()
@@ -83,7 +85,7 @@ Item {
         case "inherited":
             return inheritedFailedMessage(causeKind.length > 0 ? causeKind : "server")
         case "rule_rejected":
-            return saveFailedMessage() + (causeKind.length > 0 ? " " + causeSentence(causeKind) : "")
+            return saveFailedMessage() + " " + refreshedSentence()
         default:
             return saveFailedMessage() + (causeKind.length > 0 ? " " + causeSentence(causeKind) : "")
         }
@@ -111,8 +113,6 @@ Item {
         if (text.length > 0)
             return text
         if (savedAsTyped)
-            return savedAsWrittenNotice()
-        if (compileFallback)
             return savedAsWrittenNotice()
         if (errorKind.length > 0)
             return messageForKind(errorKind)

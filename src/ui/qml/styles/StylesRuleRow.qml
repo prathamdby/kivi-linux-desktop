@@ -30,7 +30,7 @@ Rectangle {
     property bool editorNeutral: false
     property string changedElsewhere: ""
     property string marksHelp: ""
-    property var markedPhrases: []
+    property var markRanges: []
     property bool saveEnabled: false
     property bool inherited: false
     property bool enabledRule: true
@@ -59,6 +59,79 @@ Rectangle {
     function trySave() {
         if (root.saveEnabled && !root.saving)
             root.saveRequested()
+    }
+
+    function caretRect(index) {
+        const rect = field.positionToRectangle(index)
+        if (rect && rect.height > 0)
+            return rect
+        const value = field.text || ""
+        const before = value.slice(0, Math.max(0, Math.min(index, value.length)))
+        const lines = before.split("\n")
+        const line = lines.length - 1
+        const lineHeight = metrics.lineSpacing > 0 ? metrics.lineSpacing : (metrics.height || 18)
+        const width = metrics.averageCharacterWidth > 0 ? metrics.averageCharacterWidth : 8
+        return {
+            x: (field.leftPadding || 0) + (metrics.advanceWidth(lines[line] || "") || (lines[line] || "").length * width),
+            y: (field.topPadding || 0) + line * lineHeight,
+            width: width,
+            height: metrics.height || 18
+        }
+    }
+
+    function underlineSegments() {
+        if (!root.editing || field.text !== root.draftText)
+            return []
+        const value = field.text || ""
+        const ranges = root.markRanges || []
+        const out = []
+        for (let i = 0; i < ranges.length; ++i) {
+            const range = ranges[i]
+            if (!range)
+                continue
+            const start = range.start || 0
+            const end = range.end || (start + (range.length || 0))
+            if (end <= start || start < 0 || end > value.length)
+                continue
+            let top = -1
+            let left = 0
+            let right = 0
+            let lineY = 0
+            for (let j = start; j < end; ++j) {
+                const ch = value.charAt(j)
+                if (ch === "\n" || ch === "\r") {
+                    if (top >= 0 && right > left)
+                        out.push({ x: left, y: top, width: right - left, unsafe: !!range.unsafe })
+                    top = -1
+                    continue
+                }
+                const lead = caretRect(j)
+                const trail = caretRect(j + 1)
+                const x1 = Math.min(lead.x, trail.x)
+                const x2 = Math.max(lead.x, trail.x, x1 + 1)
+                if (top >= 0 && Math.abs(lead.y - lineY) > 0.5) {
+                    if (right > left)
+                        out.push({ x: left, y: top, width: right - left, unsafe: !!range.unsafe })
+                    top = -1
+                }
+                if (top < 0) {
+                    lineY = lead.y
+                    top = Math.floor(lead.y + lead.height) - 2
+                    left = x1
+                    right = x2
+                } else {
+                    left = Math.min(left, x1)
+                    right = Math.max(right, x2)
+                }
+            }
+            if (top >= 0 && right > left)
+                out.push({ x: left, y: top, width: right - left, unsafe: !!range.unsafe })
+        }
+        return out
+    }
+
+    function underlineCount() {
+        return underlineSegments().length
     }
 
     Accessible.role: editing || confirming || inherited ? Accessible.Pane : Accessible.Button
@@ -143,36 +216,42 @@ Rectangle {
                         root.cancelEdit()
                     }
                 }
-            }
 
-            Row {
-                visible: root.markedPhrases.length > 0
-                Layout.fillWidth: true
-                Layout.topMargin: 8
-                spacing: 12
-                Repeater {
-                    model: root.markedPhrases
-                    delegate: Label {
-                        objectName: "stylesRuleMark-" + index
-                        text: "\"" + (modelData.text || "") + "\""
-                        color: modelData.unsafe ? (theme.colors.danger || theme.colors.error || theme.foreground)
-                                                : (theme.colors.yellow || theme.colors.orange || theme.foreground)
-                        font.pixelSize: 13
-                        font.underline: true
+                FontMetrics {
+                    id: metrics
+                    font: field.font
+                }
+
+                Item {
+                    anchors.fill: field
+                    z: 2
+                    enabled: false
+                    visible: root.editing
+                    Repeater {
+                        model: root.underlineSegments()
+                        delegate: Item {
+                            id: segment
+                            required property var modelData
+                            x: modelData.x
+                            y: modelData.y
+                            width: Math.max(1, modelData.width)
+                            height: 2
+                            readonly property color ink: modelData.unsafe
+                                    ? (theme.colors.danger || theme.colors.error || theme.foreground)
+                                    : (theme.colors.yellow || theme.colors.orange || theme.foreground)
+                            Repeater {
+                                model: Math.max(1, Math.ceil(segment.width / 3))
+                                delegate: Rectangle {
+                                    required property int index
+                                    x: index * 3
+                                    width: 1
+                                    height: 2
+                                    color: segment.ink
+                                }
+                            }
+                        }
                     }
                 }
-            }
-
-            Label {
-                objectName: "stylesRuleMarksHelp"
-                visible: root.marksHelp.length > 0
-                Layout.fillWidth: true
-                Layout.topMargin: 6
-                wrapMode: Text.Wrap
-                text: root.marksHelp
-                color: theme.colors.inkSecondary || theme.colors.muted || theme.foreground
-                font.pixelSize: 13
-                Accessible.ignored: true
             }
 
             StylesRuleFeedback {
@@ -198,29 +277,46 @@ Rectangle {
                     onClicked: root.cancelEdit()
                 }
                 Button {
+                    id: saveButton
                     objectName: root.editing ? "stylesRuleSave" : "stylesRuleSave-idle"
+                    implicitWidth: root.saving ? 88 : 72
                     implicitHeight: 32
+                    leftPadding: 14
+                    rightPadding: 14
                     text: "Save"
                     enabled: root.saveEnabled && !root.saving
                     Accessible.name: "Save"
-                    Material.background: theme.accent
-                    Material.foreground: theme.accentForeground
                     Material.roundedScale: theme.radius
                     onClicked: root.trySave()
-                    contentItem: Row {
-                        spacing: 6
-                        BusyIndicator {
-                            visible: root.saving
-                            running: root.saving
-                            width: 12
-                            height: 12
-                            anchors.verticalCenter: parent.verticalCenter
-                        }
-                        Label {
-                            text: "Save"
-                            color: theme.accentForeground
-                            font.pixelSize: 13
-                            anchors.verticalCenter: parent.verticalCenter
+                    background: Rectangle {
+                        objectName: root.editing ? "stylesRuleSaveFill" : ""
+                        implicitWidth: 72
+                        implicitHeight: 32
+                        radius: Math.min(8, Math.max(0, theme.radius))
+                        color: !saveButton.enabled
+                               ? (theme.colors.sideRowSelected || theme.colors.border1)
+                               : saveButton.down ? Qt.darker(theme.accent, 1.15) : theme.accent
+                    }
+                    contentItem: Item {
+                        Row {
+                            anchors.centerIn: parent
+                            spacing: 6
+                            BusyIndicator {
+                                visible: root.saving
+                                running: root.saving
+                                width: 12
+                                height: 12
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
+                            Label {
+                                objectName: root.editing ? "stylesRuleSaveLabel" : ""
+                                text: "Save"
+                                color: saveButton.enabled
+                                       ? (theme.accentForeground || theme.background)
+                                       : (theme.colors.muted || theme.foreground)
+                                font.pixelSize: 13
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
                         }
                     }
                 }

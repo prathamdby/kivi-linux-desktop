@@ -148,7 +148,10 @@ Rectangle {
             Layout.topMargin: 6
             spacing: 6
             Label {
+                objectName: "stylesSuggestionArrow"
                 text: "→"
+                Layout.alignment: Qt.AlignTop
+                Layout.topMargin: 2
                 color: theme.colors.accentText || theme.accent
                 font.pixelSize: 15
                 Accessible.ignored: true
@@ -156,6 +159,7 @@ Rectangle {
             Text {
                 objectName: "stylesSuggestionAfter"
                 Layout.fillWidth: true
+                Layout.alignment: Qt.AlignTop
                 textFormat: Text.RichText
                 text: root.markedHtml(root.after, root.afterChanged, true)
                 color: theme.foreground
