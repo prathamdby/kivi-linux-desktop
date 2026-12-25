@@ -2,6 +2,10 @@
 
 #include "fake_kivi.h"
 #include "harness.h"
+#include "desktop/desktop.h"
+#include "desktop/input/wtype.h"
+#include "desktop/wayland/wl_clipboard.h"
+#include "desktop/window/compositors.h"
 #include "store/sealed_file.h"
 #include "store/securestore.h"
 #include "transport.h"
@@ -76,6 +80,18 @@ inline QJsonObject profileFiles(const QString &root) {
     return files;
 }
 
+// The real desktop layer over the stand-in tools: hyprctl names the window,
+// wl-paste and wl-copy are the clipboard and wtype types.
+inline std::unique_ptr<DesktopPort> desktopOnFakeTools() {
+    return kivi::desktop::Desktop::create([] {
+        kivi::desktop::Backends backends;
+        backends.windows = kivi::desktop::makeHyprlandTracker();
+        backends.clipboard = kivi::desktop::makeWlClipboard();
+        backends.keys = kivi::desktop::makeWtypeKeys();
+        return backends;
+    });
+}
+
 // A service whose desktop is stand-in tools: the clipboard watcher stays
 // running, copies land in <dir>/copied and the browser's address in <dir>/browser.
 inline bool startService(DaemonHarness &harness, bool signedIn) {
@@ -85,6 +101,7 @@ inline bool startService(DaemonHarness &harness, bool signedIn) {
     if (signedIn && !writeDemoSession(dir + "/data"))
         return false;
     harness.sarvam.respond = fakeKivi;
+    harness.makeDesktop = desktopOnFakeTools;
     return writeFakeDesktopTools(bin, dir)
            && writeExecutable(bin + "/wl-paste", "#!/bin/bash\nif [[ \"$*\" == *--watch* ]]; then echo \"$$ $*\" >>'"
                                                      + quoted + "/watchers'; exec sleep 60; fi\nexit 0\n")

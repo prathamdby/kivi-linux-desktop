@@ -272,16 +272,20 @@
         },
         "command": "hello",
         "reply": {
-            "error": "Unknown command: hello",
-            "ok": false
+            "ok": true,
+            "result": {
+                "protocol": 2,
+                "version": ""
+            }
         },
         "step": "a handshake"
     },
     {
         "command": "shutdown",
         "reply": {
-            "error": "Unknown command: shutdown",
-            "ok": false
+            "ok": true,
+            "result": {
+            }
         },
         "step": "a shutdown"
     },

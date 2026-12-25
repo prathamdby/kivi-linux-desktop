@@ -123,7 +123,9 @@ public:
         daemon.reset();
         kivi::service::Config config;
         config.endpoints.dictation = service.wsUrl();
-        config.makeDesktop = [this] {
+        config.makeDesktop = [this]() -> std::unique_ptr<DesktopPort> {
+            if (makeDesktop)
+                return makeDesktop();
             auto made = std::make_unique<HarnessDesktop>();
             m_desktop = made.get();
             return made;
@@ -151,7 +153,7 @@ public:
         return QTest::qWaitFor([this] { return client->connected(); }, 4000);
     }
 
-    // Only once the service has started.
+    // Only once the service has started, and only without `makeDesktop`.
     HarnessDesktop &desktop() const { return *m_desktop; }
 
     // Sends a command as a window would; `response` gets "ok", "result" and "error".
@@ -215,6 +217,8 @@ public:
     FakeMicrophone capture;
     std::unique_ptr<kivi::service::Service> daemon;
     std::unique_ptr<kivi::ipc::Client> client; // a window connected to it
+    // Set before a start to put another desktop in front of the service.
+    std::function<std::unique_ptr<DesktopPort>()> makeDesktop;
 
 private:
     ScopedEnv m_config, m_data, m_runtime, m_socket, m_secrets, m_path;

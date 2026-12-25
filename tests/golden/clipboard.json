@@ -289,6 +289,9 @@
         "command": "clipboard_record",
         "reply": {
             "error": "Unknown clipboard source.",
+            "errorArgs": [
+            ],
+            "errorSource": "Unknown clipboard source.",
             "ok": false
         },
         "step": "unknown source"
@@ -300,6 +303,9 @@
         "command": "clipboard_record",
         "reply": {
             "error": "Missing clipboard text.",
+            "errorArgs": [
+            ],
+            "errorSource": "Missing clipboard text.",
             "ok": false
         },
         "step": "no text"

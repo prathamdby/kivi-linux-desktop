@@ -6,6 +6,9 @@
         "command": "styles_set_romanize",
         "reply": {
             "error": "Styles are still loading. Try again.",
+            "errorArgs": [
+            ],
+            "errorSource": "Styles are still loading. Try again.",
             "ok": false
         },
         "step": "before they load"
@@ -1072,6 +1075,9 @@
         "command": "styles_save_rules",
         "reply": {
             "error": "Missing style id.",
+            "errorArgs": [
+            ],
+            "errorSource": "Missing style id.",
             "ok": false
         },
         "step": "rules with no style named"

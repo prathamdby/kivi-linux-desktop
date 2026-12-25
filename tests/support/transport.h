@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/paths.h"
+#include "ipc/protocol.h"
 
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -18,16 +19,24 @@ public:
         m_socket.connectToServer(KiviPaths::socketPath());
         if (!m_socket.waitForConnected(2000))
             return false;
-        return QTest::qWaitFor([this] {
-            read();
-            return events.size() >= 8;
-        }, 4000);
+        send(QStringLiteral("hello"), {{QStringLiteral("protocol"), kivi::ipc::kProtocol},
+                                       {QStringLiteral("role"), QStringLiteral("window")}});
+        if (!QTest::qWaitFor([this] {
+                read();
+                return !replies.isEmpty() && events.size() >= 8;
+            }, 4000))
+            return false;
+        return replies.takeFirst().value(QStringLiteral("ok")).toBool();
     }
 
+    // `id` among the arguments names an item, which has a field of its own.
     void send(const QString &command, const QJsonObject &args = {}) {
         QJsonObject request{{QStringLiteral("id"), ++m_id}, {QStringLiteral("command"), command}};
-        for (auto it = args.begin(); it != args.end(); ++it)
-            request.insert(it.key(), it.value());
+        const bool take = command == QLatin1String("history_delete") || command == QLatin1String("take_retry");
+        for (auto it = args.begin(); it != args.end(); ++it) {
+            const bool item = it.key() == QLatin1String("id");
+            request.insert(item ? (take ? QStringLiteral("takeId") : QStringLiteral("itemId")) : it.key(), it.value());
+        }
         sendLine(QJsonDocument(request).toJson(QJsonDocument::Compact));
     }
 

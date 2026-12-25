@@ -146,6 +146,9 @@
         "command": "shortcuts_create",
         "reply": {
             "error": "Say what you'd speak. The trigger can't be empty.",
+            "errorArgs": [
+            ],
+            "errorSource": "Say what you'd speak. The trigger can't be empty.",
             "ok": false
         },
         "step": "add without words"

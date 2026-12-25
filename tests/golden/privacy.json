@@ -328,6 +328,9 @@
         "command": "privacy_set_org_policy",
         "reply": {
             "error": "Missing organization policy change.",
+            "errorArgs": [
+            ],
+            "errorSource": "Missing organization policy change.",
             "ok": false
         },
         "step": "no change named"

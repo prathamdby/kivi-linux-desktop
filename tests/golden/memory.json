@@ -9,6 +9,9 @@
         "command": "memory_create",
         "reply": {
             "error": "Memory is still loading. Try again.",
+            "errorArgs": [
+            ],
+            "errorSource": "Memory is still loading. Try again.",
             "ok": false
         },
         "step": "add before it loads"
