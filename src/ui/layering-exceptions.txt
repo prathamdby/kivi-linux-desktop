@@ -1,0 +1,4 @@
+backend.cpp account/memory.h
+backend.cpp account/styles.h
+backend.cpp audio/playback.h
+backend.cpp take/voicetrigger.h
