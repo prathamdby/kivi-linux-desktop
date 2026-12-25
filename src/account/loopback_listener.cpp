@@ -3,6 +3,7 @@
 #include "account/oauth_urls.h"
 
 #include <QHostAddress>
+#include <QPointer>
 #include <QTcpSocket>
 
 #include <memory>
@@ -33,7 +34,9 @@ QByteArray page(bool signedIn) {
            + QByteArrayLiteral("</p></main></body></html>");
 }
 
+// One request per connection: nothing read after the answer counts.
 void answer(QTcpSocket *socket, const QByteArray &status, const QByteArray &body) {
+    QObject::disconnect(socket, &QTcpSocket::readyRead, nullptr, nullptr);
     socket->write(QByteArrayLiteral("HTTP/1.1 ") + status
                   + QByteArrayLiteral("\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: ")
                   + QByteArray::number(body.size())
@@ -56,7 +59,8 @@ void LoopbackListener::accept() {
         socket->setParent(m_keeper);
         connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
         auto request = std::make_shared<QByteArray>();
-        const auto read = [this, socket, request, port = m_server.serverPort()] {
+        // The browser gets its page even if the sign-in has ended meanwhile.
+        const auto read = [self = QPointer<LoopbackListener>(this), socket, request, port = m_server.serverPort()] {
             if (socket->state() != QAbstractSocket::ConnectedState)
                 return;
             request->append(socket->readAll());
@@ -77,10 +81,10 @@ void LoopbackListener::accept() {
                 return;
             }
             answer(socket, "200 OK", page(!parseOAuthCallback(url).code.isEmpty()));
-            if (onCallback)
-                onCallback(url);
+            if (self && self->onCallback)
+                self->onCallback(url);
         };
-        connect(socket, &QTcpSocket::readyRead, this, read);
+        connect(socket, &QTcpSocket::readyRead, socket, read);
         if (socket->bytesAvailable() > 0)
             read();
     }

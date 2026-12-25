@@ -25,14 +25,18 @@ Message failure(const QJsonObject &json, int status, const QString &networkError
 } // namespace
 
 KiviApi::KiviApi(Tokens bearer, Tokens refresh, const QString &baseUrl, int timeoutMs, QObject *parent)
-    : QObject(parent), m_bearer(std::move(bearer)), m_refresh(std::move(refresh)), m_baseUrl(baseUrl),
-      m_timeoutMs(timeoutMs) {}
+    : QObject(parent), m_bearer(std::move(bearer)), m_refresh(std::move(refresh)),
+      m_baseUrl(baseUrl.endsWith(QLatin1Char('/')) ? baseUrl : baseUrl + QLatin1Char('/')), m_timeoutMs(timeoutMs) {}
 
 void KiviApi::send(const QByteArray &method, const QString &path, const std::optional<QJsonObject> &body,
                    QObject *context, Callback callback) {
-    const QUrl url(path);
+    // A path never leaves the service, whatever it starts with.
+    QString relative = path;
+    while (relative.startsWith(QLatin1Char('/')))
+        relative.remove(0, 1);
+    const QUrl url(relative);
     start({method, url.scheme().isEmpty() ? m_baseUrl.resolved(url) : url,
-           body ? QJsonDocument(*body).toJson(QJsonDocument::Compact) : QByteArray(), context, std::move(callback)},
+           body ? QJsonDocument(*body).toJson(QJsonDocument::Compact) : QByteArray(), context, std::move(callback), {}},
           m_bearer, true);
 }
 
@@ -45,7 +49,8 @@ void KiviApi::start(const Call &call, const Tokens &tokens, bool mayRefresh) {
         // Without a status the request never left; with 401 the refresh failed.
         const Message fallback = mayRefresh ? Message{QT_TRANSLATE_NOOP("Kivi", "Not signed in."), {}, {}}
                                             : Message{QT_TRANSLATE_NOOP("Kivi", "Session expired."), {}, {}};
-        call.callback(false, mayRefresh ? 0 : 401, {}, error.isEmpty() ? fallback : Message::text(error));
+        call.callback(false, mayRefresh ? 0 : 401, call.rejected,
+                      error.isEmpty() ? fallback : Message::text(error));
     });
 }
 
@@ -65,7 +70,9 @@ void KiviApi::transmit(const Call &call, const QString &bearer, bool mayRefresh)
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         const QJsonDocument document = QJsonDocument::fromJson(reply->readAll());
         if (status == 401 && mayRefresh) {
-            start(call, m_refresh, false);
+            Call again = call;
+            again.rejected = document;
+            start(again, m_refresh, false);
             return;
         }
         const bool ok = status >= 200 && status < 300;
