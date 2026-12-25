@@ -73,7 +73,7 @@ Item {
                 text: accountModel.oauthPending ? qsTr("Opening Google…") : qsTr("Continue with Google")
                 enabled: !accountModel.busy
                 focusPolicy: Qt.NoFocus
-                Material.roundedScale: theme.radius
+                Material.roundedScale: Material.FullScale
                 opacity: googleButton.enabled ? 1.0 : 0.6
                 onClicked: accountModel.signInWithGoogle()
                 background: Rectangle {
@@ -81,7 +81,7 @@ Item {
                            ? (theme.colors.sideRowHover || theme.colors.surface2)
                            : (theme.colors.surface2 || theme.background)
                     border.color: theme.colors.border2 || shell.muted
-                    radius: Math.min(12, theme.radius)
+                    radius: height / 2
                 }
                 contentItem: Item {
                     RowLayout {
@@ -116,7 +116,7 @@ Item {
                 flat: true
                 text: qsTr("Cancel sign-in")
                 focusPolicy: Qt.NoFocus
-                Material.roundedScale: theme.radius
+                Material.roundedScale: Corners.control
                 onClicked: accountModel.cancelGoogleSignIn()
             }
             RowLayout {
@@ -147,7 +147,17 @@ Item {
                 Accessible.name: qsTr("Email")
                 inputMethodHints: Qt.ImhEmailCharactersOnly | Qt.ImhNoAutoUppercase
                 enabled: !accountModel.busy
-                Material.roundedScale: theme.radius
+                Material.roundedScale: Material.FullScale
+                background: Rectangle {
+                    implicitWidth: 120
+                    implicitHeight: parent.Material.textFieldHeight
+                    color: theme.background
+                    border.width: 1
+                    border.color: parent.activeFocus
+                                   ? theme.accent
+                                   : (theme.colors.border1 || theme.colors.hairline || theme.colors.selection)
+                    radius: height / 2
+                }
                 onAccepted: {
                     if (signInPage.usePassword)
                         accountModel.signInWithPassword(emailField.text, passwordField.text);
@@ -168,7 +178,17 @@ Item {
                     Layout.fillWidth: true
                     placeholderText: qsTr("6-digit code")
                     enabled: !accountModel.busy
-                    Material.roundedScale: theme.radius
+                    Material.roundedScale: Material.FullScale
+                    background: Rectangle {
+                        implicitWidth: 120
+                        implicitHeight: parent.Material.textFieldHeight
+                        color: theme.background
+                        border.width: 1
+                        border.color: parent.activeFocus
+                                       ? theme.accent
+                                       : (theme.colors.border1 || theme.colors.hairline || theme.colors.selection)
+                        radius: height / 2
+                    }
                     onAccepted: accountModel.submitOtp(text)
                 }
                 PrimaryButton {
@@ -188,7 +208,17 @@ Item {
                 Accessible.name: qsTr("Password")
                 echoMode: TextInput.Password
                 enabled: !accountModel.busy
-                Material.roundedScale: theme.radius
+                Material.roundedScale: Material.FullScale
+                background: Rectangle {
+                    implicitWidth: 120
+                    implicitHeight: parent.Material.textFieldHeight
+                    color: theme.background
+                    border.width: 1
+                    border.color: parent.activeFocus
+                                   ? theme.accent
+                                   : (theme.colors.border1 || theme.colors.hairline || theme.colors.selection)
+                    radius: height / 2
+                }
                 onAccepted: accountModel.signInWithPassword(emailField.text, text)
             }
             PrimaryButton {
@@ -211,7 +241,7 @@ Item {
                 flat: true
                 text: signInPage.usePassword ? qsTr("Use email code") : qsTr("Use password instead")
                 focusPolicy: Qt.NoFocus
-                Material.roundedScale: theme.radius
+                Material.roundedScale: Corners.control
                 onClicked: signInPage.usePassword = !signInPage.usePassword
             }
             Label {
@@ -225,7 +255,7 @@ Item {
                 implicitHeight: signInError.implicitHeight + 20
                 color: "transparent"
                 border.color: shell.danger
-                radius: Math.min(4, theme.radius)
+                radius: Corners.row
 
                 RowLayout {
                     id: signInError
@@ -245,7 +275,7 @@ Item {
                         text: qsTr("Dismiss")
                         flat: true
                         focusPolicy: Qt.NoFocus
-                        Material.roundedScale: theme.radius
+                        Material.roundedScale: Corners.control
                         onClicked: serviceLink.clearError()
                     }
                 }

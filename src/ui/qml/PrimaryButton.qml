@@ -10,12 +10,12 @@ Button {
     implicitHeight: 40
     highlighted: true
     focusPolicy: Qt.NoFocus
-    Material.roundedScale: theme.radius
+    Material.roundedScale: Material.FullScale
 
     background: Rectangle {
         implicitWidth: 64
         implicitHeight: 40
-        radius: Math.min(8, Math.max(0, theme.radius))
+        radius: height / 2
         color: !control.enabled
                ? (theme.colors.sideRowSelected || theme.colors.border1)
                : control.down ? Qt.darker(theme.accent, 1.15) : theme.accent

@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
+import ".."
 
 Item {
     id: settingsPage
@@ -124,7 +125,7 @@ Item {
                     implicitHeight: generalContent.implicitHeight + 32
                     color: theme.colors.surface1 || theme.background
                     border.color: theme.colors.border1 || theme.colors.hairline || theme.colors.selection
-                    radius: Math.min(12, theme.radius)
+                    radius: Corners.row
 
                     ColumnLayout {
                         id: generalContent
@@ -165,7 +166,17 @@ Item {
                                 textRole: "label"
                                 valueRole: "value"
                                 currentIndex: shell.indexOfValue(settingsPage.languageOptions, settingsModel.languageHint)
-                                Material.roundedScale: theme.radius
+                                Material.roundedScale: Material.FullScale
+                                background: Rectangle {
+                                    implicitWidth: 120
+                                    implicitHeight: parent.Material.textFieldHeight
+                                    color: theme.background
+                                    border.width: 1
+                                    border.color: parent.activeFocus
+                                                   ? theme.accent
+                                                   : (theme.colors.border1 || theme.colors.hairline || theme.colors.selection)
+                                    radius: height / 2
+                                }
                                 onActivated: settingsModel.setLanguageHint(settingsPage.languageOptions[currentIndex].value)
                             }
                         }
@@ -201,7 +212,17 @@ Item {
                                 textRole: "label"
                                 valueRole: "value"
                                 currentIndex: shell.indexOfValue(settingsPage.styleOptions, settingsModel.stylePreset)
-                                Material.roundedScale: theme.radius
+                                Material.roundedScale: Material.FullScale
+                                background: Rectangle {
+                                    implicitWidth: 120
+                                    implicitHeight: parent.Material.textFieldHeight
+                                    color: theme.background
+                                    border.width: 1
+                                    border.color: parent.activeFocus
+                                                   ? theme.accent
+                                                   : (theme.colors.border1 || theme.colors.hairline || theme.colors.selection)
+                                    radius: height / 2
+                                }
                                 onActivated: settingsModel.setStylePreset(settingsPage.styleOptions[currentIndex].value)
                             }
                         }
@@ -237,7 +258,17 @@ Item {
                                 textRole: "label"
                                 valueRole: "value"
                                 currentIndex: shell.indexOfValue(settingsPage.appearanceOptions, settingsModel.appearance)
-                                Material.roundedScale: theme.radius
+                                Material.roundedScale: Material.FullScale
+                                background: Rectangle {
+                                    implicitWidth: 120
+                                    implicitHeight: parent.Material.textFieldHeight
+                                    color: theme.background
+                                    border.width: 1
+                                    border.color: parent.activeFocus
+                                                   ? theme.accent
+                                                   : (theme.colors.border1 || theme.colors.hairline || theme.colors.selection)
+                                    radius: height / 2
+                                }
                                 onActivated: settingsModel.setAppearance(settingsPage.appearanceOptions[currentIndex].value)
                             }
                         }
@@ -260,7 +291,7 @@ Item {
                     implicitHeight: dictationContent.implicitHeight + 32
                     color: theme.colors.surface1 || theme.background
                     border.color: theme.colors.border1 || theme.colors.hairline || theme.colors.selection
-                    radius: Math.min(12, theme.radius)
+                    radius: Corners.row
 
                     ColumnLayout {
                         id: dictationContent
@@ -303,7 +334,7 @@ Item {
                                     anchors.verticalCenter: parent.verticalCenter
                                     Accessible.name: qsTr("Auto-paste")
                                     checked: settingsModel.autoPaste
-                                    Material.roundedScale: theme.radius
+                                    Material.roundedScale: Material.FullScale
                                     onToggled: settingsModel.setAutoPaste(checked)
                                 }
                             }
@@ -342,7 +373,7 @@ Item {
                                     anchors.verticalCenter: parent.verticalCenter
                                     Accessible.name: qsTr("Voice send")
                                     checked: settingsModel.voiceSendEnabled
-                                    Material.roundedScale: theme.radius
+                                    Material.roundedScale: Material.FullScale
                                     onToggled: settingsModel.setVoiceSendEnabled(checked)
                                 }
                             }
@@ -383,7 +414,17 @@ Item {
                                     text: settingsModel.voiceSendTrigger
                                     maximumLength: 64
                                     placeholderText: qsTr("send")
-                                    Material.roundedScale: theme.radius
+                                    Material.roundedScale: Corners.control
+                                    background: Rectangle {
+                                        implicitWidth: 120
+                                        implicitHeight: parent.Material.textFieldHeight
+                                        color: theme.background
+                                        border.width: 1
+                                        border.color: parent.activeFocus
+                                                       ? theme.accent
+                                                       : (theme.colors.border1 || theme.colors.hairline || theme.colors.selection)
+                                        radius: Corners.control
+                                    }
                                     onEditingFinished: {
                                         settingsModel.setVoiceSendTrigger(text);
                                         text = settingsModel.voiceSendTrigger;
@@ -425,7 +466,7 @@ Item {
                                     anchors.verticalCenter: parent.verticalCenter
                                     Accessible.name: qsTr("Stop on trigger")
                                     checked: settingsModel.voiceSendAutoStop
-                                    Material.roundedScale: theme.radius
+                                    Material.roundedScale: Material.FullScale
                                     onToggled: settingsModel.setVoiceSendAutoStop(checked)
                                 }
                             }
@@ -464,7 +505,7 @@ Item {
                                     anchors.verticalCenter: parent.verticalCenter
                                     Accessible.name: qsTr("Press Enter")
                                     checked: settingsModel.voiceSendPressEnter
-                                    Material.roundedScale: theme.radius
+                                    Material.roundedScale: Material.FullScale
                                     onToggled: settingsModel.setVoiceSendPressEnter(checked)
                                 }
                             }
@@ -503,7 +544,7 @@ Item {
                                     anchors.verticalCenter: parent.verticalCenter
                                     Accessible.name: qsTr("Enter in terminals")
                                     checked: settingsModel.voiceSendAllowTerminals
-                                    Material.roundedScale: theme.radius
+                                    Material.roundedScale: Material.FullScale
                                     onToggled: settingsModel.setVoiceSendAllowTerminals(checked)
                                 }
                             }
@@ -542,7 +583,7 @@ Item {
                                     anchors.verticalCenter: parent.verticalCenter
                                     Accessible.name: qsTr("Allow unverified focus")
                                     checked: settingsModel.voiceSendAllowUnverifiedFocus
-                                    Material.roundedScale: theme.radius
+                                    Material.roundedScale: Material.FullScale
                                     onToggled: settingsModel.setVoiceSendAllowUnverifiedFocus(checked)
                                 }
                             }
@@ -581,7 +622,7 @@ Item {
                                     anchors.verticalCenter: parent.verticalCenter
                                     Accessible.name: qsTr("Screen context")
                                     checked: settingsModel.screenContext
-                                    Material.roundedScale: theme.radius
+                                    Material.roundedScale: Material.FullScale
                                     onToggled: settingsModel.setScreenContext(checked)
                                 }
                             }
@@ -620,7 +661,7 @@ Item {
                                     anchors.verticalCenter: parent.verticalCenter
                                     Accessible.name: qsTr("Incognito")
                                     checked: settingsModel.incognito
-                                    Material.roundedScale: theme.radius
+                                    Material.roundedScale: Material.FullScale
                                     onToggled: settingsModel.setIncognito(checked)
                                 }
                             }
@@ -669,7 +710,17 @@ Item {
                                         const parsed = parseInt(text, 10);
                                         return isNaN(parsed) ? settingsModel.idleTimeoutSecs : parsed;
                                     }
-                                    Material.roundedScale: theme.radius
+                                    Material.roundedScale: Material.FullScale
+                                    background: Rectangle {
+                                        implicitWidth: 120
+                                        implicitHeight: parent.Material.textFieldHeight
+                                        color: theme.background
+                                        border.width: 1
+                                        border.color: parent.activeFocus
+                                                       ? theme.accent
+                                                       : (theme.colors.border1 || theme.colors.hairline || theme.colors.selection)
+                                        radius: height / 2
+                                    }
                                     onValueModified: settingsModel.setIdleTimeoutSecs(value)
                                 }
                             }
@@ -716,7 +767,17 @@ Item {
                                         textRole: "label"
                                         valueRole: "name"
                                         currentIndex: settingsPage.audioDeviceIndex(settingsModel.inputDevice)
-                                        Material.roundedScale: theme.radius
+                                        Material.roundedScale: Material.FullScale
+                                        background: Rectangle {
+                                            implicitWidth: 120
+                                            implicitHeight: parent.Material.textFieldHeight
+                                            color: theme.background
+                                            border.width: 1
+                                            border.color: parent.activeFocus
+                                                           ? theme.accent
+                                                           : (theme.colors.border1 || theme.colors.hairline || theme.colors.selection)
+                                            radius: height / 2
+                                        }
                                         onActivated: settingsModel.setInputDevice(model[currentIndex].name)
                                     }
                                     Button {
@@ -724,7 +785,7 @@ Item {
                                         text: qsTr("Refresh")
                                         flat: true
                                         focusPolicy: Qt.NoFocus
-                                        Material.roundedScale: theme.radius
+                                        Material.roundedScale: Material.FullScale
                                         onClicked: settingsModel.refreshAudioDevices()
                                     }
                                 }
@@ -758,7 +819,7 @@ Item {
                     implicitHeight: pillContent.implicitHeight + 32
                     color: theme.colors.surface1 || theme.background
                     border.color: theme.colors.border1 || theme.colors.hairline || theme.colors.selection
-                    radius: Math.min(12, theme.radius)
+                    radius: Corners.row
 
                     ColumnLayout {
                         id: pillContent
@@ -800,7 +861,17 @@ Item {
                                 textRole: "label"
                                 valueRole: "value"
                                 currentIndex: shell.indexOfValue(settingsPage.pillVisibilityOptions, settingsModel.pillVisibility)
-                                Material.roundedScale: theme.radius
+                                Material.roundedScale: Material.FullScale
+                                background: Rectangle {
+                                    implicitWidth: 120
+                                    implicitHeight: parent.Material.textFieldHeight
+                                    color: theme.background
+                                    border.width: 1
+                                    border.color: parent.activeFocus
+                                                   ? theme.accent
+                                                   : (theme.colors.border1 || theme.colors.hairline || theme.colors.selection)
+                                    radius: height / 2
+                                }
                                 onActivated: settingsModel.setPillVisibility(settingsPage.pillVisibilityOptions[currentIndex].value)
                             }
                         }
@@ -837,7 +908,17 @@ Item {
                                 textRole: "label"
                                 valueRole: "value"
                                 currentIndex: shell.indexOfValue(settingsPage.pillPositionOptions, settingsModel.pillPosition)
-                                Material.roundedScale: theme.radius
+                                Material.roundedScale: Material.FullScale
+                                background: Rectangle {
+                                    implicitWidth: 120
+                                    implicitHeight: parent.Material.textFieldHeight
+                                    color: theme.background
+                                    border.width: 1
+                                    border.color: parent.activeFocus
+                                                   ? theme.accent
+                                                   : (theme.colors.border1 || theme.colors.hairline || theme.colors.selection)
+                                    radius: height / 2
+                                }
                                 onActivated: settingsModel.setPillPosition(settingsPage.pillPositionOptions[currentIndex].value)
                             }
                         }
@@ -911,7 +992,7 @@ Item {
                                     anchors.verticalCenter: parent.verticalCenter
                                     Accessible.name: qsTr("Sounds")
                                     checked: settingsModel.sounds
-                                    Material.roundedScale: theme.radius
+                                    Material.roundedScale: Material.FullScale
                                     onToggled: settingsModel.setSounds(checked)
                                 }
                             }
@@ -950,7 +1031,17 @@ Item {
                                 valueRole: "value"
                                 currentIndex: shell.indexOfValue(settingsPage.audioWhenDictatingOptions,
                                                                settingsModel.audioWhenDictating)
-                                Material.roundedScale: theme.radius
+                                Material.roundedScale: Material.FullScale
+                                background: Rectangle {
+                                    implicitWidth: 120
+                                    implicitHeight: parent.Material.textFieldHeight
+                                    color: theme.background
+                                    border.width: 1
+                                    border.color: parent.activeFocus
+                                                   ? theme.accent
+                                                   : (theme.colors.border1 || theme.colors.hairline || theme.colors.selection)
+                                    radius: height / 2
+                                }
                                 onActivated: settingsModel.setAudioWhenDictating(
                                                  settingsPage.audioWhenDictatingOptions[currentIndex].value)
                             }
@@ -976,7 +1067,7 @@ Item {
                     implicitHeight: privacyContent.implicitHeight + 32
                     color: theme.colors.surface1 || theme.background
                     border.color: theme.colors.border1 || theme.colors.hairline || theme.colors.selection
-                    radius: Math.min(12, theme.radius)
+                    radius: Corners.row
 
                     ColumnLayout {
                         id: privacyContent
@@ -1020,7 +1111,7 @@ Item {
                                     anchors.verticalCenter: parent.verticalCenter
                                     Accessible.name: qsTr("Clipboard history")
                                     checked: settingsModel.clipboardHistory
-                                    Material.roundedScale: theme.radius
+                                    Material.roundedScale: Material.FullScale
                                     onToggled: settingsModel.setClipboardHistory(checked)
                                 }
                             }
@@ -1060,7 +1151,7 @@ Item {
                                     anchors.verticalCenter: parent.verticalCenter
                                     Accessible.name: qsTr("Retry failed dictations")
                                     checked: settingsModel.retainFailedTakeAudio
-                                    Material.roundedScale: theme.radius
+                                    Material.roundedScale: Material.FullScale
                                     onToggled: settingsModel.setRetainFailedTakeAudio(checked)
                                 }
                             }
@@ -1074,7 +1165,7 @@ Item {
                             implicitHeight: privacyLocalWarningLabel.implicitHeight + 20
                             color: "transparent"
                             border.color: shell.danger
-                            radius: Math.min(8, theme.radius)
+                            radius: Corners.control
 
                             Label {
                                 id: privacyLocalWarningLabel
@@ -1110,7 +1201,7 @@ Item {
                                 implicitHeight: privacyErrorContent.implicitHeight + 20
                                 color: "transparent"
                                 border.color: shell.danger
-                                radius: Math.min(8, theme.radius)
+                                radius: Corners.control
 
                                 RowLayout {
                                     id: privacyErrorContent
@@ -1130,7 +1221,7 @@ Item {
                                         text: qsTr("Retry")
                                         flat: true
                                         focusPolicy: Qt.NoFocus
-                                        Material.roundedScale: theme.radius
+                                        Material.roundedScale: Material.FullScale
                                         onClicked: privacyModel.refresh()
                                     }
                                 }
@@ -1152,7 +1243,7 @@ Item {
                                 implicitHeight: zdrBannerLabel.implicitHeight + 24
                                 color: theme.colors.accentWash || theme.colors.surface2 || theme.background
                                 border.color: theme.accent
-                                radius: Math.min(10, theme.radius)
+                                radius: Corners.row
 
                                 Label {
                                     id: zdrBannerLabel
@@ -1206,7 +1297,7 @@ Item {
                                         Accessible.name: qsTr("Keep my memory on this device only")
                                         checked: !privacyModel.dataRetentionEnabled || privacyModel.orgEnforceZdr
                                         enabled: privacyModel.loaded && !privacyModel.loading && !privacyModel.orgEnforceZdr
-                                        Material.roundedScale: theme.radius
+                                        Material.roundedScale: Material.FullScale
                                         onToggled: privacyModel.setDataRetention(!checked)
                                     }
                                 }
@@ -1256,7 +1347,7 @@ Item {
                                         text: qsTr("Cancel deletion")
                                         enabled: privacyModel.loaded && !privacyModel.loading
                                         focusPolicy: Qt.NoFocus
-                                        Material.roundedScale: theme.radius
+                                        Material.roundedScale: Material.FullScale
                                         onClicked: privacyModel.cancelDeletion()
                                     }
                                     Button {
@@ -1269,7 +1360,7 @@ Item {
                                         text: qsTr("Schedule deletion…")
                                         enabled: privacyModel.loaded && !privacyModel.loading
                                         focusPolicy: Qt.NoFocus
-                                        Material.roundedScale: theme.radius
+                                        Material.roundedScale: Material.FullScale
                                         onClicked: shell.confirm({
                                             title: qsTr("Delete my dictation data?"),
                                             body: qsTr("Kivi schedules your dictation data for deletion from Sarvam's servers in 7 days. You can cancel until then."),
@@ -1324,7 +1415,7 @@ Item {
                                         checked: privacyModel.orgTrainingOptOut || privacyModel.orgEnforceZdr
                                         enabled: privacyModel.loaded && !privacyModel.loading && privacyModel.orgRoleKnown
                                                  && privacyModel.orgPolicyKnown && privacyModel.orgCanEdit && !privacyModel.orgEnforceZdr
-                                        Material.roundedScale: theme.radius
+                                        Material.roundedScale: Material.FullScale
                                         onToggled: privacyModel.setOrgTrainingOptOut(checked)
                                     }
                                 }
@@ -1367,7 +1458,7 @@ Item {
                                         checked: privacyModel.orgEnforceZdr
                                         enabled: privacyModel.loaded && !privacyModel.loading && privacyModel.orgRoleKnown
                                                  && privacyModel.orgPolicyKnown && privacyModel.orgCanEdit
-                                        Material.roundedScale: theme.radius
+                                        Material.roundedScale: Material.FullScale
                                         onToggled: privacyModel.setOrgEnforceZdr(checked)
                                     }
                                 }
@@ -1381,7 +1472,7 @@ Item {
                                     text: qsTr("Privacy policy")
                                     flat: true
                                     focusPolicy: Qt.NoFocus
-                                    Material.roundedScale: theme.radius
+                                    Material.roundedScale: Material.FullScale
                                     onClicked: Qt.openUrlExternally("https://heykivi.ai/privacy")
                                 }
                                 Item { Layout.fillWidth: true }
@@ -1412,7 +1503,7 @@ Item {
                         flat: true
                         enabled: accountModel.signedIn && settingsPage.planUsage.loading !== true
                         focusPolicy: Qt.NoFocus
-                        Material.roundedScale: theme.radius
+                        Material.roundedScale: Material.FullScale
                         onClicked: usageModel.refresh()
                     }
                 }
@@ -1422,7 +1513,7 @@ Item {
                     implicitHeight: planContent.implicitHeight + 32
                     color: theme.colors.surface1 || theme.background
                     border.color: theme.colors.border1 || theme.colors.hairline || theme.colors.selection
-                    radius: Math.min(12, theme.radius)
+                    radius: Corners.dialog
 
                     ColumnLayout {
                         id: planContent
@@ -1498,12 +1589,12 @@ Item {
                                 visible: settingsPage.planUsage.hasLimit === true
                                 Layout.fillWidth: true
                                 Layout.preferredHeight: 6
-                                radius: 3
+                                radius: height / 2
                                 color: theme.colors.border1 || theme.colors.selection
                                 Rectangle {
                                     width: parent.width * Math.max(0, Math.min(1, Number(settingsPage.planUsage.fraction || 0)))
                                     height: parent.height
-                                    radius: 3
+                                    radius: height / 2
                                     color: settingsPage.planUsage.high === true
                                            ? shell.danger
                                            : (theme.colors.accentText || theme.accent)
@@ -1599,7 +1690,7 @@ Item {
                     implicitHeight: accountRow.implicitHeight + 32
                     color: theme.colors.surface1 || theme.background
                     border.color: theme.colors.border1 || theme.colors.hairline || theme.colors.selection
-                    radius: Math.min(12, theme.radius)
+                    radius: Corners.dialog
 
                     RowLayout {
                         id: accountRow
@@ -1654,7 +1745,7 @@ Item {
                             flat: true
                             enabled: accountModel.signedIn
                             focusPolicy: Qt.NoFocus
-                            Material.roundedScale: theme.radius
+                            Material.roundedScale: Material.FullScale
                             onClicked: accountModel.signOut()
                         }
                     }

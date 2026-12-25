@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
+import ".."
 
 Item {
     id: memoryPage
@@ -58,7 +59,7 @@ Item {
                 implicitHeight: signedOutMemory.implicitHeight + 48
                 color: theme.colors.surface1 || theme.background
                 border.color: theme.colors.border1 || theme.colors.hairline || theme.colors.selection
-                radius: Math.min(12, theme.radius)
+                radius: Corners.panel
 
                 ColumnLayout {
                     id: signedOutMemory
@@ -102,7 +103,7 @@ Item {
                     implicitHeight: memoryErrorRow.implicitHeight + 20
                     color: "transparent"
                     border.color: shell.danger
-                    radius: Math.min(8, theme.radius)
+                    radius: Corners.row
                     RowLayout {
                         id: memoryErrorRow
                         anchors.left: parent.left
@@ -121,7 +122,7 @@ Item {
                             text: qsTr("Reload")
                             flat: true
                             focusPolicy: Qt.NoFocus
-                            Material.roundedScale: theme.radius
+                            Material.roundedScale: Material.FullScale
                             onClicked: memoryModel.refresh()
                         }
                     }
@@ -168,7 +169,7 @@ Item {
                         implicitHeight: memoryCardColumn.implicitHeight + 32
                         color: theme.colors.surface1 || theme.background
                         border.color: theme.colors.border1 || theme.colors.hairline || theme.colors.selection
-                        radius: Math.min(12, theme.radius)
+                        radius: Corners.row
 
                         ColumnLayout {
                             id: memoryCardColumn
@@ -192,7 +193,7 @@ Item {
                                     text: qsTr("Forget")
                                     flat: true
                                     focusPolicy: Qt.NoFocus
-                                    Material.roundedScale: theme.radius
+                                    Material.roundedScale: Material.FullScale
                                     onClicked: memoryPage.confirmForget(modelData.id || "")
                                 }
                             }
@@ -234,7 +235,7 @@ Item {
                                 Switch {
                                     checked: modelData.learningEnabled === true
                                     enabled: !memoryModel.loading && !modelData.readOnly
-                                    Material.roundedScale: theme.radius
+                                    Material.roundedScale: Material.FullScale
                                     onToggled: memoryModel.setLearning(modelData.id || "", checked)
                                 }
                             }
@@ -259,7 +260,7 @@ Item {
                             implicitHeight: tombstoneRow.implicitHeight + 24
                             color: theme.colors.surface1 || theme.background
                             border.color: theme.colors.border1 || theme.colors.hairline || theme.colors.selection
-                            radius: Math.min(12, theme.radius)
+                            radius: Corners.row
                             RowLayout {
                                 id: tombstoneRow
                                 anchors.left: parent.left
@@ -287,7 +288,7 @@ Item {
                                     flat: true
                                     enabled: !memoryModel.loading
                                     focusPolicy: Qt.NoFocus
-                                    Material.roundedScale: theme.radius
+                                    Material.roundedScale: Material.FullScale
                                     onClicked: memoryModel.restore(modelData.id || "")
                                 }
                             }

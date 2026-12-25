@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
+import ".."
 
 Item {
     id: clipboardPage
@@ -118,7 +119,7 @@ Item {
                     text: qsTr("Refresh")
                     flat: true
                     focusPolicy: Qt.NoFocus
-                    Material.roundedScale: theme.radius
+                    Material.roundedScale: Material.FullScale
                     onClicked: clipboardModel.refresh()
                 }
                 Button {
@@ -128,7 +129,7 @@ Item {
                     flat: true
                     enabled: clipboardPage.historyEnabled && clipboardModel.rows.length > 0
                     focusPolicy: Qt.NoFocus
-                    Material.roundedScale: theme.radius
+                    Material.roundedScale: Corners.key
                     onClicked: shell.confirm({
                         title: qsTr("Clear all clipboard history?"),
                         body: qsTr("This forgets every saved clip from this computer."),
@@ -157,7 +158,17 @@ Item {
                 Layout.maximumWidth: 420
                 placeholderText: qsTr("Search clipboard")
                 Accessible.name: qsTr("Search clipboard")
-                Material.roundedScale: theme.radius
+                Material.roundedScale: Corners.control
+                background: Rectangle {
+                    implicitWidth: 120
+                    implicitHeight: parent.Material.textFieldHeight
+                    color: theme.background
+                    border.width: 1
+                    border.color: parent.activeFocus
+                                   ? theme.accent
+                                   : (theme.colors.border1 || theme.colors.hairline || theme.colors.selection)
+                    radius: Corners.control
+                }
                 onTextEdited: clipboardPage.query = text
                 onAccepted: clipboardPage.query = text
             }
@@ -175,7 +186,7 @@ Item {
                     highlighted: clipboardPage.filter === "all"
                     flat: true
                     focusPolicy: Qt.NoFocus
-                    Material.roundedScale: theme.radius
+                    Material.roundedScale: Material.FullScale
                     onClicked: clipboardPage.filter = "all"
                 }
                 Button {
@@ -186,7 +197,7 @@ Item {
                     highlighted: clipboardPage.filter === "kivi"
                     flat: true
                     focusPolicy: Qt.NoFocus
-                    Material.roundedScale: theme.radius
+                    Material.roundedScale: Material.FullScale
                     onClicked: clipboardPage.filter = "kivi"
                 }
                 Button {
@@ -197,7 +208,7 @@ Item {
                     highlighted: clipboardPage.filter === "general"
                     flat: true
                     focusPolicy: Qt.NoFocus
-                    Material.roundedScale: theme.radius
+                    Material.roundedScale: Material.FullScale
                     onClicked: clipboardPage.filter = "general"
                 }
             }
@@ -210,7 +221,7 @@ Item {
                 implicitHeight: clipboardSignedOutContent.implicitHeight + 64
                 color: theme.colors.surface1 || theme.background
                 border.color: theme.colors.border1 || theme.colors.hairline || theme.colors.selection
-                radius: Math.min(12, theme.radius)
+                radius: Corners.panel
 
                 ColumnLayout {
                     id: clipboardSignedOutContent
@@ -252,7 +263,7 @@ Item {
                 implicitHeight: clipboardDisabledContent.implicitHeight + 64
                 color: theme.colors.surface1 || theme.background
                 border.color: theme.colors.border1 || theme.colors.hairline || theme.colors.selection
-                radius: Math.min(12, theme.radius)
+                radius: Corners.panel
 
                 ColumnLayout {
                     id: clipboardDisabledContent
@@ -285,7 +296,7 @@ Item {
                         text: qsTr("Open settings")
                         flat: true
                         focusPolicy: Qt.NoFocus
-                        Material.roundedScale: theme.radius
+                        Material.roundedScale: Corners.control
                         onClicked: shell.page = 2
                     }
                 }
@@ -312,7 +323,7 @@ Item {
                 implicitHeight: clipboardEmptyContent.implicitHeight + 64
                 color: theme.colors.surface1 || theme.background
                 border.color: theme.colors.border1 || theme.colors.hairline || theme.colors.selection
-                radius: Math.min(12, theme.radius)
+                radius: Corners.panel
 
                 ColumnLayout {
                     id: clipboardEmptyContent
@@ -349,7 +360,7 @@ Item {
                         text: qsTr("Clear search")
                         flat: true
                         focusPolicy: Qt.NoFocus
-                        Material.roundedScale: theme.radius
+                        Material.roundedScale: Material.FullScale
                         onClicked: {
                             clipboardSearchField.text = "";
                             clipboardPage.query = "";
@@ -374,12 +385,12 @@ Item {
                         Layout.fillWidth: true
                         implicitHeight: clipboardRowContent.implicitHeight + 24
                         focusPolicy: Qt.NoFocus
-                        Material.roundedScale: theme.radius
+                        Material.roundedScale: Corners.control
                         Accessible.name: qsTr("Copy clip: %1").arg(clipboardPage.clipboardPreview(modelData.text))
                         background: Rectangle {
                             color: theme.colors.surface1 || theme.background
                             border.color: theme.colors.border1 || theme.colors.selection
-                            radius: Math.min(8, theme.radius)
+                            radius: Corners.control
                         }
                         contentItem: ColumnLayout {
                             id: clipboardRowContent
@@ -433,7 +444,7 @@ Item {
                         text: qsTr("Forget")
                         flat: true
                         focusPolicy: Qt.NoFocus
-                        Material.roundedScale: theme.radius
+                        Material.roundedScale: Corners.control
                         Accessible.name: qsTr("Forget clip: %1").arg(clipboardPage.clipboardPreview(modelData.text))
                         onClicked: clipboardPage.requestForget(modelData)
                     }

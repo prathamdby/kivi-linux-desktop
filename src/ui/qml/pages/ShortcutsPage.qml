@@ -119,7 +119,7 @@ Item {
                 implicitHeight: signedOutShortcuts.implicitHeight + 48
                 color: theme.colors.surface1 || theme.background
                 border.color: theme.colors.border1 || theme.colors.hairline || theme.colors.selection
-                radius: Math.min(12, theme.radius)
+                radius: Corners.panel
 
                 ColumnLayout {
                     id: signedOutShortcuts
@@ -164,7 +164,7 @@ Item {
                     implicitHeight: shortcutsErrorRow.implicitHeight + 20
                     color: "transparent"
                     border.color: shell.danger
-                    radius: Math.min(8, theme.radius)
+                    radius: Corners.row
 
                     RowLayout {
                         id: shortcutsErrorRow
@@ -185,7 +185,7 @@ Item {
                             text: qsTr("Reload")
                             flat: true
                             focusPolicy: Qt.NoFocus
-                            Material.roundedScale: theme.radius
+                            Material.roundedScale: Material.FullScale
                             onClicked: shortcutsModel.refresh()
                         }
                     }
@@ -196,7 +196,7 @@ Item {
                     implicitHeight: shortcutFormColumn.implicitHeight + 32
                     color: theme.colors.surface1 || theme.background
                     border.color: theme.colors.border1 || theme.colors.hairline || theme.colors.selection
-                    radius: Math.min(12, theme.radius)
+                    radius: Corners.dialog
 
                     ColumnLayout {
                         id: shortcutFormColumn
@@ -228,7 +228,17 @@ Item {
                                 maximumLength: 120
                                 enabled: !shortcutsModel.loading
                                 Accessible.name: qsTr("Trigger")
-                                Material.roundedScale: theme.radius
+                                Material.roundedScale: Corners.control
+                                background: Rectangle {
+                                    implicitWidth: 120
+                                    implicitHeight: parent.Material.textFieldHeight
+                                    color: theme.background
+                                    border.width: 1
+                                    border.color: parent.activeFocus
+                                                   ? theme.accent
+                                                   : (theme.colors.border1 || theme.colors.hairline || theme.colors.selection)
+                                    radius: Corners.control
+                                }
                             }
                         }
                         ColumnLayout {
@@ -247,7 +257,17 @@ Item {
                                 wrapMode: TextEdit.Wrap
                                 enabled: !shortcutsModel.loading
                                 Accessible.name: qsTr("Replacement")
-                                Material.roundedScale: theme.radius
+                                Material.roundedScale: Corners.row
+                                background: Rectangle {
+                                    implicitWidth: 120
+                                    implicitHeight: parent.Material.textFieldHeight
+                                    color: theme.background
+                                    border.width: 1
+                                    border.color: parent.activeFocus
+                                                   ? theme.accent
+                                                   : (theme.colors.border1 || theme.colors.hairline || theme.colors.selection)
+                                    radius: Corners.row
+                                }
                                 Keys.onTabPressed: function(event) {
                                     nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason);
                                     event.accepted = true;
@@ -273,7 +293,17 @@ Item {
                                 maximumLength: 1000
                                 enabled: !shortcutsModel.loading
                                 Accessible.name: qsTr("Description (optional)")
-                                Material.roundedScale: theme.radius
+                                Material.roundedScale: Corners.control
+                                background: Rectangle {
+                                    implicitWidth: 120
+                                    implicitHeight: parent.Material.textFieldHeight
+                                    color: theme.background
+                                    border.width: 1
+                                    border.color: parent.activeFocus
+                                                   ? theme.accent
+                                                   : (theme.colors.border1 || theme.colors.hairline || theme.colors.selection)
+                                    radius: Corners.control
+                                }
                                 onAccepted: shortcutsPage.submitForm()
                             }
                         }
@@ -303,7 +333,7 @@ Item {
                                 text: qsTr("Cancel")
                                 flat: true
                                 focusPolicy: Qt.NoFocus
-                                Material.roundedScale: theme.radius
+                                Material.roundedScale: Material.FullScale
                                 onClicked: shortcutsPage.resetForm()
                             }
                             PrimaryButton {
@@ -374,7 +404,7 @@ Item {
                         implicitHeight: shortcutCardColumn.implicitHeight + 32
                         color: theme.colors.surface1 || theme.background
                         border.color: theme.colors.border1 || theme.colors.hairline || theme.colors.selection
-                        radius: Math.min(12, theme.radius)
+                        radius: Corners.row
 
                         ColumnLayout {
                             id: shortcutCardColumn
@@ -397,14 +427,14 @@ Item {
                                     text: qsTr("Edit")
                                     flat: true
                                     focusPolicy: Qt.NoFocus
-                                    Material.roundedScale: theme.radius
+                                    Material.roundedScale: Corners.control
                                     onClicked: shortcutsPage.beginEdit(modelData)
                                 }
                                 Button {
                                     text: qsTr("Delete")
                                     flat: true
                                     focusPolicy: Qt.NoFocus
-                                    Material.roundedScale: theme.radius
+                                    Material.roundedScale: Corners.control
                                     onClicked: shortcutsPage.confirmDelete(modelData.id || "")
                                 }
                             }

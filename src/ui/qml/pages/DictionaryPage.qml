@@ -175,7 +175,7 @@ Item {
                 implicitHeight: signedOutDictionary.implicitHeight + 48
                 color: theme.colors.surface1 || theme.background
                 border.color: theme.colors.border1 || theme.colors.hairline || theme.colors.selection
-                radius: Math.min(12, theme.radius)
+                radius: Corners.panel
 
                 ColumnLayout {
                     id: signedOutDictionary
@@ -219,7 +219,7 @@ Item {
                     implicitHeight: dictionaryErrorRow.implicitHeight + 20
                     color: "transparent"
                     border.color: shell.danger
-                    radius: Math.min(8, theme.radius)
+                    radius: Corners.row
                     RowLayout {
                         id: dictionaryErrorRow
                         anchors.left: parent.left
@@ -238,7 +238,7 @@ Item {
                             text: qsTr("Reload")
                             flat: true
                             focusPolicy: Qt.NoFocus
-                            Material.roundedScale: theme.radius
+                            Material.roundedScale: Material.FullScale
                             onClicked: dictionaryModel.refresh()
                         }
                     }
@@ -249,7 +249,7 @@ Item {
                     implicitHeight: dictionaryFormColumn.implicitHeight + 32
                     color: theme.colors.surface1 || theme.background
                     border.color: theme.colors.border1 || theme.colors.hairline || theme.colors.selection
-                    radius: Math.min(12, theme.radius)
+                    radius: Corners.frame
 
                     ColumnLayout {
                         id: dictionaryFormColumn
@@ -280,7 +280,17 @@ Item {
                                 placeholderText: qsTr("How Kivi should spell it")
                                 enabled: !dictionaryModel.loading
                                 Accessible.name: qsTr("Word or name")
-                                Material.roundedScale: theme.radius
+                                Material.roundedScale: Corners.control
+                                background: Rectangle {
+                                    implicitWidth: 120
+                                    implicitHeight: parent.Material.textFieldHeight
+                                    color: theme.background
+                                    border.width: 1
+                                    border.color: parent.activeFocus
+                                                   ? theme.accent
+                                                   : (theme.colors.border1 || theme.colors.hairline || theme.colors.selection)
+                                    radius: Corners.control
+                                }
                             }
                         }
                         ColumnLayout {
@@ -297,7 +307,17 @@ Item {
                                 placeholderText: qsTr("What it means or where it comes from")
                                 enabled: !dictionaryModel.loading
                                 Accessible.name: qsTr("Note (optional)")
-                                Material.roundedScale: theme.radius
+                                Material.roundedScale: Corners.control
+                                background: Rectangle {
+                                    implicitWidth: 120
+                                    implicitHeight: parent.Material.textFieldHeight
+                                    color: theme.background
+                                    border.width: 1
+                                    border.color: parent.activeFocus
+                                                   ? theme.accent
+                                                   : (theme.colors.border1 || theme.colors.hairline || theme.colors.selection)
+                                    radius: Corners.control
+                                }
                             }
                         }
                         ColumnLayout {
@@ -317,7 +337,17 @@ Item {
                                 valueRole: "value"
                                 enabled: !dictionaryModel.loading
                                 Accessible.name: qsTr("Category")
-                                Material.roundedScale: theme.radius
+                                Material.roundedScale: Material.FullScale
+                                background: Rectangle {
+                                    implicitWidth: 120
+                                    implicitHeight: parent.Material.textFieldHeight
+                                    color: theme.background
+                                    border.width: 1
+                                    border.color: parent.activeFocus
+                                                   ? theme.accent
+                                                   : (theme.colors.border1 || theme.colors.hairline || theme.colors.selection)
+                                    radius: height / 2
+                                }
                             }
                         }
                         Label {
@@ -367,7 +397,7 @@ Item {
                                         text: qsTr("Remove")
                                         flat: true
                                         focusPolicy: Qt.NoFocus
-                                        Material.roundedScale: theme.radius
+                                        Material.roundedScale: Material.FullScale
                                         onClicked: dictionaryPage.removeAlias(modelData.id)
                                     }
                                 }
@@ -382,7 +412,17 @@ Item {
                                     placeholderText: qsTr("A misheard form")
                                     enabled: !dictionaryModel.loading
                                     Accessible.name: qsTr("A misheard form")
-                                    Material.roundedScale: theme.radius
+                                    Material.roundedScale: Corners.control
+                                    background: Rectangle {
+                                        implicitWidth: 120
+                                        implicitHeight: parent.Material.textFieldHeight
+                                        color: theme.background
+                                        border.width: 1
+                                        border.color: parent.activeFocus
+                                                       ? theme.accent
+                                                       : (theme.colors.border1 || theme.colors.hairline || theme.colors.selection)
+                                        radius: Corners.control
+                                    }
                                     onAccepted: dictionaryPage.editingId !== ""
                                                 ? dictionaryPage.addAlias()
                                                 : dictionaryPage.submitForm()
@@ -394,7 +434,7 @@ Item {
                                     enabled: !dictionaryModel.loading
                                     flat: true
                                     focusPolicy: Qt.NoFocus
-                                    Material.roundedScale: theme.radius
+                                    Material.roundedScale: Material.FullScale
                                     onClicked: dictionaryPage.addAlias()
                                 }
                             }
@@ -409,7 +449,7 @@ Item {
                                 text: qsTr("Cancel")
                                 flat: true
                                 focusPolicy: Qt.NoFocus
-                                Material.roundedScale: theme.radius
+                                Material.roundedScale: Material.FullScale
                                 onClicked: dictionaryPage.resetForm()
                             }
                             PrimaryButton {
@@ -466,7 +506,7 @@ Item {
                         implicitHeight: dictionaryCardColumn.implicitHeight + 32
                         color: theme.colors.surface1 || theme.background
                         border.color: theme.colors.border1 || theme.colors.hairline || theme.colors.selection
-                        radius: Math.min(12, theme.radius)
+                        radius: Corners.row
 
                         ColumnLayout {
                             id: dictionaryCardColumn
@@ -490,7 +530,7 @@ Item {
                                     text: qsTr("Edit")
                                     flat: true
                                     focusPolicy: Qt.NoFocus
-                                    Material.roundedScale: theme.radius
+                                    Material.roundedScale: Corners.control
                                     onClicked: dictionaryPage.beginEdit(modelData)
                                 }
                                 Button {
@@ -498,7 +538,7 @@ Item {
                                     text: qsTr("Delete")
                                     flat: true
                                     focusPolicy: Qt.NoFocus
-                                    Material.roundedScale: theme.radius
+                                    Material.roundedScale: Material.FullScale
                                     onClicked: dictionaryPage.confirmDelete(modelData.id || "")
                                 }
                             }

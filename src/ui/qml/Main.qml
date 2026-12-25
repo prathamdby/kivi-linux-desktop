@@ -4,6 +4,7 @@ import QtQuick.Controls.Material
 import QtQuick.Layouts
 import "components"
 import "pages"
+import "."
 
 ApplicationWindow {
     id: win
@@ -204,7 +205,7 @@ ApplicationWindow {
         implicitHeight: outdatedLabel.implicitHeight + 20
         color: theme.colors.surface1 || theme.background
         border.color: win.danger
-        radius: Math.min(10, theme.radius)
+        radius: Corners.row
 
         Label {
             id: outdatedLabel

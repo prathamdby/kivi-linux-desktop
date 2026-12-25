@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
+import ".."
 
 Rectangle {
     required property var shell
@@ -61,7 +62,7 @@ Rectangle {
                 objectName: modelData.name
                 Layout.fillWidth: true
                 implicitHeight: 36
-                radius: Math.min(8, theme.radius)
+                radius: Corners.row
                 color: shell.page === modelData.page
                        ? (theme.colors.sideRowSelected || theme.colors.selection)
                        : (navMouse.containsMouse
@@ -99,10 +100,10 @@ Rectangle {
             flat: true
             focusPolicy: Qt.NoFocus
             text: qsTr("Incognito · Turn off")
-            Material.roundedScale: theme.radius
+            Material.roundedScale: Corners.control
             background: Rectangle {
                 color: theme.colors.sideRowSelected || theme.colors.selection
-                radius: Math.min(8, theme.radius)
+                radius: Corners.control
             }
             contentItem: Label {
                 text: incognitoChip.text
@@ -134,7 +135,7 @@ Rectangle {
                 implicitHeight: 6
                 Layout.preferredWidth: 6
                 Layout.preferredHeight: 6
-                radius: 3
+                radius: height / 2
                 color: serviceLink.connected
                        ? (theme.colors.success || theme.colors.green || theme.accent)
                        : (theme.colors.border2 || shell.muted)
@@ -182,12 +183,12 @@ Rectangle {
                 Rectangle {
                     Layout.fillWidth: true
                     Layout.preferredHeight: 4
-                    radius: 2
+                    radius: height / 2
                     color: theme.colors.border1 || theme.colors.selection
                     Rectangle {
                         width: parent.width * Math.max(0, Math.min(1, Number(usageModel.planUsage.fraction || 0)))
                         height: parent.height
-                        radius: 2
+                        radius: height / 2
                         color: usageModel.planUsage.high === true
                                ? (theme.colors.danger || theme.colors.error || theme.accent)
                                : theme.accent

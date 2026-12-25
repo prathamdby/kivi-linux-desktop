@@ -1,4 +1,5 @@
 import QtQuick
+import "."
 
 // Small keycap used where the interface explains a real shortcut.
 Rectangle {
@@ -10,7 +11,7 @@ Rectangle {
     color: theme.colors.surface2 || theme.background
     border.width: 1
     border.color: theme.colors.border1 || theme.colors.hairline || theme.colors.selection
-    radius: Math.min(6, theme.radius)
+    radius: Corners.key
 
     Text {
         id: keyLabel

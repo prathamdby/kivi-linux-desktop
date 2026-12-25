@@ -15,12 +15,12 @@ Dialog {
     modal: true
     focus: true
     title: confirmDialog.request && confirmDialog.request.title ? confirmDialog.request.title : ""
-    Material.roundedScale: theme.radius
+    Material.roundedScale: Corners.dialog
     background: Rectangle {
         color: theme.colors.surface1 || theme.background
         border.color: theme.colors.border1 || theme.colors.hairline || theme.colors.selection
         border.width: 1
-        radius: Math.min(14, theme.radius)
+        radius: Corners.dialog
     }
     contentItem: ColumnLayout {
         spacing: 18
@@ -40,7 +40,7 @@ Dialog {
                 text: qsTr("Cancel")
                 flat: true
                 focusPolicy: Qt.NoFocus
-                Material.roundedScale: theme.radius
+                Material.roundedScale: Material.FullScale
                 onClicked: confirmDialog.reject()
             }
             PrimaryButton {

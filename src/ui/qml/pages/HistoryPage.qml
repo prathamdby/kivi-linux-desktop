@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
+import ".."
 
 Item {
     id: historyPage
@@ -48,7 +49,7 @@ Item {
                 text: qsTr("Refresh")
                 flat: true
                 focusPolicy: Qt.NoFocus
-                Material.roundedScale: theme.radius
+                Material.roundedScale: Material.FullScale
                 onClicked: historyModel.refresh()
             }
             Button {
@@ -59,7 +60,7 @@ Item {
                 })
                 enabled: !recordModel.retrying
                 focusPolicy: Qt.NoFocus
-                Material.roundedScale: theme.radius
+                Material.roundedScale: Material.FullScale
                 onClicked: historyModel.retryAll()
             }
             Label {
@@ -73,7 +74,7 @@ Item {
                 flat: true
                 enabled: historyModel.items.length > 0
                 focusPolicy: Qt.NoFocus
-                Material.roundedScale: theme.radius
+                Material.roundedScale: Corners.control
                 onClicked: shell.confirm({
                     title: qsTr("Clear all history?"),
                     body: qsTr("This removes every saved dictation from this computer."),
@@ -90,7 +91,17 @@ Item {
             Layout.maximumWidth: 420
             placeholderText: qsTr("Search history")
             Accessible.name: qsTr("Search history")
-            Material.roundedScale: theme.radius
+            Material.roundedScale: Material.FullScale
+            background: Rectangle {
+                implicitWidth: 120
+                implicitHeight: parent.Material.textFieldHeight
+                color: theme.background
+                border.width: 1
+                border.color: parent.activeFocus
+                               ? theme.accent
+                               : (theme.colors.border1 || theme.colors.hairline || theme.colors.selection)
+                radius: height / 2
+            }
             onTextEdited: historyModel.search(text)
             onAccepted: historyModel.search(text)
         }
@@ -148,7 +159,7 @@ Item {
                 height: historyContent.implicitHeight + 32
                 color: theme.colors.surface1 || theme.background
                 border.color: theme.colors.border1 || theme.colors.selection
-                radius: Math.min(4, theme.radius)
+                radius: Corners.row
 
                 ColumnLayout {
                     id: historyContent
@@ -199,7 +210,7 @@ Item {
                             visible: accountModel.signedIn && modelData.canRetry === true
                             enabled: !recordModel.retrying
                             focusPolicy: Qt.NoFocus
-                            Material.roundedScale: theme.radius
+                            Material.roundedScale: Material.FullScale
                             onClicked: historyModel.retry(modelData.id)
                         }
                         Button {
@@ -207,14 +218,14 @@ Item {
                             flat: true
                             enabled: modelData.formatted_text !== "" || modelData.raw_text !== ""
                             focusPolicy: Qt.NoFocus
-                            Material.roundedScale: theme.radius
+                            Material.roundedScale: Material.FullScale
                             onClicked: clipboardModel.copyText(modelData.formatted_text !== "" ? modelData.formatted_text : modelData.raw_text)
                         }
                         Button {
                             text: qsTr("Delete")
                             flat: true
                             focusPolicy: Qt.NoFocus
-                            Material.roundedScale: theme.radius
+                            Material.roundedScale: Corners.control
                             onClicked: historyPage.confirmDelete(modelData.id || "")
                         }
                     }

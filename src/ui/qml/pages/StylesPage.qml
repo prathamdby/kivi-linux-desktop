@@ -287,7 +287,7 @@ Item {
                 implicitHeight: signedOutStyles.implicitHeight + 48
                 color: theme.colors.surface1 || theme.background
                 border.color: theme.colors.border1 || theme.colors.hairline || theme.colors.selection
-                radius: Math.min(12, theme.radius)
+                radius: Corners.panel
 
                 ColumnLayout {
                     id: signedOutStyles
@@ -331,7 +331,7 @@ Item {
                     implicitHeight: stylesErrorRow.implicitHeight + 20
                     color: "transparent"
                     border.color: shell.danger
-                    radius: Math.min(8, theme.radius)
+                    radius: Corners.row
                     RowLayout {
                         id: stylesErrorRow
                         anchors.left: parent.left
@@ -350,7 +350,7 @@ Item {
                             text: qsTr("Reload")
                             flat: true
                             focusPolicy: Qt.NoFocus
-                            Material.roundedScale: theme.radius
+                            Material.roundedScale: Corners.small
                             onClicked: stylesModel.refresh()
                         }
                     }
@@ -370,7 +370,7 @@ Item {
                     implicitHeight: scriptContent.implicitHeight + 32
                     color: theme.colors.surface1 || theme.background
                     border.color: theme.colors.border1 || theme.colors.hairline || theme.colors.selection
-                    radius: Math.min(12, theme.radius)
+                    radius: Corners.frame
 
                     ColumnLayout {
                         id: scriptContent
@@ -407,7 +407,7 @@ Item {
                                 Accessible.name: qsTr("Write in roman letters")
                                 checked: stylesModel.romanize
                                 enabled: stylesModel.loaded && !stylesModel.loading
-                                Material.roundedScale: theme.radius
+                                Material.roundedScale: Material.FullScale
                                 onToggled: stylesModel.setRomanize(checked)
                             }
                         }
@@ -437,7 +437,7 @@ Item {
                         implicitHeight: personaCard.implicitHeight + 32
                         color: theme.colors.surface1 || theme.background
                         border.color: theme.colors.border1 || theme.colors.hairline || theme.colors.selection
-                        radius: Math.min(12, theme.radius)
+                        radius: Corners.frame
 
                         ColumnLayout {
                             id: personaCard
@@ -480,7 +480,7 @@ Item {
                                     highlighted: modelData.activeCard === "standard"
                                     enabled: stylesModel.loaded && !stylesModel.loading
                                     focusPolicy: Qt.NoFocus
-                                    Material.roundedScale: theme.radius
+                                    Material.roundedScale: Corners.control
                                     onClicked: stylesModel.setPersonaCard(modelData.slug, "standard")
                                     background: Rectangle {
                                         color: standardStyleButton.highlighted
@@ -492,7 +492,7 @@ Item {
                                         border.color: standardStyleButton.highlighted
                                                       ? theme.accent
                                                       : (theme.colors.border1 || theme.colors.hairline || theme.colors.selection)
-                                        radius: Math.min(8, theme.radius)
+                                        radius: Corners.control
                                     }
                                     contentItem: Label {
                                         text: standardStyleButton.text
@@ -513,7 +513,7 @@ Item {
                                     highlighted: modelData.activeCard === "formal"
                                     enabled: stylesModel.loaded && !stylesModel.loading
                                     focusPolicy: Qt.NoFocus
-                                    Material.roundedScale: theme.radius
+                                    Material.roundedScale: Corners.control
                                     onClicked: stylesModel.setPersonaCard(modelData.slug, "formal")
                                     background: Rectangle {
                                         color: formalStyleButton.highlighted
@@ -525,7 +525,7 @@ Item {
                                         border.color: formalStyleButton.highlighted
                                                       ? theme.accent
                                                       : (theme.colors.border1 || theme.colors.hairline || theme.colors.selection)
-                                        radius: Math.min(8, theme.radius)
+                                        radius: Corners.control
                                     }
                                     contentItem: Label {
                                         text: formalStyleButton.text
@@ -546,7 +546,7 @@ Item {
                                     highlighted: modelData.activeCard === "custom"
                                     enabled: stylesModel.loaded && !stylesModel.loading
                                     focusPolicy: Qt.NoFocus
-                                    Material.roundedScale: theme.radius
+                                    Material.roundedScale: Corners.control
                                     onClicked: stylesModel.setPersonaCard(modelData.slug, "custom")
                                     background: Rectangle {
                                         color: customStyleButton.highlighted
@@ -558,7 +558,7 @@ Item {
                                         border.color: customStyleButton.highlighted
                                                       ? theme.accent
                                                       : (theme.colors.border1 || theme.colors.hairline || theme.colors.selection)
-                                        radius: Math.min(8, theme.radius)
+                                        radius: Corners.control
                                     }
                                     contentItem: Label {
                                         text: customStyleButton.text
@@ -614,7 +614,7 @@ Item {
                     implicitHeight: styleRulesContent.implicitHeight + 32
                     color: theme.colors.surface1 || theme.background
                     border.color: theme.colors.border1 || theme.colors.hairline || theme.colors.selection
-                    radius: Math.min(12, theme.radius)
+                    radius: Corners.frame
 
                     ColumnLayout {
                         id: styleRulesContent
@@ -640,7 +640,17 @@ Item {
                             valueRole: "value"
                             currentIndex: shell.indexOfValue(stylesPage.styleRuleScopeOptions(), stylesPage.ruleScope)
                             enabled: stylesModel.loaded && !stylesModel.loading
-                            Material.roundedScale: theme.radius
+                            Material.roundedScale: Material.FullScale
+                            background: Rectangle {
+                                implicitWidth: 120
+                                implicitHeight: parent.Material.textFieldHeight
+                                color: theme.background
+                                border.width: 1
+                                border.color: parent.activeFocus
+                                               ? theme.accent
+                                               : (theme.colors.border1 || theme.colors.hairline || theme.colors.selection)
+                                radius: height / 2
+                            }
                             onActivated: {
                                 const options = stylesPage.styleRuleScopeOptions();
                                 if (currentIndex < 0 || currentIndex >= options.length)
@@ -683,7 +693,7 @@ Item {
                                     flat: true
                                     enabled: stylesModel.loaded && !stylesModel.loading
                                     focusPolicy: Qt.NoFocus
-                                    Material.roundedScale: theme.radius
+                                    Material.roundedScale: Material.FullScale
                                     onClicked: stylesModel.removeScopedRule(stylesPage.ruleScopeOption.scope,
                                                                               stylesPage.ruleScopeOption.id || "",
                                                                               modelData.id || "")
@@ -701,7 +711,17 @@ Item {
                                 Accessible.name: qsTr("Add a writing rule")
                                 maximumLength: 750
                                 enabled: stylesModel.loaded && !stylesModel.loading
-                                Material.roundedScale: theme.radius
+                                Material.roundedScale: Corners.control
+                                background: Rectangle {
+                                    implicitWidth: 120
+                                    implicitHeight: parent.Material.textFieldHeight
+                                    color: theme.background
+                                    border.width: 1
+                                    border.color: parent.activeFocus
+                                                   ? theme.accent
+                                                   : (theme.colors.border1 || theme.colors.hairline || theme.colors.selection)
+                                    radius: Corners.control
+                                }
                             }
                             PrimaryButton {
                                 id: addStyleRuleButton
@@ -791,7 +811,7 @@ Item {
                                         checked: !modelData.excluded
                                         Accessible.name: qsTr("Use %1 in this app").arg(modelData.text || "")
                                         enabled: stylesModel.loaded && !stylesModel.loading
-                                        Material.roundedScale: theme.radius
+                                        Material.roundedScale: Material.FullScale
                                         onToggled: stylesPage.setStyleInheritedRule(stylesPage.ruleScopeOption.id || "",
                                                                             modelData.id || "", checked)
                                     }
@@ -815,7 +835,17 @@ Item {
                     Accessible.name: qsTr("Search apps")
                     enabled: stylesModel.loaded
                     onTextChanged: stylesPage.styleAppQuery = text
-                    Material.roundedScale: theme.radius
+                    Material.roundedScale: Material.FullScale
+                    background: Rectangle {
+                        implicitWidth: 120
+                        implicitHeight: parent.Material.textFieldHeight
+                        color: theme.background
+                        border.width: 1
+                        border.color: parent.activeFocus
+                                       ? theme.accent
+                                       : (theme.colors.border1 || theme.colors.hairline || theme.colors.selection)
+                        radius: height / 2
+                    }
                 }
                 Label {
                     visible: stylesModel.loaded && stylesPage.filteredStyleApps().length === 0
@@ -836,7 +866,7 @@ Item {
                         implicitHeight: styleAppContent.implicitHeight + 24
                         color: theme.colors.surface1 || theme.background
                         border.color: theme.colors.border1 || theme.colors.hairline || theme.colors.selection
-                        radius: Math.min(12, theme.radius)
+                        radius: Corners.frame
 
                         ColumnLayout {
                             id: styleAppContent
@@ -879,7 +909,17 @@ Item {
                                     valueRole: "value"
                                     currentIndex: shell.indexOfValue(stylesPage.stylePersonaOptions(), modelData.personaSlug)
                                     enabled: stylesModel.loaded && !stylesModel.loading
-                                    Material.roundedScale: theme.radius
+                                    Material.roundedScale: Material.FullScale
+                                    background: Rectangle {
+                                        implicitWidth: 120
+                                        implicitHeight: parent.Material.textFieldHeight
+                                        color: theme.background
+                                        border.width: 1
+                                        border.color: parent.activeFocus
+                                                       ? theme.accent
+                                                       : (theme.colors.border1 || theme.colors.hairline || theme.colors.selection)
+                                        radius: height / 2
+                                    }
                                     onActivated: {
                                         const options = stylesPage.stylePersonaOptions();
                                         if (currentIndex < 0 || currentIndex >= options.length)
@@ -914,7 +954,17 @@ Item {
                                     currentIndex: shell.indexOfValue(stylesPage.styleAppToneOptions(modelData.personaCard || "standard"),
                                                                    modelData.overrideCard || "")
                                     enabled: stylesModel.loaded && !stylesModel.loading
-                                    Material.roundedScale: theme.radius
+                                    Material.roundedScale: Material.FullScale
+                                    background: Rectangle {
+                                        implicitWidth: 120
+                                        implicitHeight: parent.Material.textFieldHeight
+                                        color: theme.background
+                                        border.width: 1
+                                        border.color: parent.activeFocus
+                                                       ? theme.accent
+                                                       : (theme.colors.border1 || theme.colors.hairline || theme.colors.selection)
+                                        radius: height / 2
+                                    }
                                     onActivated: {
                                         const options = stylesPage.styleAppToneOptions(modelData.personaCard || "standard");
                                         if (currentIndex < 0 || currentIndex >= options.length)
@@ -964,7 +1014,7 @@ Item {
                                     flat: true
                                     enabled: stylesModel.loaded && !stylesModel.loading
                                     focusPolicy: Qt.NoFocus
-                                    Material.roundedScale: theme.radius
+                                    Material.roundedScale: Corners.small
                                     onClicked: stylesModel.resetApp(modelData.bundleId || "")
                                 }
                                 Button {
@@ -976,7 +1026,7 @@ Item {
                                     flat: true
                                     enabled: stylesModel.loaded && !stylesModel.loading
                                     focusPolicy: Qt.NoFocus
-                                    Material.roundedScale: theme.radius
+                                    Material.roundedScale: Corners.small
                                     onClicked: stylesModel.undoAppReset(modelData.bundleId || "")
                                 }
                                 Button {
@@ -988,7 +1038,7 @@ Item {
                                     flat: true
                                     enabled: stylesModel.loaded && !stylesModel.loading
                                     focusPolicy: Qt.NoFocus
-                                    Material.roundedScale: theme.radius
+                                    Material.roundedScale: Corners.control
                                     onClicked: stylesPage.confirmUseAcross(modelData)
                                 }
                             }

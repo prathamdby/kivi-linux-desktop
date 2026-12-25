@@ -81,7 +81,7 @@ Item {
                         implicitHeight: recordLimitText.implicitHeight + 24
                         color: theme.colors.surface1 || theme.background
                         border.color: theme.colors.danger || theme.colors.error || theme.accent
-                        radius: Math.min(10, theme.radius)
+                        radius: Corners.row
 
                         Label {
                             id: recordLimitText
@@ -104,7 +104,7 @@ Item {
                         implicitHeight: recordStageContent.implicitHeight + 64
                         color: theme.colors.surface1 || theme.background
                         border.color: theme.colors.border1 || theme.colors.hairline || theme.colors.selection
-                        radius: Math.min(16, theme.radius)
+                        radius: Corners.panel
 
                         GridLayout {
                             id: recordStageContent
@@ -158,7 +158,7 @@ Item {
                                         text: qsTr("Cancel")
                                         enabled: recordModel.phase !== "finishing"
                                         focusPolicy: Qt.NoFocus
-                                        Material.roundedScale: theme.radius
+                                        Material.roundedScale: Corners.control
                                         onClicked: recordModel.cancelDictation()
                                     }
                                 }
@@ -198,7 +198,7 @@ Item {
                                 Layout.preferredHeight: 220
                                 color: theme.colors.background
                                 border.color: theme.colors.border1 || theme.colors.hairline || theme.colors.selection
-                                radius: Math.min(12, theme.radius)
+                                radius: Corners.row
 
                                 Label {
                                     anchors.left: parent.left
@@ -226,7 +226,7 @@ Item {
                         implicitHeight: recordError.implicitHeight + 24
                         color: "transparent"
                         border.color: shell.danger
-                        radius: Math.min(8, theme.radius)
+                        radius: Corners.row
 
                         RowLayout {
                             id: recordError
@@ -246,7 +246,7 @@ Item {
                                 text: qsTr("Dismiss")
                                 flat: true
                                 focusPolicy: Qt.NoFocus
-                                Material.roundedScale: theme.radius
+                                Material.roundedScale: Corners.small
                                 onClicked: serviceLink.clearError()
                             }
                         }
@@ -266,7 +266,7 @@ Item {
                             implicitHeight: partialTextColumn.implicitHeight + 40
                             color: theme.colors.surface1 || theme.background
                             border.color: theme.colors.border1 || theme.colors.hairline || theme.colors.selection
-                            radius: Math.min(12, theme.radius)
+                            radius: Corners.row
 
                             ColumnLayout {
                                 id: partialTextColumn
@@ -296,7 +296,7 @@ Item {
                             implicitHeight: lastDictationColumn.implicitHeight + 40
                             color: theme.colors.surface1 || theme.background
                             border.color: theme.colors.border1 || theme.colors.hairline || theme.colors.selection
-                            radius: Math.min(12, theme.radius)
+                            radius: Corners.row
 
                             ColumnLayout {
                                 id: lastDictationColumn
@@ -320,7 +320,7 @@ Item {
                                         visible: recordModel.lastTakeRetryable && recordModel.lastTakeId !== ""
                                         enabled: accountModel.signedIn && !recordModel.retrying
                                         focusPolicy: Qt.NoFocus
-                                        Material.roundedScale: theme.radius
+                                        Material.roundedScale: Corners.small
                                         onClicked: historyModel.retry(recordModel.lastTakeId)
                                     }
                                     Button {
@@ -328,7 +328,7 @@ Item {
                                         flat: true
                                         enabled: recordModel.lastText !== ""
                                         focusPolicy: Qt.NoFocus
-                                        Material.roundedScale: theme.radius
+                                        Material.roundedScale: Material.FullScale
                                         onClicked: clipboardModel.copyText(recordModel.lastText)
                                     }
                                 }

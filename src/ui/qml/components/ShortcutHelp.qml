@@ -17,7 +17,7 @@ Popup {
         color: theme.colors.surface1 || theme.background
         border.color: theme.colors.border1 || theme.colors.hairline || theme.colors.selection
         border.width: 1
-        radius: Math.min(14, theme.radius)
+        radius: Corners.dialog
     }
 
     ColumnLayout {
