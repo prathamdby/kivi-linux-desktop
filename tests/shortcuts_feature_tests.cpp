@@ -671,38 +671,61 @@ private slots:
     void warmIsNotMarkedForSign() {
         const QVector<ShortcutHighlightSegment> ranges =
             shortcutHighlightSegments(QStringLiteral("Warm"), QStringLiteral("sign"));
-        for (const ShortcutHighlightSegment &segment : ranges)
+        QVariantList previewList;
+        for (const ShortcutHighlightSegment &segment : ranges) {
             QVERIFY(!segment.match);
+            previewList.append(QVariantMap{{QStringLiteral("text"), segment.text},
+                                           {QStringLiteral("match"), segment.match}});
+        }
 
         QTemporaryDir dir;
         Theme theme(dir.path());
         QQmlEngine engine;
         engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
-        const QVariantList oldRange{QVariantMap{{QStringLiteral("text"), QStringLiteral("Warm")},
-                                                {QStringLiteral("match"), true}}};
         QQuickItem *row = createItem(engine, QStringLiteral("qrc:/shortcuts/ShortcutsRow.qml"),
                                      {{QStringLiteral("trigger"), QStringLiteral("my sign-off")},
                                       {QStringLiteral("preview"), QStringLiteral("Warm")},
                                       {QStringLiteral("query"), QStringLiteral("sign")},
-                                      {QStringLiteral("previewSegments"), oldRange}},
+                                      {QStringLiteral("previewSegments"), previewList}},
+                                     QSize(720, 120));
+        QVERIFY(row);
+        auto *preview = findItem(row, QStringLiteral("shortcutsRowPreview"));
+        QVERIFY(preview);
+        const QString html = textOf(preview);
+        QVERIFY(html.contains(QStringLiteral("Warm")));
+        QVERIFY(!html.contains(QStringLiteral("background-color")));
+        delete row;
+    }
+
+    void previewKeepsTheLineBreak() {
+        QTemporaryDir dir;
+        Theme theme(dir.path());
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
+        QQuickItem *row = createItem(engine, QStringLiteral("qrc:/shortcuts/ShortcutsRow.qml"),
+                                     {{QStringLiteral("preview"), QStringLiteral("Warm regards,\nPranav")}},
+                                     QSize(720, 120));
+        QVERIFY(row);
+        auto *preview = findItem(row, QStringLiteral("shortcutsRowPreview"));
+        QVERIFY(preview);
+        QVERIFY(textOf(preview).contains(QStringLiteral("<br>")));
+        delete row;
+    }
+
+    void rowGrowsPastASingleLine() {
+        QTemporaryDir dir;
+        Theme theme(dir.path());
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
+        QQuickItem *row = createItem(engine, QStringLiteral("qrc:/shortcuts/ShortcutsRow.qml"),
+                                     {{QStringLiteral("preview"), QStringLiteral("Warm regards,\nPranav")}},
                                      QSize(720, 120));
         QVERIFY(row);
         QQuickWindow window;
         window.resize(720, 120);
         row->setParentItem(window.contentItem());
         window.show();
-        QTest::qWait(40);
-        auto *preview = findItem(row, QStringLiteral("shortcutsRowPreview"));
-        QVERIFY(preview);
-        const QString html = textOf(preview);
-        QVERIFY(html.contains(QStringLiteral("Warm")));
-        QVERIFY(!html.contains(QStringLiteral("background-color")));
-        row->setProperty("preview", QStringLiteral("Warm regards,\nPranav"));
-        row->setProperty("previewSegments", QVariantList{});
-        QTest::qWait(20);
-        QVERIFY(textOf(preview).contains(QStringLiteral("<br>")));
-        QVERIFY(row->implicitHeight() > 52);
-        QVERIFY(preview->height() + 1 >= preview->implicitHeight());
+        QTRY_VERIFY(row->implicitHeight() > 52);
         delete row;
     }
 

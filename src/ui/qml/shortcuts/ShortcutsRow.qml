@@ -44,12 +44,7 @@ Rectangle {
     }
 
     function segmentMarked(segment) {
-        if (!segment || !segment.match)
-            return false;
-        const needle = String(root.query || "").trim().toLowerCase();
-        if (needle.length === 0)
-            return true;
-        return String(segment.text || "").toLowerCase().indexOf(needle) >= 0;
+        return segment && segment.match;
     }
 
     function segmentsHtml(text, segments) {
@@ -91,6 +86,7 @@ Rectangle {
 
         Label {
             objectName: "shortcutsRowNumber"
+            Layout.alignment: Qt.AlignTop
             Layout.preferredWidth: 30
             text: (root.index + 1) + "."
             color: theme.colors.inkTertiary || theme.colors.muted || theme.foreground
@@ -150,6 +146,7 @@ Rectangle {
         Text {
             visible: !root.stacked
             objectName: root.stacked ? "" : "shortcutsRowTrigger"
+            Layout.alignment: Qt.AlignTop
             Layout.preferredWidth: root.phraseWidth
             Layout.maximumWidth: root.phraseWidth
             textFormat: Text.RichText
@@ -168,6 +165,7 @@ Rectangle {
         Text {
             visible: !root.stacked
             objectName: root.stacked ? "" : "shortcutsRowPreview"
+            Layout.alignment: Qt.AlignTop
             Layout.fillWidth: true
             textFormat: Text.RichText
             text: root.segmentsHtml(root.preview, root.previewSegments)
@@ -192,6 +190,7 @@ Rectangle {
         Button {
             id: menuButton
             objectName: "shortcutsRowMenu"
+            Layout.alignment: Qt.AlignTop
             implicitWidth: 32
             implicitHeight: 32
             flat: true
