@@ -391,7 +391,7 @@ Item {
                 width: 300
                 padding: 10
                 focus: true
-                closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+                closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
                 onAboutToHide: root.forgetDateMenu()
                 onOpened: datesContent.forceActiveFocus()
                 background: Rectangle {

@@ -1109,6 +1109,47 @@ private slots:
         delete bar;
     }
 
+    void datePillClickLeavesMenuClosed() {
+        QTemporaryDir dir;
+        Theme theme(dir.path());
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
+        QQuickItem *bar = createItem(engine, QStringLiteral("qrc:/history/HistoryFilterBar.qml"),
+                                     {{QStringLiteral("todayIso"), QStringLiteral("2026-12-25")}},
+                                     QSize(860, 72));
+        QVERIFY(bar);
+        QQuickWindow window;
+        window.resize(860, 420);
+        bar->setParentItem(window.contentItem());
+        window.show();
+        QTest::qWait(40);
+        auto *datePill = findItem(bar, QStringLiteral("historyDatePill"));
+        QObject *datesPopup = bar->findChild<QObject *>(QStringLiteral("historyDatesPopup"));
+        QVERIFY(datePill && datesPopup);
+        QVERIFY(QMetaObject::invokeMethod(datesPopup, "open"));
+        QTRY_COMPARE(datesPopup->property("opened").toBool(), true);
+        QVERIFY(QMetaObject::invokeMethod(bar, "openCalendar"));
+        bar->setProperty("anchorIso", QStringLiteral("2026-12-03"));
+        QCOMPARE(bar->property("showingCalendar").toBool(), true);
+        QTRY_VERIFY(datePill->width() > 0 && datePill->height() > 0);
+
+        const QPointF local(datePill->width() / 2.0, datePill->height() / 2.0);
+        QVERIFY(datePill->contains(local));
+        const QPoint center = datePill->mapToItem(window.contentItem(), local).toPoint();
+        QSignalSpy clicked(datePill, SIGNAL(clicked()));
+        QVERIFY(clicked.isValid());
+        QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, center);
+        QCOMPARE(clicked.count(), 1);
+        QTRY_COMPARE(datesPopup->property("opened").toBool(), false);
+        QTest::qWait(500);
+        QCOMPARE(datesPopup->property("opened").toBool(), false);
+        QCOMPARE(datesPopup->property("visible").toBool(), false);
+        QCOMPARE(bar->property("showingCalendar").toBool(), false);
+        QCOMPARE(bar->property("anchorIso").toString(), QString());
+        bar->setParentItem(nullptr);
+        delete bar;
+    }
+
     void customRangeRowShowsPillLabel() {
         QTemporaryDir dir;
         Theme theme(dir.path());
