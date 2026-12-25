@@ -5,6 +5,7 @@ Button {
     id: control
 
     property string hint: ""
+    property string description: ""
     property bool primary: false
 
     implicitHeight: 26
@@ -14,6 +15,7 @@ Button {
     bottomPadding: 0
     focusPolicy: Qt.NoFocus
     Accessible.name: control.hint || control.text
+    Accessible.description: control.description
     ToolTip.visible: control.hovered && control.hint !== ""
     ToolTip.text: control.hint
 

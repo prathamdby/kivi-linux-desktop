@@ -9,23 +9,30 @@ namespace kivi::take::heykivi {
 namespace {
 
 void add(QVariantList &list, const char *role, const QString &text, const QString &action = {},
-         const QString &detail = {}, const QString &turnId = {}) {
-    list.append(QVariantMap{{"role", QLatin1String(role)},
-                            {"text", text},
-                            {"action", action},
-                            {"detail", detail},
-                            {"turnId", turnId}});
+         const QString &detail = {}, const QString &turnId = {}, const QString &id = {},
+         const QString &tooltip = {}) {
+    QVariantMap map{{"role", QLatin1String(role)},
+                    {"text", text},
+                    {"action", action},
+                    {"detail", detail},
+                    {"turnId", turnId}};
+    if (!id.isEmpty())
+        map.insert(QStringLiteral("id"), id);
+    if (!tooltip.isEmpty())
+        map.insert(QStringLiteral("tooltip"), tooltip);
+    list.append(map);
 }
 
 int openingEvents(const Conversation &conversation) {
     return conversation.openingShown && !conversation.openingPasted.isEmpty() ? 2 : 0;
 }
 
-void addUndo(QVariantList &list, const UndoOffer &undo, const QString &turnId) {
+void addUndo(QVariantList &list, const UndoOffer &undo, const QString &turnId, bool busy) {
     switch (undo.state) {
     case UndoOffer::Ready:
         add(list, "receipt", "✓ " + Words::tr("Changed in %1").arg(undo.appName));
-        add(list, "button", Words::tr("Undo"), "undo", Words::tr("Puts your text back in %1").arg(undo.appName), turnId);
+        add(list, "button", Words::tr("Undo"), busy ? QString() : QStringLiteral("undo"),
+            Words::tr("Puts your text back in %1").arg(undo.appName), turnId);
         break;
     case UndoOffer::Working:
         add(list, "receipt", Words::tr("Putting it back"));
@@ -73,7 +80,7 @@ QVariantList sections(const Conversation &conversation, const Presentation &pres
         if (event < opening) {
             const bool raw = event == 0;
             add(list, raw ? "instruction" : "answer", raw ? conversation.openingRaw : conversation.openingPasted,
-                raw ? QString() : QStringLiteral("copy"));
+                !raw && presentation.expanded ? QStringLiteral("copy") : QString());
             continue;
         }
         const Turn &turn = conversation.turns.at(event - opening);
@@ -86,29 +93,29 @@ QVariantList sections(const Conversation &conversation, const Presentation &pres
             for (const Clarification &clarification : turn.clarifications) {
                 if (!clarification.answered())
                     continue;
-                add(list, "question", clarification.question, "copy", Words::tr("Kivi asked before writing"));
+                add(list, "question", clarification.question, "copy", {}, {}, {},
+                    Words::tr("Kivi asked before writing"));
                 add(list, "reply", clarification.answerText);
             }
         }
         if (turn.kind == OutcomeKind::Clarify && !turn.clarifications.isEmpty()) {
             const Clarification &open = turn.clarifications.constLast();
-            add(list, "question", open.question, presentation.expanded ? "copy" : QString(),
+            add(list, "question", open.question, presentation.expanded ? "copy" : QString(), {}, {}, {},
                 Words::tr("Kivi asked before writing"));
             if (pending && turn.clarifications.size() > Conversation::kQuestions) {
                 add(list, "reason", Words::tr("This conversation is full. Start a new one."));
             } else if (pending) {
-                add(list, "input", Words::tr("Type an answer"), presentation.busy ? QString() : QStringLiteral("answer"),
-                    presentation.answerKey.isEmpty()
-                        ? Words::tr("or answer by voice")
-                        : Words::tr("or %1 to answer by voice").arg(presentation.answerKey));
+                add(list, "input", Words::tr("Reply…"), presentation.busy ? QString() : QStringLiteral("answer"),
+                    Words::tr("Enter to send · or answer by voice"), turn.turnId,
+                    open.exchangeId + QLatin1Char(':') + open.stepId);
             }
             continue;
         }
         add(list, "answer", turn.text, presentation.expanded ? QStringLiteral("copy") : QString());
         if (presentation.undo.state != UndoOffer::None && presentation.undo.turnId == turn.turnId)
-            addUndo(list, presentation.undo, turn.turnId);
+            addUndo(list, presentation.undo, turn.turnId, presentation.busy);
         else if (!turn.notPasted.isEmpty())
-            add(list, "receipt", Words::tr("Not pasted"), {}, turn.notPasted);
+            add(list, "receipt", Words::tr("Not pasted"), {}, {}, {}, {}, turn.notPasted);
     }
     if (!presentation.error.isEmpty())
         add(list, "error", presentation.error);

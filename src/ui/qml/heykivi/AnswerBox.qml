@@ -13,11 +13,19 @@ Rectangle {
     readonly property bool typing: editor.visible || (input !== null && input.activeFocus)
     property Item input: null
     property string draft: ""
+    property string draftKey: ""
+    property string focusedInputId: ""
     property bool editing: false
+    property bool discardingEdit: false
+    property bool copied: false
+    property string openedLink: ""
+    property bool bodyHovered: false
     readonly property var sections: box.sections || []
     readonly property int count: box.count || 0
     readonly property int selected: box.selected || 0
     readonly property bool bigger: box.expanded === true
+    readonly property string appName: box.appName || ""
+    readonly property bool pageByArrow: visible && bodyHovered && count > 1 && !typing && !editing
 
     Material.theme: theme.light ? Material.Light : Material.Dark
     Material.accent: theme.accent
@@ -43,47 +51,204 @@ Rectangle {
     border.color: theme.colors.border1 || theme.colors.hairline || theme.accent
     radius: Math.min(14, theme.radius)
 
+    function inputIdentity(rows) {
+        const list = rows || sections;
+        for (let i = 0; i < list.length; ++i) {
+            if (list[i].role === "input")
+                return list[i].id || "";
+        }
+        return "";
+    }
+
     function submit() {
         if (draft.trim() !== "")
             answerSubmitted(draft);
     }
 
+    function answerComposing() {
+        return input !== null && input.inputMethodComposing;
+    }
+
+    function handleAnswerKey(key, modifiers, composing) {
+        if (composing)
+            return false;
+        if (key === Qt.Key_Escape) {
+            focusedInputId = "";
+            if (input)
+                input.focus = false;
+            return true;
+        }
+        if ((key === Qt.Key_Return || key === Qt.Key_Enter) && !(modifiers & Qt.ShiftModifier)) {
+            submit();
+            return true;
+        }
+        return false;
+    }
+
     function commitEdit() {
-        if (!editing)
+        if (!editing || discardingEdit)
             return;
+        const text = editor.text;
+        const changed = text !== (box.editText || "");
         editing = false;
-        if (editor.text !== box.editText)
-            textCommitted(editor.text);
+        if (changed)
+            textCommitted(text);
+    }
+
+    function discardEdit() {
+        discardingEdit = true;
+        editing = false;
     }
 
     function startEdit() {
-        if (!box.editText || box.busy)
+        if (count !== 0 || !box.editText || box.busy)
             return;
+        discardingEdit = false;
         editor.text = box.editText;
         editing = true;
         editor.forceActiveFocus();
     }
 
+    function page(delta) {
+        const next = selected + delta;
+        if (next >= 0 && next < count)
+            eventSelected(next);
+    }
+
+    function safeLink(raw) {
+        if (!raw)
+            return "";
+        const value = String(raw).trim();
+        const lower = value.toLowerCase();
+        if (lower.indexOf("http://") === 0 || lower.indexOf("https://") === 0 || lower.indexOf("mailto:") === 0)
+            return value;
+        return "";
+    }
+
+    function escapeRich(value) {
+        return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    }
+
+    function richAnswer(source) {
+        if (!source)
+            return "";
+        const pattern = /\[([^\]]+)\]\(([^)]+)\)/g;
+        let out = "";
+        let last = 0;
+        let found = false;
+        let match = pattern.exec(source);
+        while (match) {
+            const safe = safeLink(String(match[2]).trim());
+            out += escapeRich(source.slice(last, match.index));
+            if (safe) {
+                found = true;
+                out += "<a href=\"" + escapeRich(safe) + "\">" + escapeRich(match[1]) + "</a>";
+            } else {
+                out += escapeRich(match[0]);
+            }
+            last = match.index + match[0].length;
+            if (match[0].length === 0)
+                pattern.lastIndex += 1;
+            match = pattern.exec(source);
+        }
+        if (!found)
+            return "";
+        return out + escapeRich(source.slice(last));
+    }
+
+    function openLink(url) {
+        const safe = safeLink(url);
+        if (!safe)
+            return;
+        openedLink = safe;
+        Qt.openUrlExternally(safe);
+    }
+
+    function offerCopySelection(textItem) {
+        if (!textItem || textItem.selectedText === "" || count === 0)
+            return;
+        selectionMenu.selected = textItem.selectedText;
+        const rect = textItem.cursorRectangle;
+        const point = textItem.mapToItem(root, rect.x, rect.y + rect.height);
+        selectionMenu.popup(root, point.x, point.y);
+    }
+
+    onCopyRequested: {
+        copied = true;
+        copyFlash.restart();
+    }
+
     onBoxChanged: {
-        if (!sections.some(section => section.role === "input"))
+        if (input && input.activeFocus)
+            focusedInputId = draftKey;
+        const next = inputIdentity(box.sections || []);
+        if (next !== draftKey) {
             draft = "";
-        if (!box.open)
+            focusedInputId = "";
+        }
+        draftKey = next;
+        if (!box.open) {
+            discardingEdit = true;
             editing = false;
+        }
+    }
+
+    onEditingChanged: {
+        if (!editing)
+            Qt.callLater(() => { if (!editing) discardingEdit = false; });
     }
 
     Shortcut {
         sequence: "Escape"
-        enabled: root.visible
+        enabled: root.visible && !root.answerComposing()
         onActivated: {
             if (root.editing)
-                root.editing = false;
+                root.discardEdit();
+            else if (root.input && root.input.activeFocus)
+                root.input.focus = false;
             else
                 root.closeRequested();
         }
     }
 
+    Shortcut {
+        sequence: "Left"
+        enabled: root.pageByArrow
+        onActivated: root.page(-1)
+    }
+
+    Shortcut {
+        sequence: "Right"
+        enabled: root.pageByArrow
+        onActivated: root.page(1)
+    }
+
+    Timer {
+        id: copyFlash
+        interval: 1100
+        onTriggered: root.copied = false
+    }
+
     HoverHandler {
         onHoveredChanged: root.pointerChanged(hovered)
+    }
+
+    MouseArea {
+        objectName: "editorBackdrop"
+        anchors.fill: parent
+        enabled: root.editing
+        z: -1
+        onClicked: root.commitEdit()
+    }
+
+    Menu {
+        id: selectionMenu
+        property string selected: ""
+        MenuItem {
+            objectName: "copySelection"
+            text: qsTr("Copy selection")
+            onTriggered: root.copyRequested(selectionMenu.selected)
+        }
     }
 
     ColumnLayout {
@@ -95,25 +260,38 @@ Rectangle {
         RowLayout {
             Layout.fillWidth: true
             spacing: 4
-            visible: root.count > 1 || root.box.canExpand === true || root.box.copyText ? true : false
 
+            Label {
+                objectName: "appName"
+                visible: text !== ""
+                text: root.appName
+                elide: Text.ElideRight
+                Layout.maximumWidth: 140
+                font.pixelSize: 13
+                font.weight: Font.Medium
+                color: theme.foreground
+            }
             BoxButton {
                 objectName: "previousResult"
-                visible: root.count > 1 && !root.bigger
+                visible: root.count > 1
                 enabled: root.selected > 0
                 text: "‹"
                 hint: qsTr("previous result")
+                description: qsTr("use left arrow and right arrow to browse")
                 onClicked: root.eventSelected(root.selected - 1)
             }
             Repeater {
-                model: root.count > 1 && !root.bigger ? root.count : 0
+                model: root.count > 1 ? root.count : 0
                 delegate: AbstractButton {
                     required property int index
                     objectName: "resultDot" + index
                     implicitWidth: 10
                     implicitHeight: 20
                     focusPolicy: Qt.NoFocus
-                    Accessible.name: qsTr("result %1 of %2").arg(index + 1).arg(root.count)
+                    Accessible.name: index === root.selected
+                                     ? qsTr("result %1 of %2, selected").arg(index + 1).arg(root.count)
+                                     : qsTr("result %1 of %2").arg(index + 1).arg(root.count)
+                    Accessible.description: qsTr("use left arrow and right arrow to browse")
                     onClicked: root.eventSelected(index)
                     contentItem: Item {
                         Rectangle {
@@ -129,13 +307,20 @@ Rectangle {
             }
             BoxButton {
                 objectName: "nextResult"
-                visible: root.count > 1 && !root.bigger
+                visible: root.count > 1
                 enabled: root.selected < root.count - 1
                 text: "›"
                 hint: qsTr("next result")
+                description: qsTr("use left arrow and right arrow to browse")
                 onClicked: root.eventSelected(root.selected + 1)
             }
             Item { Layout.fillWidth: true }
+            BoxButton {
+                objectName: "copyButton"
+                visible: root.box.copyText ? true : false
+                text: root.copied ? qsTr("Copied") : qsTr("Copy")
+                onClicked: root.copyRequested(root.box.copyText)
+            }
             BoxButton {
                 objectName: "expandButton"
                 visible: root.box.canExpand === true
@@ -144,16 +329,16 @@ Rectangle {
                 onClicked: root.expandToggled()
             }
             BoxButton {
-                objectName: "copyButton"
-                visible: root.box.copyText ? true : false
-                text: "⧉"
-                hint: qsTr("Copy selected Kivi output")
-                onClicked: root.copyRequested(root.box.copyText)
+                objectName: "closeButton"
+                text: "✕"
+                hint: qsTr("close")
+                onClicked: root.closeRequested()
             }
         }
 
         Flickable {
             id: thread
+            objectName: "thread"
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.preferredHeight: contentHeight
@@ -163,7 +348,30 @@ Rectangle {
             contentHeight: threadColumn.implicitHeight
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-            onContentHeightChanged: contentY = Math.max(0, contentHeight - height)
+
+            property bool followBottom: true
+            property bool pinning: false
+
+            function nearBottom() {
+                const maxY = Math.max(0, contentHeight - height);
+                return maxY - contentY <= 18;
+            }
+
+            function pinToBottom() {
+                if (!followBottom)
+                    return;
+                pinning = true;
+                contentY = Math.max(0, contentHeight - height);
+                pinning = false;
+            }
+
+            onContentYChanged: if (!pinning) followBottom = nearBottom()
+            onContentHeightChanged: pinToBottom()
+            onHeightChanged: pinToBottom()
+
+            HoverHandler {
+                onHoveredChanged: root.bodyHovered = hovered
+            }
 
             Column {
                 id: threadColumn
@@ -183,10 +391,24 @@ Rectangle {
             }
         }
 
+        MouseArea {
+            objectName: "editorAway"
+            Layout.fillWidth: true
+            Layout.preferredHeight: 36
+            Layout.minimumHeight: 36
+            visible: root.editing
+            onClicked: root.commitEdit()
+        }
+
         ColumnLayout {
+            id: editorColumn
             Layout.fillWidth: true
             visible: root.editing
             spacing: 8
+            onActiveFocusChanged: {
+                if (!activeFocus && root.editing && !root.discardingEdit)
+                    root.commitEdit();
+            }
 
             ScrollView {
                 Layout.fillWidth: true
@@ -197,7 +419,6 @@ Rectangle {
                     wrapMode: TextEdit.Wrap
                     font.pixelSize: root.bigger ? 17 : 15
                     color: theme.foreground
-                    Accessible.name: qsTr("Edit Kivi's text")
                     Keys.onPressed: event => {
                         if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
                                 && !(event.modifiers & Qt.ShiftModifier)) {
@@ -219,7 +440,7 @@ Rectangle {
                         return;
                     const instruction = text;
                     text = "";
-                    root.commitEdit();
+                    root.discardEdit();
                     root.editRequested(instruction);
                 }
             }
@@ -270,16 +491,22 @@ Rectangle {
         id: textSection
 
         Column {
+            id: sectionColumn
             property var section: ({})
+            readonly property string tooltip: section.tooltip || ""
+            property bool tipShown: false
             readonly property bool quiet: ["instruction", "source", "receipt", "reason", "notice", "error", "reply"]
                                           .indexOf(section.role) >= 0
             spacing: 2
             objectName: "section-" + section.role
 
             TextEdit {
+                id: body
+                objectName: section.role === "answer" ? "answerText" : ""
                 width: parent.width
-                text: section.text || ""
-                textFormat: TextEdit.PlainText
+                text: linked !== "" ? linked : (section.text || "")
+                readonly property string linked: section.role === "answer" ? root.richAnswer(section.text || "") : ""
+                textFormat: linked !== "" ? TextEdit.RichText : TextEdit.PlainText
                 wrapMode: TextEdit.Wrap
                 readOnly: true
                 selectByMouse: true
@@ -290,17 +517,54 @@ Rectangle {
                        : quiet ? (theme.colors.inkSecondary || theme.foreground) : theme.foreground
                 selectionColor: theme.accent
                 selectedTextColor: theme.accentForeground
+                Accessible.description: section.tooltip || ""
+
+                onLinkActivated: link => root.openLink(link)
+
+                onSelectedTextChanged: {
+                    if (root.count > 0 && selectedText !== "")
+                        selectionOffer.restart();
+                }
+
+                Timer {
+                    id: selectionOffer
+                    interval: 80
+                    onTriggered: root.offerCopySelection(body)
+                }
+
+                HoverHandler {
+                    onHoveredChanged: sectionColumn.tipShown = hovered && (section.tooltip || "") !== ""
+                }
+                ToolTip.visible: tipShown
+                ToolTip.text: section.tooltip || ""
+
+                function copiesOnClick() {
+                    return section.action === "copy" || (root.count === 0 && section.role === "answer");
+                }
+
+                function openLinkAt(point) {
+                    if (textFormat !== TextEdit.RichText)
+                        return false;
+                    const safe = root.safeLink(linkAt(point.x, point.y));
+                    if (!safe)
+                        return false;
+                    root.openLink(safe);
+                    return true;
+                }
 
                 TapHandler {
                     enabled: section.role === "answer"
                     onTapped: (point, button) => {
-                        if (tapCount === 1)
-                            root.copyRequested(section.text);
+                        if (button !== Qt.LeftButton || body.openLinkAt(point))
+                            return;
+                        if (tapCount === 1 && body.copiesOnClick())
+                            root.copyRequested(section.text || "");
                     }
                     onDoubleTapped: root.startEdit()
                 }
             }
             Label {
+                objectName: "sectionDetail"
                 width: parent.width
                 visible: text !== ""
                 text: section.detail || ""
@@ -319,14 +583,15 @@ Rectangle {
             implicitHeight: 26
 
             BoxButton {
-                objectName: section.action === "undo" ? "undoButton" : "copyOriginalButton"
+                objectName: section.action === "copyOriginal" ? "copyOriginalButton" : "undoButton"
+                enabled: section.action === "undo" || section.action === "copyOriginal"
                 primary: true
                 text: section.text || ""
                 hint: section.detail || ""
                 onClicked: {
                     if (section.action === "undo")
                         root.undoRequested();
-                    else
+                    else if (section.action === "copyOriginal")
                         root.copyOriginalRequested();
                 }
             }
@@ -337,8 +602,10 @@ Rectangle {
         id: inputSection
 
         Column {
+            id: inputColumn
             property var section: ({})
             spacing: 4
+            onSectionChanged: answer.restoreFocus()
 
             RowLayout {
                 width: parent.width
@@ -357,15 +624,27 @@ Rectangle {
                     color: theme.foreground
                     Accessible.name: qsTr("Answer Kivi's clarification")
                     Accessible.description: qsTr("Enter sends. Shift Enter adds a line. Escape closes without sending.")
-                    onTextChanged: root.draft = text
+                    onTextChanged: {
+                        if (length > 20000) {
+                            const kept = cursorPosition;
+                            text = text.slice(0, 20000);
+                            cursorPosition = Math.min(kept, 20000);
+                        }
+                        root.draft = text;
+                    }
                     Component.onCompleted: root.input = answer
                     Component.onDestruction: if (root.input === answer) root.input = null
+                    onActiveFocusChanged: {
+                        if (activeFocus)
+                            root.focusedInputId = inputColumn.section.id || root.draftKey;
+                    }
+                    function restoreFocus() {
+                        if (inputColumn.section.id && inputColumn.section.id === root.focusedInputId)
+                            forceActiveFocus();
+                    }
                     Keys.onPressed: event => {
-                        if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
-                                && !(event.modifiers & Qt.ShiftModifier)) {
+                        if (root.handleAnswerKey(event.key, event.modifiers, inputMethodComposing))
                             event.accepted = true;
-                            root.submit();
-                        }
                     }
                 }
                 BoxButton {
@@ -378,6 +657,7 @@ Rectangle {
                 }
             }
             Label {
+                objectName: "answerHint"
                 width: parent.width
                 text: section.detail || ""
                 wrapMode: Text.Wrap

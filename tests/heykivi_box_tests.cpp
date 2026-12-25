@@ -1,11 +1,14 @@
 // The answer box draws what Hey Kivi hands it and reports what the person asks for.
 
+#include <QAccessible>
 #include <QQmlContext>
+#include <QQmlError>
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickView>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QVariant>
 #include <QtTest>
 
 #include "take/heykivi/presentation.h"
@@ -43,11 +46,37 @@ Conversation oneQuestion() {
 QVariantMap boxOf(const Conversation &conversation, const Presentation &presentation = {}) {
     return {{"open", true},
             {"sections", sections(conversation, presentation)},
+            {"expanded", presentation.expanded},
             {"count", eventCount(conversation)},
             {"selected", eventCount(conversation) - 1},
             {"canExpand", true},
             {"followUp", true},
             {"copyText", outputText(conversation, eventCount(conversation) - 1)}};
+}
+
+QVariantMap plainBox(const QString &text) {
+    return {{"open", true},
+            {"sections", QVariantList{QVariantMap{{"role", "answer"}, {"text", text}}}},
+            {"count", 0},
+            {"canExpand", false},
+            {"editText", text},
+            {"copyText", text}};
+}
+
+Conversation twoAnswers() {
+    Conversation conversation = oneAnswer("Paris.");
+    Turn second;
+    second.turnId = "turn-2";
+    second.instruction = "and the second city";
+    second.text = "Lyon.";
+    conversation.turns.append(second);
+    conversation.totalTurns = 2;
+    return conversation;
+}
+
+QString accessibleText(QQuickItem *target, QAccessible::Text kind) {
+    QAccessibleInterface *iface = target ? QAccessible::queryAccessibleInterface(target) : nullptr;
+    return iface ? iface->text(kind) : QString();
 }
 
 struct Box {
@@ -59,8 +88,11 @@ struct Box {
         view.rootContext()->setContextProperty("theme", &theme);
         view.setResizeMode(QQuickView::SizeViewToRootObject);
         view.setSource(QUrl("qrc:/heykivi/AnswerBox.qml"));
-        if (!view.rootObject())
+        if (!view.rootObject()) {
+            for (const QQmlError &error : view.errors())
+                qWarning() << error.toString();
             return false;
+        }
         view.rootObject()->setProperty("box", box);
         view.show();
         view.requestActivate();
@@ -80,6 +112,27 @@ struct Box {
             return false;
         QTest::mouseClick(&view, Qt::LeftButton, {}, centre());
         return true;
+    }
+    bool doubleClick(const QString &name) {
+        if (!QTest::qWaitFor([this, name] { return find(name) && find(name)->isVisible() && find(name)->width() > 0; }))
+            return false;
+        const auto centre = [this, name] {
+            QQuickItem *target = find(name);
+            return target->mapToScene({target->width() / 2, target->height() / 2}).toPoint();
+        };
+        if (!QTest::qWaitFor([this, centre] { return QRect({}, view.size()).contains(centre()); }))
+            return false;
+        QTest::mouseDClick(&view, Qt::LeftButton, {}, centre());
+        return true;
+    }
+    QQuickItem *anywhere(const QString &name) {
+        if (QQuickItem *found = find(name))
+            return found;
+        return item(view.contentItem(), name);
+    }
+    QPoint centreOf(const QString &name) {
+        QQuickItem *target = find(name);
+        return target->mapToScene({target->width() / 2, target->height() / 2}).toPoint();
     }
 };
 
@@ -161,6 +214,388 @@ private slots:
         QSignalSpy closed(box.view.rootObject(), SIGNAL(closeRequested()));
         QTest::keyClick(&box.view, Qt::Key_Escape);
         QTRY_COMPARE(closed.count(), 1);
+    }
+
+    void aDifferentQuestionClearsTheDraft() {
+        Box box;
+        QVERIFY(box.show(boxOf(oneQuestion())));
+        QVERIFY(box.click("answerField"));
+        QTest::keyClick(&box.view, 'S');
+        Conversation other = oneQuestion();
+        other.turns[0].stepId = "step-other";
+        other.turns[0].clarifications[0].stepId = "step-other";
+        other.pendingStepId = "step-other";
+        other.turns[0].clarifications[0].question = "Which office?";
+        QSignalSpy answers(box.view.rootObject(), SIGNAL(answerSubmitted(QString)));
+        box.view.rootObject()->setProperty("box", boxOf(other));
+        QTRY_VERIFY(box.find("answerField"));
+        QTRY_COMPARE(box.find("answerField")->property("text").toString(), "");
+        QTest::keyClick(&box.view, Qt::Key_Return);
+        QCOMPARE(answers.count(), 0);
+    }
+
+    void anInstructionDoesNotSaveTheBoxText() {
+        Box box;
+        QVERIFY(box.show(plainBox("Paris.")));
+        QSignalSpy committed(box.view.rootObject(), SIGNAL(textCommitted(QString)));
+        QSignalSpy edited(box.view.rootObject(), SIGNAL(editRequested(QString)));
+        QVERIFY(box.doubleClick("answerText"));
+        QTRY_VERIFY(box.find("boxEditor")->isVisible());
+        QQuickItem *editor = box.find("boxEditor");
+        editor->forceActiveFocus();
+        editor->setProperty("cursorPosition", editor->property("text").toString().size());
+        QTest::keyClick(&box.view, 'X');
+        QTRY_VERIFY(editor->property("text").toString() != "Paris.");
+        QVERIFY(box.click("instructionField"));
+        for (const QChar letter : QStringLiteral("shorter"))
+            QTest::keyClick(&box.view, letter.toLatin1());
+        QTest::keyClick(&box.view, Qt::Key_Return);
+        QCOMPARE(committed.count(), 0);
+        QCOMPARE(edited.count(), 1);
+        QCOMPARE(edited.constFirst().constFirst().toString(), "shorter");
+        QVERIFY(!box.view.rootObject()->property("editing").toBool());
+    }
+
+    void clickingAwayCommitsTheEdit() {
+        Box box;
+        QVERIFY(box.show(plainBox("Paris.")));
+        QSignalSpy committed(box.view.rootObject(), SIGNAL(textCommitted(QString)));
+        QVERIFY(box.doubleClick("answerText"));
+        QTRY_VERIFY(box.find("editorAway")->isVisible());
+        QQuickItem *editor = box.find("boxEditor");
+        editor->forceActiveFocus();
+        editor->setProperty("cursorPosition", editor->property("text").toString().size());
+        QTest::keyClick(&box.view, 'X');
+        QTRY_COMPARE(editor->property("text").toString(), "Paris.X");
+        QVERIFY(box.click("editorAway"));
+        QCOMPARE(committed.count(), 1);
+        QCOMPARE(committed.constFirst().constFirst().toString(), "Paris.X");
+        QVERIFY(!box.view.rootObject()->property("editing").toBool());
+    }
+
+    void escapeDiscardsAnEdit() {
+        Box box;
+        QVERIFY(box.show(plainBox("Paris.")));
+        QSignalSpy committed(box.view.rootObject(), SIGNAL(textCommitted(QString)));
+        QSignalSpy closed(box.view.rootObject(), SIGNAL(closeRequested()));
+        QVERIFY(box.doubleClick("answerText"));
+        QTRY_VERIFY(box.view.rootObject()->property("editing").toBool());
+        QQuickItem *editor = box.find("boxEditor");
+        editor->forceActiveFocus();
+        editor->setProperty("cursorPosition", editor->property("text").toString().size());
+        QTest::keyClick(&box.view, 'X');
+        QTRY_COMPARE(editor->property("text").toString(), "Paris.X");
+        QTest::keyClick(&box.view, Qt::Key_Escape);
+        QCOMPARE(committed.count(), 0);
+        QCOMPARE(closed.count(), 0);
+        QVERIFY(!box.view.rootObject()->property("editing").toBool());
+    }
+
+    void aChangedAnswerLeavesTheEditorOpen() {
+        Box box;
+        QVERIFY(box.show(plainBox("Paris.")));
+        QVERIFY(box.doubleClick("answerText"));
+        QTRY_VERIFY(box.view.rootObject()->property("editing").toBool());
+        QQuickItem *editor = box.find("boxEditor");
+        editor->forceActiveFocus();
+        editor->setProperty("cursorPosition", editor->property("text").toString().size());
+        QTest::keyClick(&box.view, 'X');
+        QTRY_COMPARE(editor->property("text").toString(), "Paris.X");
+        box.view.rootObject()->setProperty("box", plainBox("Lyon."));
+        QVERIFY(box.view.rootObject()->property("editing").toBool());
+        QCOMPARE(editor->property("text").toString(), "Paris.X");
+    }
+
+    void aTypedAnswerUsesTheFieldWording() {
+        Box box;
+        QVERIFY(box.show(boxOf(oneQuestion())));
+        QTRY_COMPARE(box.find("answerField")->property("placeholderText").toString(), "Reply…");
+        QTRY_COMPARE(box.find("answerHint")->property("text").toString(), "Enter to send · or answer by voice");
+        box.find("answerField")->setProperty("text", QString(20001, QLatin1Char('a')));
+        QTRY_COMPARE(box.find("answerField")->property("text").toString().size(), 20000);
+        QCOMPARE(accessibleText(box.find("answerField"), QAccessible::Name), "Answer Kivi's clarification");
+    }
+
+    void escapeLeavesTheAnswerField() {
+        Box box;
+        QVERIFY(box.show(boxOf(oneQuestion())));
+        QVERIFY(box.click("answerField"));
+        QTest::keyClick(&box.view, 'S');
+        QSignalSpy closed(box.view.rootObject(), SIGNAL(closeRequested()));
+        QSignalSpy answers(box.view.rootObject(), SIGNAL(answerSubmitted(QString)));
+        QTest::keyClick(&box.view, Qt::Key_Escape);
+        QCOMPARE(closed.count(), 0);
+        QCOMPARE(answers.count(), 0);
+        QTRY_VERIFY(!box.find("answerField")->hasActiveFocus());
+        QCOMPARE(box.find("answerField")->property("text").toString(), "S");
+        QTest::keyClick(&box.view, Qt::Key_Escape);
+        QTRY_COMPARE(closed.count(), 1);
+    }
+
+    void composingDoesNotSendTheAnswer() {
+        Box box;
+        QVERIFY(box.show(boxOf(oneQuestion())));
+        QVERIFY(box.click("answerField"));
+        QTest::keyClick(&box.view, 'S');
+        QSignalSpy answers(box.view.rootObject(), SIGNAL(answerSubmitted(QString)));
+        QVariant handled = true;
+        QVERIFY(QMetaObject::invokeMethod(box.view.rootObject(), "handleAnswerKey", Q_RETURN_ARG(QVariant, handled),
+                                           Q_ARG(QVariant, int(Qt::Key_Return)), Q_ARG(QVariant, 0), Q_ARG(QVariant, true)));
+        QVERIFY(!handled.toBool());
+        QCOMPARE(answers.count(), 0);
+        QVERIFY(QMetaObject::invokeMethod(box.view.rootObject(), "handleAnswerKey", Q_RETURN_ARG(QVariant, handled),
+                                           Q_ARG(QVariant, int(Qt::Key_Escape)), Q_ARG(QVariant, 0), Q_ARG(QVariant, true)));
+        QVERIFY(!handled.toBool());
+        QCOMPARE(box.find("answerField")->property("text").toString(), "S");
+    }
+
+    void theHeaderNamesTheAppAndTheCopy() {
+        Box box;
+        QVariantMap map = boxOf(oneAnswer("Paris."));
+        map.insert("appName", "Text Editor");
+        QVERIFY(box.show(map));
+        QTRY_COMPARE(box.find("appName")->property("text").toString(), "Text Editor");
+        QVERIFY(box.find("appName")->isVisible());
+        QCOMPARE(box.find("copyButton")->property("text").toString(), "Copy");
+        QSignalSpy copied(box.view.rootObject(), SIGNAL(copyRequested(QString)));
+        QSignalSpy closed(box.view.rootObject(), SIGNAL(closeRequested()));
+        QVERIFY(box.click("copyButton"));
+        QCOMPARE(copied.count(), 1);
+        QCOMPARE(box.find("copyButton")->property("text").toString(), "Copied");
+        QTRY_COMPARE_WITH_TIMEOUT(box.find("copyButton")->property("text").toString(), "Copy", 2000);
+        QVERIFY(box.click("closeButton"));
+        QCOMPARE(closed.count(), 1);
+        map.remove("appName");
+        box.view.rootObject()->setProperty("box", map);
+        QTRY_VERIFY(!box.find("appName")->isVisible());
+    }
+
+    void aCollapsedAnswerDoesNotCopyOnTap() {
+        Box box;
+        QVERIFY(box.show(boxOf(oneAnswer("Paris."))));
+        QSignalSpy copied(box.view.rootObject(), SIGNAL(copyRequested(QString)));
+        QVERIFY(box.click("answerText"));
+        QCOMPARE(copied.count(), 0);
+    }
+
+    void anExpandedAnswerCopiesOnTap() {
+        Presentation presentation;
+        presentation.expanded = true;
+        Box box;
+        QVERIFY(box.show(boxOf(oneAnswer("Paris."), presentation)));
+        QSignalSpy copied(box.view.rootObject(), SIGNAL(copyRequested(QString)));
+        QVERIFY(box.click("answerText"));
+        QCOMPARE(copied.count(), 1);
+        QCOMPARE(copied.constFirst().constFirst().toString(), "Paris.");
+    }
+
+    void aConversationDoubleClickDoesNotEdit() {
+        Box box;
+        QVariantMap map = boxOf(oneAnswer("Paris."));
+        map.insert("editText", "Paris.");
+        QVERIFY(box.show(map));
+        QVERIFY(box.doubleClick("answerText"));
+        QVERIFY(!box.view.rootObject()->property("editing").toBool());
+    }
+
+    void aPlainBoxClickCopiesAndADoubleClickEdits() {
+        Box box;
+        QVERIFY(box.show(plainBox("Paris.")));
+        QSignalSpy copied(box.view.rootObject(), SIGNAL(copyRequested(QString)));
+        QVERIFY(box.click("answerText"));
+        QCOMPARE(copied.count(), 1);
+        QCOMPARE(copied.constFirst().constFirst().toString(), "Paris.");
+        QVERIFY(box.doubleClick("answerText"));
+        QTRY_VERIFY(box.view.rootObject()->property("editing").toBool());
+        QVERIFY(box.find("boxEditor")->isVisible());
+    }
+
+    void aLinkOpensAndDoesNotCopy() {
+        Box box;
+        QVERIFY(box.show(boxOf(oneAnswer("See [docs](https://example.com/docs)."))));
+        QQuickItem *text = box.find("answerText");
+        QVERIFY(text);
+        QTRY_VERIFY(text->property("text").toString().contains("<a href"));
+        QPoint link;
+        bool found = false;
+        for (int x = 2; x < int(text->width()) && !found; x += 4) {
+            QString url;
+            if (!QMetaObject::invokeMethod(text, "linkAt", Q_RETURN_ARG(QString, url), Q_ARG(double, double(x)),
+                                            Q_ARG(double, text->height() / 2.0)))
+                break;
+            if (!url.startsWith("http"))
+                continue;
+            link = text->mapToScene({qreal(x), text->height() / 2}).toPoint();
+            found = true;
+        }
+        QVERIFY2(found, qPrintable(text->property("text").toString()));
+        QSignalSpy copied(box.view.rootObject(), SIGNAL(copyRequested(QString)));
+        QTest::mouseClick(&box.view, Qt::LeftButton, {}, link);
+        QCOMPARE(copied.count(), 0);
+        QTRY_COMPARE(box.view.rootObject()->property("openedLink").toString(), "https://example.com/docs");
+    }
+
+    void aSelectionOffersCopySelection() {
+        Box box;
+        QVERIFY(box.show(boxOf(oneAnswer("Paris."))));
+        QQuickItem *text = box.find("answerText");
+        QVERIFY(text);
+        QVERIFY(QMetaObject::invokeMethod(text, "select", Q_ARG(int, 0), Q_ARG(int, 5)));
+        QTRY_VERIFY(box.anywhere("copySelection"));
+        QSignalSpy copied(box.view.rootObject(), SIGNAL(copyRequested(QString)));
+        QVERIFY(box.anywhere("copySelection")->isVisible());
+        const QPoint centre = box.anywhere("copySelection")
+                                  ->mapToScene({box.anywhere("copySelection")->width() / 2,
+                                                box.anywhere("copySelection")->height() / 2})
+                                  .toPoint();
+        QTest::mouseClick(&box.view, Qt::LeftButton, {}, centre);
+        QCOMPARE(copied.count(), 1);
+        QCOMPARE(copied.constFirst().constFirst().toString(), "Paris");
+    }
+
+    void undoIsQuietWhileBusy() {
+        Presentation presentation;
+        presentation.undo = {UndoOffer::Ready, "turn-1", "Text Editor", {}};
+        presentation.busy = true;
+        const QVariantList rows = sections(oneAnswer("small"), presentation);
+        const QVariantMap button = rows.last().toMap();
+        QCOMPARE(button.value("text").toString(), "Undo");
+        QCOMPARE(button.value("action").toString(), "");
+        Box box;
+        QVERIFY(box.show(boxOf(oneAnswer("small"), presentation)));
+        QSignalSpy undo(box.view.rootObject(), SIGNAL(undoRequested()));
+        QSignalSpy original(box.view.rootObject(), SIGNAL(copyOriginalRequested()));
+        QVERIFY(box.click("undoButton"));
+        QCOMPARE(undo.count(), 0);
+        QCOMPARE(original.count(), 0);
+    }
+
+    void copyOriginalStaysClickableWhileBusy() {
+        Presentation presentation;
+        presentation.undo = {UndoOffer::LeftAlone, "turn-1", "Text Editor", "The text changed since."};
+        presentation.busy = true;
+        Box box;
+        QVERIFY(box.show(boxOf(oneAnswer("small"), presentation)));
+        QSignalSpy original(box.view.rootObject(), SIGNAL(copyOriginalRequested()));
+        QVERIFY(box.click("copyOriginalButton"));
+        QCOMPARE(original.count(), 1);
+    }
+
+    void arrowsPageWhileThePointerIsOverTheBox() {
+        Box box;
+        QVERIFY(box.show(boxOf(twoAnswers())));
+        QSignalSpy pages(box.view.rootObject(), SIGNAL(eventSelected(int)));
+        QVERIFY(box.find("thread"));
+        QTest::mouseMove(&box.view, box.centreOf("thread"));
+        QTRY_VERIFY(box.view.rootObject()->property("bodyHovered").toBool());
+        QTest::keyClick(&box.view, Qt::Key_Left);
+        QCOMPARE(pages.count(), 1);
+        QCOMPARE(pages.constFirst().constFirst().toInt(), 0);
+        pages.clear();
+        box.view.rootObject()->setProperty("box", boxOf(oneAnswer("Paris.")));
+        QTest::keyClick(&box.view, Qt::Key_Right);
+        QCOMPARE(pages.count(), 0);
+    }
+
+    void thePagerStaysWhenExpanded() {
+        Presentation presentation;
+        presentation.expanded = true;
+        Box box;
+        QVERIFY(box.show(boxOf(twoAnswers(), presentation)));
+        QVERIFY(box.view.rootObject()->property("bigger").toBool());
+        QTRY_VERIFY(box.find("previousResult")->isVisible());
+        QTRY_VERIFY(box.find("nextResult")->isVisible());
+        QTRY_VERIFY(box.find("resultDot0")->isVisible());
+        QCOMPARE(accessibleText(box.find("previousResult"), QAccessible::Name), "previous result");
+        QCOMPARE(accessibleText(box.find("nextResult"), QAccessible::Name), "next result");
+        QCOMPARE(accessibleText(box.find("resultDot1"), QAccessible::Name), "result 2 of 2, selected");
+        QCOMPARE(accessibleText(box.find("previousResult"), QAccessible::Description),
+                 "use left arrow and right arrow to browse");
+    }
+
+    void scrollingUpKeepsThePlace() {
+        Box box;
+        QVERIFY(box.show(boxOf(oneAnswer(QString("A long line of the answer.\n").repeated(80)))));
+        QQuickItem *thread = box.find("thread");
+        QTRY_VERIFY(thread->property("contentHeight").toDouble() > thread->height() + 40);
+        thread->setProperty("contentY", 0);
+        box.view.rootObject()->setProperty("box", boxOf(oneAnswer(QString("A long line of the answer.\n").repeated(120))));
+        QTRY_VERIFY(thread->property("contentHeight").toDouble() > thread->height() + 80);
+        QVERIFY(thread->property("contentY").toDouble() < 18);
+    }
+
+    void theBottomFollowsNewText() {
+        Box box;
+        QVERIFY(box.show(boxOf(oneAnswer(QString("A long line of the answer.\n").repeated(80)))));
+        QQuickItem *thread = box.find("thread");
+        QTRY_VERIFY(thread->property("contentHeight").toDouble() > thread->height() + 40);
+        const double before = thread->property("contentHeight").toDouble();
+        const double bottom = before - thread->height();
+        QTRY_VERIFY(thread->property("contentY").toDouble() > bottom - 18);
+        box.view.rootObject()->setProperty("box", boxOf(oneAnswer(QString("A long line of the answer.\n").repeated(120))));
+        QTRY_VERIFY(thread->property("contentHeight").toDouble() > before + 20);
+        const double grown = thread->property("contentHeight").toDouble() - thread->height();
+        QTRY_VERIFY(thread->property("contentY").toDouble() > grown - 18);
+    }
+
+    void notPastedReasonIsATooltip() {
+        Conversation conversation = oneAnswer("Paris.");
+        conversation.turns[0].notPasted = "The window moved.";
+        const QVariantList rows = sections(conversation, {});
+        const QVariantMap receipt = rows.last().toMap();
+        QCOMPARE(receipt.value("role").toString(), "receipt");
+        QCOMPARE(receipt.value("text").toString(), "Not pasted");
+        QCOMPARE(receipt.value("detail").toString(), "");
+        QCOMPARE(receipt.value("tooltip").toString(), "The window moved.");
+        Box box;
+        QVERIFY(box.show(boxOf(conversation)));
+        QQuickItem *shown = box.find("section-receipt");
+        QCOMPARE(shown->property("tooltip").toString(), "The window moved.");
+        QCOMPARE(item(shown, "sectionDetail")->property("text").toString(), "");
+        QTest::mouseMove(&box.view, shown->mapToScene({shown->width() / 2, shown->height() / 2}).toPoint());
+        QTRY_VERIFY(shown->property("tipShown").toBool());
+    }
+
+    void aQuestionKeepsItsReasonAsATooltip() {
+        const QVariantList rows = sections(oneQuestion(), {});
+        QCOMPARE(rows.first().toMap().value("tooltip").toString(), "Kivi asked before writing");
+        QCOMPARE(rows.first().toMap().value("detail").toString(), "");
+        Box box;
+        QVERIFY(box.show(boxOf(oneQuestion())));
+        QQuickItem *question = box.find("section-question");
+        QCOMPARE(question->property("tooltip").toString(), "Kivi asked before writing");
+        QCOMPARE(item(question, "sectionDetail")->property("text").toString(), "");
+    }
+
+    void theEditorHasNoName() {
+        Box box;
+        QVERIFY(box.show(plainBox("Paris.")));
+        QVERIFY(box.find("boxEditor"));
+        QVERIFY(accessibleText(box.find("boxEditor"), QAccessible::Name) != "Edit Kivi's text");
+    }
+
+    void aCollapsedOpeningIsNotACopyTarget() {
+        Conversation conversation = oneAnswer("Paris.");
+        conversation.openingShown = true;
+        conversation.openingRaw = "capital";
+        conversation.openingPasted = "Paris.";
+        Presentation collapsed;
+        collapsed.selected = 1;
+        const QVariantMap hidden = sections(conversation, collapsed).constFirst().toMap();
+        QCOMPARE(hidden.value("role").toString(), "answer");
+        QCOMPARE(hidden.value("action").toString(), "");
+        Presentation expanded;
+        expanded.expanded = true;
+        expanded.selected = 1;
+        bool found = false;
+        for (const QVariant &row : sections(conversation, expanded)) {
+            const QVariantMap map = row.toMap();
+            if (map.value("text").toString() == "Paris." && map.value("role").toString() == "answer") {
+                QCOMPARE(map.value("action").toString(), "copy");
+                found = true;
+            }
+        }
+        QVERIFY(found);
     }
 };
 
