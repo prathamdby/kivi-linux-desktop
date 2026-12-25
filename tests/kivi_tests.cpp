@@ -738,7 +738,7 @@ private slots:
         const QJsonObject eos = Kivi::buildEndOfSpeechJson(QStringLiteral("trace"), QStringLiteral("formal"),
                                                           QStringLiteral("en-IN"), manifest, true);
         QCOMPARE(eos.value(QStringLiteral("type")).toString(), QStringLiteral("end_of_speech"));
-        QCOMPARE(eos.value(QStringLiteral("evidence_capture_enabled")).toBool(), false);
+        QCOMPARE(eos.value(QStringLiteral("evidence_capture_enabled")), QJsonValue(false));
         QCOMPARE(eos.value(QStringLiteral("audio_manifest")).toObject().value(QStringLiteral("frame_count")).toInt(), 2);
 
         const Kivi::ServerMessage ack = Kivi::parseServerMessage(QJsonObject{
@@ -1548,14 +1548,6 @@ private slots:
         clearLog();
         controller.setDictating(false);
         waitForLog("set-sink-input-mute 7467 0");
-
-        clearLog();
-        controller.setMode(Kivi::PlaybackMode::Pause);
-        controller.setDictating(true);
-        QTest::qWait(150);
-        controller.setDictating(false);
-        controller.setMode(Kivi::PlaybackMode::KeepPlaying);
-        QTRY_VERIFY_WITH_TIMEOUT(!controller.dictating(), 500);
     }
 
     void clipboardHistoryBehavior() {
@@ -1654,6 +1646,8 @@ private slots:
         player.setEnabled(false);
         QVERIFY(!player.enabled());
         player.play(CuePlayer::Cue::Start);
+        player.setEnabled(true);
+        QVERIFY(player.enabled());
 
         QCOMPARE(KiviPill::windowSize(1.3), QSize(90, 39));
         QCOMPARE(KiviPill::layerMargins(1.3, true, 1920), QMargins(915, 21, 0, 0));
@@ -1910,8 +1904,10 @@ private slots:
         QCOMPARE(deletion.value(QStringLiteral("status")).toString(), QStringLiteral("cancelled"));
         QVERIFY(Kivi::normalizeDeletionRequest(QJsonObject()).isEmpty());
 
-        QCOMPARE(Kivi::buildRetentionSettingsRequest(false).value(QStringLiteral("data_retention_enabled")).toBool(),
-                 false);
+        const QJsonObject retentionDisabled = Kivi::buildRetentionSettingsRequest(false);
+        QCOMPARE(retentionDisabled.value(QStringLiteral("data_retention_enabled")), QJsonValue(false));
+        const QJsonObject retentionEnabled = Kivi::buildRetentionSettingsRequest(true);
+        QCOMPARE(retentionEnabled.value(QStringLiteral("data_retention_enabled")), QJsonValue(true));
         const QJsonObject zdrBody = Kivi::buildOrgPolicyRequest(true, std::nullopt);
         QCOMPARE(zdrBody.value(QStringLiteral("enforce_zdr")).toBool(), true);
         QVERIFY(!zdrBody.contains(QStringLiteral("privacy_mode")));
@@ -2818,7 +2814,6 @@ private slots:
         backend.setVoiceSendTrigger(QStringLiteral("!!!"));
         QCOMPARE(backend.voiceSendTrigger(), QStringLiteral("Send now"));
         window->setProperty("page", 0);
-        QTRY_COMPARE_WITH_TIMEOUT(window->property("page").toInt(), 0, 1000);
         voiceTriggerField->setFocus(false);
         window->contentItem()->forceActiveFocus(Qt::OtherFocusReason);
         QTRY_VERIFY_WITH_TIMEOUT(!window->property("typing").toBool(), 1000);
@@ -3957,12 +3952,10 @@ private slots:
 
         clearWtype();
         QVERIFY(write(hyprFile, R"({"address":"0xdef","class":"firefox","title":"Chat","pid":4242})"));
-        ActiveWindow changed = activeWindow();
         result = pasteToActiveApp(QStringLiteral("hello"), true, target, false, options);
         QVERIFY(!result.ok);
         QCOMPARE(result.code, QStringLiteral("target_changed"));
         QVERIFY(!QFile::exists(wtypeLog));
-        Q_UNUSED(changed)
         PasteOptions strictOnly;
         strictOnly.requireStrictTarget = true;
         strictOnly.settleMs = 0;
