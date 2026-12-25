@@ -502,6 +502,8 @@
   "Kivi can see the focused window, but not its process, so it will not press Enter.": "Kivi can see the focused window, but not its process, so it will not press Enter.",
   "Kivi can see the focused window.": "Kivi can see the focused window.",
   "Kivi can't see which app is focused.": "Kivi can't see which app is focused.",
+  "Kivi couldn't read the field again, so it did not replace the selection.": "Kivi couldn't read the field again, so it did not replace the selection.",
+  "The selection changed, so Kivi did not replace it.": "The selection changed, so Kivi did not replace it.",
   "Paste these lines into the Hyprland config.": "Paste these lines into the Hyprland config.",
   "Paste these lines into the sway config.": "Paste these lines into the sway config.",
   "Kivi can't grab keys on this desktop. Bind Alt+Space to kivi --dictation toggle, Right Alt's press to kivi --dictation start and its release to kivi --dictation stop, and Super+Alt+E to kivi --edit toggle.": "Kivi can't grab keys on this desktop. Bind Alt+Space to kivi --dictation toggle, Right Alt's press to kivi --dictation start and its release to kivi --dictation stop, and Super+Alt+E to kivi --edit toggle.",

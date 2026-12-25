@@ -44,6 +44,8 @@ private:
     DeliveryResult pasteText(const Delivery &delivery, std::optional<FocusedWindow> current);
     DeliveryResult pressReturnOnly(const Delivery &delivery, const std::optional<FocusedWindow> &current);
     DeliveryResult leaveOnClipboard(const QString &text);
+    bool replacementRefused(const Replaced &replaced, const std::optional<FocusedWindow> &current,
+                            DeliveryResult *result);
     void restore(const ClipboardContent &content);
     bool waitForKeys();
     void waitForReaders();

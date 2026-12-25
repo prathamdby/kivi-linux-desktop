@@ -151,12 +151,17 @@ public:
     }
     Selection selection(const std::optional<FocusedWindow> &, int) override { return {}; }
     Kivi::ScreenContext screenContext(const std::optional<FocusedWindow> &, int) override { return {}; }
-    FieldState focusedField(const std::optional<FocusedWindow> &, int) override { return {}; }
+    FieldState focusedField(const std::optional<FocusedWindow> &, int) override {
+        ++fieldReads;
+        return field;
+    }
     bool selectText(const std::optional<FocusedWindow> &, const QString &, int, int, int) override { return false; }
     std::optional<FocusedWindow> activeWindow(int) override { return std::nullopt; }
 
     Kivi::SensitiveFocus focus = Kivi::SensitiveFocus::Clear;
+    FieldState field;
     int probes = 0;
+    int fieldReads = 0;
 };
 
 class Fixture {
@@ -168,6 +173,18 @@ public:
     Paster paster{clipboard, keys, windows, reader, fast()};
 
     Fixture() { windows.shown = window(); }
+
+    // An edit of "old words" in the focused field, which the app will accept.
+    Delivery replacement() {
+        reader.field.answered = true;
+        reader.field.id = QStringLiteral("field-1");
+        reader.field.selection = QStringLiteral("old words");
+        keys.onPaste = [this] { clipboard.readByApp(); };
+        clipboard.saved = {textFormats(QStringLiteral("previous")), true};
+        Delivery delivery = voice(QStringLiteral("new words"), false);
+        delivery.replaces = Replaced{QStringLiteral("field-1"), QStringLiteral("old words")};
+        return delivery;
+    }
 
     Delivery voice(const QString &text, bool enter = true) const {
         Delivery delivery;
@@ -184,6 +201,69 @@ class DesktopPasteTests : public QObject {
     Q_OBJECT
 
 private slots:
+    void replacesTheSelectionWithoutSpacing() {
+        Fixture fixture;
+        const Delivery delivery = fixture.replacement();
+        QByteArray pasted;
+        fixture.keys.onPaste = [&] {
+            pasted = fixture.clipboard.owned.first().data;
+            fixture.clipboard.readByApp();
+        };
+        const DeliveryResult result = fixture.paster.deliver(delivery);
+        QVERIFY(result.ok);
+        QCOMPARE(pasted, QByteArray("new words"));
+        QCOMPARE(fixture.reader.fieldReads, 1);
+    }
+
+    void changedSelectionIsNotReplaced_data() {
+        QTest::addColumn<bool>("answered");
+        QTest::addColumn<bool>("secure");
+        QTest::addColumn<QString>("id");
+        QTest::addColumn<QString>("selection");
+        QTest::addColumn<QString>("error");
+
+        const QString field = QStringLiteral("field-1");
+        const QString words = QStringLiteral("old words");
+        const QString changed = QStringLiteral("The selection changed, so Kivi did not replace it.");
+        const QString unread =
+            QStringLiteral("Kivi couldn't read the field again, so it did not replace the selection.");
+        QTest::newRow("other field") << true << false << QStringLiteral("field-2") << words << changed;
+        QTest::newRow("other text") << true << false << field << QStringLiteral("old word") << changed;
+        QTest::newRow("nothing selected") << true << false << field << QString() << changed;
+        QTest::newRow("unreadable") << false << false << field << words << unread;
+        QTest::newRow("password") << true << true << field << words << unread;
+    }
+
+    void changedSelectionIsNotReplaced() {
+        QFETCH(bool, answered);
+        QFETCH(bool, secure);
+        QFETCH(QString, id);
+        QFETCH(QString, selection);
+        QFETCH(QString, error);
+        Fixture fixture;
+        const Delivery delivery = fixture.replacement();
+        fixture.reader.field.answered = answered;
+        fixture.reader.field.secure = secure;
+        fixture.reader.field.id = id;
+        fixture.reader.field.selection = selection;
+        const DeliveryResult result = fixture.paster.deliver(delivery);
+        QVERIFY(!result.ok);
+        QCOMPARE(english(result), error);
+        QVERIFY(fixture.keys.pastes.isEmpty());
+        QCOMPARE(fixture.clipboard.owned, textFormats(QStringLiteral("previous")));
+    }
+
+    void replacementWithoutPastingOnlyCopies() {
+        Fixture fixture;
+        Delivery delivery = fixture.replacement();
+        delivery.autoPaste = false;
+        const DeliveryResult result = fixture.paster.deliver(delivery);
+        QVERIFY(!result.ok);
+        QCOMPARE(english(result), QStringLiteral("Copied. Press Ctrl+V."));
+        QVERIFY(fixture.keys.pastes.isEmpty());
+        QVERIFY(fixture.paster.wrote(QStringLiteral("new words")));
+    }
+
     void pasteSafetyHelpers() {
         QCOMPARE(textFormats(QStringLiteral("héllo")).size(), 5);
         for (const Format &format : textFormats(QStringLiteral("héllo")))

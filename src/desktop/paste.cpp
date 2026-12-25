@@ -74,6 +74,9 @@ DeliveryResult Paster::deliver(const Delivery &delivery) {
     if (!hasText && !delivery.pressReturn)
         return failed(QT_TRANSLATE_NOOP("Desktop", "No text to paste."));
     if (delivery.targetIsKivi || !delivery.autoPaste) {
+        // Nothing gets typed, so nothing is replaced.
+        if (delivery.replaces && hasText)
+            return leaveOnClipboard(delivery.text);
         if (!hasText)
             return failed(QT_TRANSLATE_NOOP("Desktop", "No text to paste."));
         return copy(delivery.text) ? delivered()
@@ -153,6 +156,23 @@ bool Paster::refused(const Delivery &delivery, const std::optional<FocusedWindow
     return false;
 }
 
+// Pasting over a selection that is no longer the one asked about would destroy
+// other text.
+bool Paster::replacementRefused(const Replaced &replaced, const std::optional<FocusedWindow> &current,
+                                DeliveryResult *result) {
+    const FieldState field = m_reader.focusedField(current, m_timings.sensitiveFocus);
+    if (!field.answered || field.secure) {
+        *result = failed(QT_TRANSLATE_NOOP(
+            "Desktop", "Kivi couldn't read the field again, so it did not replace the selection."));
+        return true;
+    }
+    if (field.id != replaced.fieldId || field.selection != replaced.selection) {
+        *result = failed(QT_TRANSLATE_NOOP("Desktop", "The selection changed, so Kivi did not replace it."));
+        return true;
+    }
+    return false;
+}
+
 DeliveryResult Paster::leaveOnClipboard(const QString &text) {
     if (!copy(text))
         return failed(QT_TRANSLATE_NOOP("Desktop", "Could not copy the text to the clipboard for pasting."));
@@ -175,6 +195,11 @@ DeliveryResult Paster::pasteText(const Delivery &delivery, std::optional<Focused
     current = m_windows.current();
     DeliveryResult refusal;
     if (refused(delivery, current, Stage::BeforePaste, &refusal)) {
+        restore(previous);
+        return refusal;
+    }
+
+    if (delivery.replaces && replacementRefused(*delivery.replaces, current, &refusal)) {
         restore(previous);
         return refusal;
     }
