@@ -214,15 +214,11 @@ bool PasteLastSettingsFile::setChord(const QString &chord) {
         root.insert(QStringLiteral("pasteLastChord"), chord);
     QSaveFile output(m_path);
     output.setDirectWriteFallback(false);
-    if (!output.open(QIODevice::WriteOnly)) {
-        m_lastError = QStringLiteral("settings file could not be written");
+    if (!output.open(QIODevice::WriteOnly))
         return false;
-    }
     output.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
-    if (!output.commit()) {
-        m_lastError = QStringLiteral("settings file could not be written");
+    if (!output.commit())
         return false;
-    }
     m_lastError.clear();
     return true;
 }
