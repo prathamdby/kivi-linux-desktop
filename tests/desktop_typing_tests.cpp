@@ -411,7 +411,8 @@ private slots:
             m_display = QByteArray(":") + QByteArray::number(number);
             m_xvfb.start(QStringLiteral("Xvfb"), {QString::fromUtf8(m_display), QStringLiteral("-screen"),
                                                   QStringLiteral("0"), QStringLiteral("1280x720x24"),
-                                                  QStringLiteral("-nolisten"), QStringLiteral("tcp")});
+                                                  QStringLiteral("-nolisten"), QStringLiteral("tcp"),
+                                                  QStringLiteral("-noreset")});
             QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(QStringLiteral("/tmp/.X11-unix/X%1").arg(number))
                                          || m_xvfb.state() == QProcess::NotRunning,
                                      8000);

@@ -107,7 +107,8 @@ public:
             x11 = QByteArray(":") + QByteArray::number(number);
             process.start(QStringLiteral("Xvfb"), {QString::fromUtf8(x11), QStringLiteral("-screen"),
                                                    QStringLiteral("0"), QStringLiteral("1280x720x24"),
-                                                   QStringLiteral("-nolisten"), QStringLiteral("tcp")});
+                                                   QStringLiteral("-nolisten"), QStringLiteral("tcp"),
+                                                   QStringLiteral("-noreset")});
             QElapsedTimer clock;
             clock.start();
             while (clock.elapsed() < 8000) {
