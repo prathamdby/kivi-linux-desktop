@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/types.h"
+
 #include <QDateTime>
 #include <QList>
 #include <QSqlDatabase>
@@ -9,15 +11,6 @@
 // server on every privacy refresh; this ledger makes local purges idempotent,
 // records preflight before the server call, and keeps owed purges until every
 // local plane has finished removing the covered data.
-struct DeletionPurge {
-    QString owner;
-    QString id;
-    QDateTime beforeUtc;
-    QString orgId;
-    QString workspaceId;
-    bool accountWide = false;
-};
-
 struct DeletionState {
     QString owner;
     QString pendingId;

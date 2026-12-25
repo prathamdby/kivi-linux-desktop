@@ -2,6 +2,7 @@
 
 #include "core/timings.h"
 #include "audio/audio.h"
+#include "desktop/screencontext.h"
 
 #include <QAbstractSocket>
 #include <QJsonArray>

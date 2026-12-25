@@ -9,7 +9,7 @@
 #include <QStringList>
 #include <QUuid>
 
-#include "desktop/screencontext.h"
+#include "core/screen.h"
 
 namespace Kivi {
 
