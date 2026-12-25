@@ -27,7 +27,7 @@ void drop(std::unique_ptr<Object> &object) {
 SessionFactory dictationSessions(const Kivi::Endpoints &endpoints, const Kivi::Timings &timings) {
     return [&endpoints, &timings](const SessionConfig &config) {
         return std::make_unique<DictationSession>(
-            config, endpoints, timings, config.replay ? nullptr : std::make_unique<ParecAudioCapture>());
+            config, endpoints, timings, config.replay ? nullptr : std::make_unique<ParecAudioCapture>(nullptr, timings));
     };
 }
 

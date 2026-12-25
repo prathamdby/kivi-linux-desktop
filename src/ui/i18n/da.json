@@ -69,6 +69,7 @@
   "Listening…": "Lytter…",
   "Live transcript": "Live-transskription",
   "Microphone": "Mikrofon",
+  "Kivi could not tell how many channels your microphone has. Choose another microphone in Settings.": "Kivi kunne ikke se, hvor mange kanaler din mikrofon har. Vælg en anden mikrofon i Indstillinger.",
   "Microphone capture stopped unexpectedly.": "Optagelsen fra mikrofonen stoppede uventet.",
   "Memory": "Hukommelse",
   "Memory request failed: %1": "Hukommelsesanmodning fejlede: %1",
