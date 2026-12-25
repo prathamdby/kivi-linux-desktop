@@ -13,10 +13,11 @@
 
 #include "audio/audio.h"
 #include "audio/cues.h"
-#include "service/daemon.h"
 #include "audio/muffle_dsp.h"
 #include "audio/playback.h"
 #include "audio/devices.h"
+
+#include <QFileInfo>
 
 #include "support/fake_servers.h"
 #include "support/files.h"
@@ -270,6 +271,10 @@ private slots:
             "exit 0\n")));
         QVERIFY(QFile::setPermissions(fakePactl, QFile::ReadOwner | QFile::WriteOwner
                                                    | QFile::ExeOwner));
+        const QString fakePipewire = fakeBin + QStringLiteral("/pipewire");
+        QVERIFY(write(fakePipewire, QByteArrayLiteral("#!/bin/sh\nexec sleep 30\n")));
+        QVERIFY(QFile::setPermissions(fakePipewire, QFile::ReadOwner | QFile::WriteOwner
+                                                      | QFile::ExeOwner));
 
         const QByteArray oldPath = qgetenv("PATH");
         const QByteArray oldRuntime = qgetenv("KIVI_RUNTIME_DIR");

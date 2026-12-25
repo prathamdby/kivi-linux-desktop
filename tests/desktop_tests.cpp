@@ -1,42 +1,215 @@
-// Focused window, clipboard, paste, screen reading and theme.
+// Screen context, pill geometry, clipboard bytes and voice-send paste.
 
-#include <QDir>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonObject>
-#include <QLocalServer>
-#include <QLocalSocket>
 #include <QTemporaryDir>
-#include <QThread>
 #include <QtTest>
 
-#include "audio/cues.h"
-#include "service/daemon.h"
+#include "core/screen.h"
+#include "desktop/a11y/decode.h"
+#include "desktop/a11y/reader.h"
+#include "desktop/input/wtype.h"
+#include "desktop/paste.h"
+#include "desktop/targets.h"
+#include "desktop/wayland/wl_clipboard.h"
+#include "take/wire.h"
 #include "ui/pill.h"
-#include "audio/playback.h"
-#include "desktop/platform.h"
-#include "take/protocol.h"
-#include "desktop/screencontext.h"
-#include "ui/theme.h"
 
-#include "support/atspi.h"
 #include "support/fake_desktop.h"
-#include "support/fake_servers.h"
 #include "support/files.h"
-#include "support/window.h"
 
 using namespace support;
+
+namespace {
+
+FocusedWindow window(const char *app = "firefox", const char *title = "Chat", const char *id = "0xabc",
+                     qint64 pid = 4242) {
+    FocusedWindow out;
+    out.appId = QString::fromLatin1(app);
+    out.title = QString::fromLatin1(title);
+    out.id = QString::fromLatin1(id);
+    out.pid = pid;
+    return out;
+}
+
+QByteArray fileBytes(const QString &path) {
+    QFile file(path);
+    return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+}
+
+class ShownWindow : public kivi::desktop::WindowTracker {
+public:
+    std::optional<FocusedWindow> current() override { return shown; }
+    kivi::desktop::Identity identity() const override { return kivi::desktop::Identity::Full; }
+    std::optional<FocusedWindow> shown;
+};
+
+class QuietReader : public kivi::desktop::AccessibilityReader {
+public:
+    Kivi::SensitiveFocus sensitivity(const std::optional<FocusedWindow> &, int) override {
+        return Kivi::SensitiveFocus::Clear;
+    }
+    Selection selection(const std::optional<FocusedWindow> &, int) override { return {}; }
+    Kivi::ScreenContext screenContext(const std::optional<FocusedWindow> &, int) override { return {}; }
+    FieldState focusedField(const std::optional<FocusedWindow> &, int) override { return {}; }
+    bool selectText(const std::optional<FocusedWindow> &, const QString &, int, int, int) override { return false; }
+    std::optional<FocusedWindow> activeWindow(int) override { return std::nullopt; }
+};
+
+kivi::desktop::PasteTimings fastTimings() {
+    kivi::desktop::PasteTimings timings;
+    timings.sensitiveFocus = 20;
+    timings.readersQuiet = 0;
+    timings.readersMax = 5;
+    timings.keyRelease = 5;
+    timings.shortcutHeld = 5;
+    timings.modifierRelease = 0;
+    timings.confirm = 40;
+    timings.settle = 0;
+    return timings;
+}
+
+class ScriptedWindows : public kivi::desktop::WindowTracker {
+public:
+    std::optional<FocusedWindow> current() override {
+        ++lookups;
+        if (!script.isEmpty())
+            return script.takeFirst();
+        return shown;
+    }
+    kivi::desktop::Identity identity() const override { return kivi::desktop::Identity::Full; }
+
+    std::optional<FocusedWindow> shown;
+    QList<std::optional<FocusedWindow>> script;
+    int lookups = 0;
+};
+
+class FocusReader : public kivi::desktop::AccessibilityReader {
+public:
+    Kivi::SensitiveFocus sensitivity(const std::optional<FocusedWindow> &, int) override { return focus; }
+    Selection selection(const std::optional<FocusedWindow> &, int) override { return {}; }
+    Kivi::ScreenContext screenContext(const std::optional<FocusedWindow> &, int) override { return {}; }
+    FieldState focusedField(const std::optional<FocusedWindow> &, int) override { return {}; }
+    bool selectText(const std::optional<FocusedWindow> &, const QString &, int, int, int) override { return false; }
+    std::optional<FocusedWindow> activeWindow(int) override { return std::nullopt; }
+
+    Kivi::SensitiveFocus focus = Kivi::SensitiveFocus::Clear;
+};
+
+class RecordingClipboard : public kivi::desktop::Clipboard {
+public:
+    kivi::desktop::ClipboardContent save() override { return saved; }
+    bool own(const kivi::desktop::Formats &formats) override {
+        owned = formats;
+        owner = true;
+        return ownOk;
+    }
+    bool clear() override {
+        owner = false;
+        owned.clear();
+        return true;
+    }
+    bool owns() override { return owner; }
+    bool reportsRequests() const override { return true; }
+    quint64 requests() const override { return requestCount; }
+    std::optional<QString> text() override { return std::nullopt; }
+    void setWatched(bool) override {}
+    void readByApp() { ++requestCount; }
+
+    kivi::desktop::ClipboardContent saved{{}, true};
+    kivi::desktop::Formats owned;
+    bool owner = false;
+    bool ownOk = true;
+    quint64 requestCount = 0;
+};
+
+class RecordingKeys : public kivi::desktop::KeySender {
+public:
+    bool ready(Message *) override { return true; }
+    bool paste(const std::optional<FocusedWindow> &, bool terminal) override {
+        pastes.append(terminal);
+        if (onPaste)
+            onPaste();
+        return pasteOk;
+    }
+    bool copy(const FocusedWindow &, bool) override { return true; }
+    bool pressReturn(const FocusedWindow &) override {
+        ++returns;
+        return returnOk;
+    }
+    std::optional<bool> modifiersHeld() override { return false; }
+
+    QList<bool> pastes;
+    int returns = 0;
+    bool pasteOk = true;
+    bool returnOk = true;
+    std::function<void()> onPaste;
+};
+
+QString heldText(const RecordingClipboard &clipboard) {
+    const kivi::desktop::Formats &formats = clipboard.owner ? clipboard.owned : clipboard.saved.formats;
+    for (const kivi::desktop::Format &format : formats) {
+        if (format.mime == QLatin1String("text/plain"))
+            return QString::fromUtf8(format.data);
+    }
+    return {};
+}
+
+struct SendRig {
+    RecordingClipboard clipboard;
+    RecordingKeys keys;
+    ScriptedWindows windows;
+    FocusReader reader;
+    kivi::desktop::Paster paster{clipboard, keys, windows, reader, fastTimings()};
+    FocusedWindow target = window();
+
+    SendRig() {
+        windows.shown = target;
+        clipboard.saved = {kivi::desktop::textFormats(QStringLiteral("previous")), true};
+    }
+
+    void reset() {
+        keys.pastes.clear();
+        keys.returns = 0;
+        keys.pasteOk = true;
+        keys.returnOk = true;
+        keys.onPaste = {};
+        windows.script.clear();
+        windows.shown = target;
+        windows.lookups = 0;
+        reader.focus = Kivi::SensitiveFocus::Clear;
+        clipboard.saved = {kivi::desktop::textFormats(QStringLiteral("previous")), true};
+        clipboard.owned.clear();
+        clipboard.owner = false;
+        clipboard.ownOk = true;
+        clipboard.requestCount = 0;
+    }
+
+    Delivery voice(const QString &text, bool submit) const {
+        Delivery delivery;
+        delivery.text = text;
+        delivery.target = target;
+        delivery.pressReturn = submit;
+        return delivery;
+    }
+
+    void confirmPaste() {
+        keys.onPaste = [this] { clipboard.readByApp(); };
+    }
+};
+
+} // namespace
 
 class DesktopTests : public QObject {
     Q_OBJECT
 
 private slots:
     void screenContextJsonAndRoles() {
-        QCOMPARE(Kivi::atspiRoleToAx(QStringLiteral("entry")), QStringLiteral("AXTextField"));
-        QCOMPARE(Kivi::atspiRoleToAx(QStringLiteral("text")), QStringLiteral("AXTextArea"));
-        QCOMPARE(Kivi::atspiRoleToAx(QStringLiteral("label")), QStringLiteral("AXStaticText"));
-        QCOMPARE(Kivi::atspiRoleToAx(QStringLiteral("filler")), QStringLiteral("AXGroup"));
-        QCOMPARE(Kivi::atspiRoleToAx(QStringLiteral("push button")), QStringLiteral("AXButton"));
+        QCOMPARE(kivi::desktop::axRole(QStringLiteral("entry"), {}), QStringLiteral("AXTextField"));
+        QCOMPARE(kivi::desktop::axRole(QStringLiteral("label"), {}), QStringLiteral("AXStaticText"));
+        QCOMPARE(kivi::desktop::axRole(QStringLiteral("filler"), {}), QStringLiteral("AXGroup"));
+        QCOMPARE(kivi::desktop::axRole(QStringLiteral("push button"), {}), QStringLiteral("AXButton"));
         QVERIFY(Kivi::screenContextJson(Kivi::ScreenContext()).isEmpty());
 
         Kivi::ScreenContext context;
@@ -89,37 +262,15 @@ private slots:
         QCOMPARE(nodeJson.value(QStringLiteral("is_selected")).toBool(), false);
         QCOMPARE(nodeJson.value(QStringLiteral("frame")).toObject().value(QStringLiteral("width")).toDouble(), 3.0);
 
-        const QJsonObject eos = Kivi::buildEndOfSpeechJson(QStringLiteral("trace"), QString(), QString(),
-                                                           QJsonObject(), false, context);
+        const QJsonObject eos = kivi::take::endOfSpeechMessage(QStringLiteral("trace"), QString(), QString(),
+                                                               QJsonObject(), context);
         QCOMPARE(eos.value(QStringLiteral("focused_field")).toObject().value(QStringLiteral("value")).toString(),
                  QStringLiteral("hello world"));
         QCOMPARE(eos.value(QStringLiteral("cursor_context")).toObject().value(QStringLiteral("text_before")).toString(),
                  QStringLiteral("hello "));
         QCOMPARE(eos.value(QStringLiteral("screen_nodes")).toArray().size(), 1);
-    }
 
-    void activeWindowParsingAndTerminals() {
-        const ActiveWindow window = parseActiveWindow(QJsonObject{
-            {QStringLiteral("class"), QStringLiteral("Alacritty")},
-            {QStringLiteral("title"), QStringLiteral("zsh")},
-            {QStringLiteral("address"), QStringLiteral("0xabc")},
-            {QStringLiteral("pid"), 1234},
-        });
-        QVERIFY(window.valid);
-        QCOMPARE(window.className, QStringLiteral("Alacritty"));
-        QCOMPARE(window.title, QStringLiteral("zsh"));
-        QCOMPARE(window.address, QStringLiteral("0xabc"));
-        QCOMPARE(window.pid, qint64(1234));
-        QVERIFY(!parseActiveWindow(QJsonObject()).valid);
-        QVERIFY(isTerminalClass(QStringLiteral("Alacritty")));
-        QVERIFY(isTerminalClass(QStringLiteral("org.wezfurlong.wezterm")));
-        QVERIFY(isTerminalClass(QStringLiteral("org.gnome.Console")));
-        QVERIFY(isTerminalClass(QStringLiteral("org.gnome.Ptyxis")));
-        QVERIFY(isTerminalClass(QStringLiteral("xfce4-terminal")));
-        QVERIFY(isTerminalClass(QStringLiteral("qterminal")));
-        QVERIFY(isTerminalClass(QStringLiteral("kgx")));
-        QVERIFY(!isTerminalClass(QStringLiteral("brave-origin")));
-        QVERIFY(!isTerminalClass(QStringLiteral("steam")));
+        QCOMPARE(kivi::desktop::axRole(QStringLiteral("text"), {}), QStringLiteral("AXTextArea"));
     }
 
     void audioLevelCuesAndPillGeometry() {
@@ -129,205 +280,83 @@ private slots:
     }
 
     void editRequestHelpers() {
-        Kivi::ScreenTarget empty;
-        bool sensitive = true;
-        QVERIFY(Kivi::captureSelectedText(empty, 100, &sensitive).isEmpty());
-        QVERIFY(!sensitive);
-    }
-
-    void themeFallsBack() {
-        QTemporaryDir dir;
-        Theme theme(dir.path());
-        QCOMPARE(theme.accent(), QColor("#BBD987"));
-        QCOMPARE(theme.accentForeground(), QColor("#06070E"));
-        QCOMPARE(theme.background(), QColor("#0C0E0C"));
-        QCOMPARE(theme.foreground(), QColor("#E9E7DD"));
-        QCOMPARE(theme.colors().value("sideBackground").value<QColor>(), QColor("#000000"));
-        QCOMPARE(theme.colors().value("stateListening").value<QColor>(), QColor("#F8A86C"));
-        QCOMPARE(theme.displayFont(), QStringLiteral("Space Grotesk SemiBold"));
-        QVERIFY(!theme.light());
-        QCOMPARE(theme.radius(), 0);
-    }
-
-    void themeReadsThePalette() {
-        QTemporaryDir dir;
-        QVERIFY(QDir(dir.path()).mkpath("theme"));
-        QVERIFY(write(dir.path() + "/theme/colors.toml", "mode = \"light\"\n"
-                                                         "theme_type = \"dark\"\n"
-                                                         "accent = \"#112233\"\n"
-                                                         "bg = #fafafa # paper\n"
-                                                         "foreground = '#202020'\n"
-                                                         "color1 = \"#aa0000\"\n"));
-
-        Theme theme(dir.path());
-        QCOMPARE(theme.accent(), QColor("#3F6220"));
-        QCOMPARE(theme.accentForeground(), QColor("#FFFFFF"));
-        QCOMPARE(theme.background(), QColor("#F6F3EA"));
-        QCOMPARE(theme.foreground(), QColor("#20241F"));
-        QCOMPARE(theme.colors().value("sideBackground").value<QColor>(), QColor("#F0ECE1"));
-        QCOMPARE(theme.colors().value("sideRowSelected").value<QColor>(), QColor("#E2DCCF"));
-        QCOMPARE(theme.colors().value("accentText").value<QColor>(), QColor("#254922"));
-        QCOMPARE(theme.colors().value("accentWash").value<QColor>(), QColor("#E3EFD2"));
-        QCOMPARE(theme.colors().value("danger").value<QColor>(), QColor("#B23A22"));
-        QVERIFY(theme.light());
-        QVERIFY(contrastRatio(theme.colors().value("accentText").value<QColor>(),
-                              theme.colors().value("accentWash").value<QColor>()) >= 4.5);
-
-        const auto verifyPalette = [&](const QVariantMap &palette) {
-            const auto color = [&](const char *key) { return palette.value(key).value<QColor>(); };
-            QVERIFY(contrastRatio(color("foreground"), color("background")) >= 7.0);
-            QVERIFY(contrastRatio(color("accent"), color("background")) >= 4.5);
-            QVERIFY(contrastRatio(color("accentForeground"), color("accent")) >= 4.5);
-            QVERIFY(contrastRatio(color("accentText"), color("surface1")) >= 4.5);
-            QVERIFY(contrastRatio(color("muted"), color("surface1")) >= 4.5);
-            QVERIFY(contrastRatio(color("muted"), color("sideRowSelected")) >= 4.5);
-            QVERIFY(contrastRatio(color("danger"), color("surface1")) >= 4.5);
-            QVERIFY(contrastRatio(color("sideText"), color("sideBackground")) >= 7.0);
-            QVERIFY(contrastRatio(color("sideSecondary"), color("sideBackground")) >= 4.5);
-            QVERIFY(contrastRatio(color("border1"), color("surface1")) >= 1.25);
-        };
-        verifyPalette(theme.colors());
-
-        theme.setAppearance(QStringLiteral("dark"));
-        QCOMPARE(theme.appearance(), QStringLiteral("dark"));
-        QVERIFY(!theme.light());
-        QCOMPARE(theme.background(), QColor("#0C0E0C"));
-        verifyPalette(theme.colors());
-        theme.setAppearance(QStringLiteral("light"));
-        QVERIFY(theme.light());
-        theme.setAppearance(QStringLiteral("bogus"));
-        QCOMPARE(theme.appearance(), QStringLiteral("system"));
-        QVERIFY(theme.light());
-    }
-
-    void themeAsksHyprlandAgainOnlyWhenItReloads() {
-        QTemporaryDir dir, hypr;
-        const QString command = fakeHyprctl(hypr.path());
-        QVERIFY(write(hypr.filePath("response.json"), "{\"int\":4}"));
-        QLocalServer events;
-        QVERIFY(events.listen(hypr.filePath("events.sock")));
-
-        Theme theme(dir.path(), nullptr, command, events.fullServerName());
-        QTRY_VERIFY(events.hasPendingConnections());
-        QLocalSocket *hyprland = events.nextPendingConnection();
-        QTRY_COMPARE(lines(hypr.filePath("calls")), 2);
-        QTRY_COMPARE(theme.radius(), 4);
-
-        QVERIFY(write(hypr.filePath("response.json"), "{\"int\":10}"));
-        QTest::qWait(300);
-        QCOMPARE(lines(hypr.filePath("calls")), 2);
-        hyprland->write("activewindow>>kitty,~\nconfigrel");
-        hyprland->flush();
-        QTest::qWait(100);
-        QCOMPARE(lines(hypr.filePath("calls")), 2);
-        hyprland->write("oaded>>\n");
-        QTRY_COMPARE(theme.radius(), 10);
-        QCOMPARE(lines(hypr.filePath("calls")), 3);
-    }
-
-    void themeReachesHyprlandOnceItListens() {
-        QTemporaryDir dir, hypr;
-        const QString command = fakeHyprctl(hypr.path());
-        QVERIFY(write(hypr.filePath("response.json"), "{\"int\":4}"));
-        Theme theme(dir.path(), nullptr, command, hypr.filePath("events.sock"));
-        QTRY_COMPARE(theme.radius(), 4);
-
-        QVERIFY(write(hypr.filePath("response.json"), "{\"int\":8}"));
-        QLocalServer events;
-        QVERIFY(events.listen(hypr.filePath("events.sock")));
-        QTRY_VERIFY_WITH_TIMEOUT(events.hasPendingConnections(), 5000);
-        QTRY_COMPARE(theme.radius(), 8);
+        ScopedEnv bus("AT_SPI_BUS_ADDRESS", "unix:path=/tmp/kivi-desktop-no-bus");
+        const auto reader = kivi::desktop::makeAtspiReader();
+        const Selection selection = reader->selection(FocusedWindow{}, 100);
+        QVERIFY(selection.text.isEmpty());
+        QVERIFY(!selection.sensitive);
     }
 
     void pasteSafetyHelpers() {
-        QCOMPARE(parseClipboardTypes(QByteArrayLiteral("text/plain\nimage/png\ntext/plain\n")).size(), 2);
-        ActiveWindow passwordManager;
-        passwordManager.className = QStringLiteral("org.keepassxc.KeePassXC");
-        passwordManager.valid = true;
-        QVERIFY(isSensitivePasteTarget(passwordManager));
-        ActiveWindow terminal;
-        terminal.className = QStringLiteral("kitty");
-        terminal.title = QStringLiteral("shell");
-        terminal.valid = true;
-        QVERIFY(!isSensitivePasteTarget(terminal));
-        ActiveWindow titleOnly;
-        titleOnly.title = QStringLiteral("Enter your password");
-        titleOnly.valid = true;
-        QVERIFY(isSensitivePasteTarget(titleOnly));
-        ActiveWindow expected;
-        expected.className = QStringLiteral("firefox");
-        expected.title = QStringLiteral("Compose");
-        expected.pid = 4242;
-        expected.valid = true;
-        ActiveWindow current = expected;
-        QVERIFY(pasteTargetsMatch(expected, current));
-        current.pid = 4243;
-        QVERIFY(!pasteTargetsMatch(expected, current));
-        current = expected;
-        current.className = QStringLiteral("chromium");
-        QVERIFY(!pasteTargetsMatch(expected, current));
-
-        ActiveWindow addressed = expected;
-        addressed.address = QStringLiteral("0xabc");
-        QVERIFY(pasteTargetsMatchStrict(addressed, addressed));
-        QVERIFY(pasteTargetsMatchStable(addressed, addressed));
-        QVERIFY(pasteTargetsMatch(addressed, addressed));
-        current = addressed;
-        current.address = QStringLiteral("0xdef");
-        QVERIFY(!pasteTargetsMatchStrict(addressed, current));
-        QVERIFY(!pasteTargetsMatchStable(addressed, current));
-        current = addressed;
-        current.title = QStringLiteral("Other");
-        QVERIFY(!pasteTargetsMatchStrict(addressed, current));
-        QVERIFY(pasteTargetsMatchStable(addressed, current));
-        current = addressed;
-        current.title.clear();
-        QVERIFY(!pasteTargetsMatchStrict(addressed, current));
-        QVERIFY(pasteTargetsMatchStable(addressed, current));
-        current = addressed;
-        current.pid = 4243;
-        QVERIFY(!pasteTargetsMatchStrict(addressed, current));
-        current = addressed;
-        current.className = QStringLiteral("chromium");
-        QVERIFY(!pasteTargetsMatchStrict(addressed, current));
-        current = addressed;
-        current.address.clear();
-        QVERIFY(!pasteTargetsMatchStrict(addressed, current));
+        QTemporaryDir dir;
+        const QString clip = dir.filePath(QStringLiteral("clip"));
+        QVERIFY(write(clip, "plain"));
+        QVERIFY(writeExecutable(dir.filePath(QStringLiteral("wl-paste")),
+                                fakeWlPaste(clip, "text/plain\nimage/png\ntext/plain\n")));
+        QVERIFY(writeExecutable(dir.filePath(QStringLiteral("wl-copy")), "#!/bin/bash\ncat >/dev/null\n"));
+        ScopedEnv path("PATH", (dir.path() + ":" + qEnvironmentVariable("PATH")).toUtf8());
+        const auto clipboard = kivi::desktop::makeWlClipboard();
+        const kivi::desktop::ClipboardContent saved = clipboard->save();
+        QStringList mimes;
+        for (const kivi::desktop::Format &format : saved.formats)
+            mimes.append(format.mime);
+        QCOMPARE(mimes.size(), 2);
+        QVERIFY(mimes.contains(QStringLiteral("text/plain")));
+        QVERIFY(mimes.contains(QStringLiteral("image/png")));
     }
 
     void clipboardReadsKeepExactBytes() {
         QTemporaryDir dir;
-        const QString clipboardFile = dir.path() + "/clipboard";
-        const QString slowCopy = dir.path() + "/slow-copy";
-        QVERIFY(writeExecutable(dir.path() + "/wl-paste", fakeWlPaste(clipboardFile)));
-        QVERIFY(writeExecutable(dir.path() + "/wl-copy",
-                                "#!/bin/bash\ncat > '" + clipboardFile.toUtf8() + "'\n"));
-        QVERIFY(writeExecutable(dir.path() + "/wtype",
-                                "#!/bin/bash\n[ -f '" + slowCopy.toUtf8() + "' ] || exit 0\n"
-                                "(sleep 0.2; printf copied > '" + clipboardFile.toUtf8() + "') >/dev/null 2>&1 &\n"));
-        ScopedEnv pathEnv("PATH", (dir.path() + ":" + qEnvironmentVariable("PATH")).toUtf8());
-        auto clipboard = [&] {
-            QFile file(clipboardFile);
-            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
-        };
+        const QString clip = dir.filePath(QStringLiteral("clip"));
+        const QString slow = dir.filePath(QStringLiteral("slow"));
+        const QString log = dir.filePath(QStringLiteral("wtype.log"));
+        QVERIFY(write(clip, "previous"));
+        QVERIFY(writeExecutable(dir.filePath(QStringLiteral("wl-paste")), fakeWlPaste(clip)));
+        QVERIFY(writeExecutable(dir.filePath(QStringLiteral("wl-copy")),
+                                "#!/bin/bash\ncat > '" + clip.toUtf8() + "'\n"));
+        QVERIFY(writeExecutable(dir.filePath(QStringLiteral("wtype")),
+                                "#!/bin/bash\nprintf '%s\\n' \"$*\" >> '" + log.toUtf8() + "'\n"
+                                "[ -f '" + slow.toUtf8() + "' ] || exit 0\n"
+                                "(sleep 0.2; printf copied > '" + clip.toUtf8() + "') >/dev/null 2>&1 &\n"));
+        ScopedEnv path("PATH", (dir.path() + ":" + qEnvironmentVariable("PATH")).toUtf8());
 
-        QVERIFY(write(clipboardFile, "previous"));
-        QCOMPARE(captureClipboardSelection(ActiveWindow{}), QString());
-        QCOMPARE(clipboard(), QByteArray("previous"));
+        ShownWindow windows;
+        windows.shown = window();
+        QuietReader reader;
+        auto clipboard = kivi::desktop::makeWlClipboard();
+        auto keys = kivi::desktop::makeWtypeKeys();
+        kivi::desktop::Paster paster(*clipboard, *keys, windows, reader, fastTimings());
 
-        QVERIFY(write(slowCopy, ""));
-        QCOMPARE(captureClipboardSelection(ActiveWindow{}, 2000), QStringLiteral("copied"));
-        QCOMPARE(clipboard(), QByteArray("previous"));
+        QFile::remove(log);
+        const CopyProbe unchanged = paster.copySelection(*windows.shown, false, 150);
+        QCOMPARE(unchanged.outcome, CopyProbe::Nothing);
+        QVERIFY(unchanged.text.isEmpty());
+        QCOMPARE(fileBytes(clip), QByteArray("previous"));
+        QVERIFY(QString::fromUtf8(fileBytes(log)).contains(QStringLiteral("-k c")));
 
-        QVERIFY(write(clipboardFile, "line\n"));
-        QVERIFY(restoreClipboardSnapshot(snapshotClipboard()));
-        QCOMPARE(clipboard(), QByteArray("line\n"));
+        QVERIFY(write(slow, ""));
+        QFile::remove(log);
+        const CopyProbe copied = paster.copySelection(*windows.shown, false, 2000);
+        QCOMPARE(copied.outcome, CopyProbe::Text);
+        QCOMPARE(copied.text, QStringLiteral("copied"));
+        QCOMPARE(fileBytes(clip), QByteArray("previous"));
+
+        QVERIFY(write(clip, "line\n"));
+        const kivi::desktop::ClipboardContent text = clipboard->save();
+        QVERIFY(text.restorable());
+        QCOMPARE(text.formats.first().data, QByteArray("line\n"));
+        QVERIFY(write(clip, "other"));
+        QVERIFY(clipboard->own(text.formats));
+        QCOMPARE(fileBytes(clip), QByteArray("line\n"));
 
         const QByteArray image("\x89PNG\r\n\x1a\n\0\xff\n", 11);
-        QVERIFY(writeExecutable(dir.path() + "/wl-paste", fakeWlPaste(clipboardFile, "image/png")));
-        QVERIFY(write(clipboardFile, image));
-        QVERIFY(restoreClipboardSnapshot(snapshotClipboard()));
-        QCOMPARE(clipboard(), image);
+        QVERIFY(writeExecutable(dir.filePath(QStringLiteral("wl-paste")), fakeWlPaste(clip, "image/png")));
+        QVERIFY(write(clip, image));
+        const kivi::desktop::ClipboardContent picture = clipboard->save();
+        QCOMPARE(picture.formats.first().data, image);
+        QVERIFY(write(clip, "gone"));
+        QVERIFY(clipboard->own(picture.formats));
+        QCOMPARE(fileBytes(clip), image);
     }
 
     void clipboardSelectionIgnoresUnchangedClipboard_data() {
@@ -350,385 +379,271 @@ private slots:
         QFETCH(QByteArray, types);
         QFETCH(int, size);
         QTemporaryDir dir;
-        const QString clipboardFile = dir.path() + "/clipboard";
-        QVERIFY(write(clipboardFile, QByteArray(size, 's')));
-        QVERIFY(writeExecutable(dir.path() + "/wl-paste", fakeWlPaste(clipboardFile, types)));
-        QVERIFY(writeExecutable(dir.path() + "/wl-copy", "#!/bin/bash\ncat >/dev/null\n"));
-        QVERIFY(writeExecutable(dir.path() + "/wtype", "#!/bin/bash\n"));
-        ScopedEnv pathEnv("PATH", (dir.path() + ":" + qEnvironmentVariable("PATH")).toUtf8());
-        QVERIFY(captureClipboardSelection(ActiveWindow{}).isEmpty());
+        const QString clip = dir.filePath(QStringLiteral("clip"));
+        QVERIFY(write(clip, QByteArray(size, 's')));
+        QVERIFY(writeExecutable(dir.filePath(QStringLiteral("wl-paste")), fakeWlPaste(clip, types)));
+        QVERIFY(writeExecutable(dir.filePath(QStringLiteral("wl-copy")), "#!/bin/bash\ncat >/dev/null\n"));
+        QVERIFY(writeExecutable(dir.filePath(QStringLiteral("wtype")), "#!/bin/bash\nexit 0\n"));
+        ScopedEnv path("PATH", (dir.path() + ":" + qEnvironmentVariable("PATH")).toUtf8());
+
+        ShownWindow windows;
+        windows.shown = window();
+        QuietReader reader;
+        auto clipboard = kivi::desktop::makeWlClipboard();
+        auto keys = kivi::desktop::makeWtypeKeys();
+        kivi::desktop::Paster paster(*clipboard, *keys, windows, reader, fastTimings());
+        const CopyProbe probe = paster.copySelection(*windows.shown, false, 80);
+        QCOMPARE(probe.outcome, CopyProbe::Nothing);
+        QVERIFY(probe.text.isEmpty());
+        QCOMPARE(fileBytes(clip), QByteArray(size, 's'));
     }
 
     void voiceSendPlatformPaste() {
-        QTemporaryDir dir;
-        QVERIFY(QDir(dir.path()).mkpath("bin"));
-        const QString bin = dir.path() + "/bin";
-        const QString hyprFile = dir.path() + "/activewindow.json";
-        const QString hyprAfter = dir.path() + "/activewindow-after.json";
-        const QString hyprTitleAfter = dir.path() + "/activewindow-title-after.json";
-        const QString hyprSwitchAfter = dir.path() + "/activewindow-switch-after.json";
-        const QString hyprCount = dir.path() + "/hypr-count";
-        const QString hyprThreshold = dir.path() + "/hypr-threshold";
-        const QString clipboardFile = dir.path() + "/clipboard";
-        const QString wtypeLog = dir.path() + "/wtype.log";
-        const QString failPaste = dir.path() + "/fail-paste";
-        const QString failReturn = dir.path() + "/fail-return";
-        const QString mutateAfter = dir.path() + "/mutate-after-paste";
-        const QString mutateTitleAfter = dir.path() + "/mutate-title-after-paste";
-        QVERIFY(write(hyprFile, R"({"address":"0xabc","class":"firefox","title":"Chat","pid":4242})"));
-        QVERIFY(write(hyprAfter, R"({"address":"0xdef","class":"firefox","title":"Chat","pid":4242})"));
-        QVERIFY(write(hyprTitleAfter, R"({"address":"0xabc","class":"firefox","title":"Chat*","pid":4242})"));
-        QVERIFY(write(clipboardFile, "previous"));
-        QVERIFY(writeExecutable(
-            bin + "/hyprctl",
-            "#!/bin/bash\n"
-            "if [ -f '" + hyprThreshold.toUtf8() + "' ]; then\n"
-            "  n=$(cat '" + hyprCount.toUtf8() + "' 2>/dev/null || echo 0)\n"
-            "  n=$((n+1))\n"
-            "  echo $n > '" + hyprCount.toUtf8() + "'\n"
-            "  threshold=$(cat '" + hyprThreshold.toUtf8() + "')\n"
-            "  if [ \"$n\" -ge \"$threshold\" ]; then cat '" + hyprSwitchAfter.toUtf8() + "'; exit 0; fi\n"
-            "fi\n"
-            "cat '" + hyprFile.toUtf8() + "'\n"));
-        QVERIFY(writeExecutable(bin + "/wl-paste", fakeWlPaste(clipboardFile)));
-        QVERIFY(writeExecutable(bin + "/wl-copy",
-                                "#!/bin/bash\ncat > '" + clipboardFile.toUtf8() + "'\nexit 0\n"));
-        QVERIFY(writeExecutable(
-            bin + "/wtype",
-            "#!/bin/bash\nprintf '%s\\n' \"$*\" >> '" + wtypeLog.toUtf8() + "'\n"
-            "case \"$*\" in\n"
-            "  *Return*) if [ -f '" + failReturn.toUtf8() + "' ]; then exit 1; fi ;;\n"
-            "  *) if [ -f '" + failPaste.toUtf8() + "' ]; then exit 1; fi ;;\n"
-            "esac\n"
-            "if [[ \"$*\" == *\"-k v\"* ]] && [ -f '" + mutateAfter.toUtf8() + "' ]; then\n"
-            "  cp '" + hyprAfter.toUtf8() + "' '" + hyprFile.toUtf8() + "'\n"
-            "fi\n"
-            "if [[ \"$*\" == *\"-k v\"* ]] && [ -f '" + mutateTitleAfter.toUtf8() + "' ]; then\n"
-            "  cp '" + hyprTitleAfter.toUtf8() + "' '" + hyprFile.toUtf8() + "'\n"
-            "fi\nexit 0\n"));
+        SendRig rig;
+        const QString still = QStringLiteral("The active window changed. Your text is still in Kivi.");
+        const QString pastedElsewhere =
+            QStringLiteral("Kivi pasted the text but did not press Enter because the active window changed.");
+        const QString wontPaste =
+            QStringLiteral("Kivi won't paste into a password or sensitive field. Copy it from Kivi if you need it.");
+        const QString pastedSensitive =
+            QStringLiteral("Kivi pasted the text but did not press Enter in a password or sensitive field.");
+        const QString unverified =
+            QStringLiteral("Kivi couldn't verify the focused field, so it did not paste or press Enter.");
+        const QString noTerminal = QStringLiteral("Kivi won't press Enter in a terminal.");
 
-        MockAtspiBus atspi;
-        QString atspiError;
-        QVERIFY2(atspi.start(&atspiError), qPrintable(atspiError));
-        ScopedEnv pathEnv("PATH", (bin + ":" + qEnvironmentVariable("PATH")).toUtf8());
-        ScopedEnv atspiEnv("AT_SPI_BUS_ADDRESS", atspi.address().toUtf8());
-        auto readText = [](const QString &path) {
-            QFile file(path);
-            return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString();
+        rig.confirmPaste();
+        DeliveryResult result = rig.paster.deliver(rig.voice(QStringLiteral("plain"), false));
+        QVERIFY(result.ok);
+        QVERIFY(result.error.isEmpty());
+        QVERIFY(!result.submitted);
+        QCOMPARE(rig.keys.pastes, QList<bool>{false});
+        QCOMPARE(rig.keys.returns, 0);
+        QCOMPARE(heldText(rig.clipboard), QStringLiteral("previous"));
+
+        rig.reset();
+        rig.confirmPaste();
+        result = rig.paster.deliver(rig.voice(QStringLiteral("hello"), true));
+        QVERIFY(result.ok);
+        QVERIFY(result.submitted);
+        QVERIFY(result.error.isEmpty());
+        QCOMPARE(rig.keys.pastes, QList<bool>{false});
+        QCOMPARE(rig.keys.returns, 1);
+        QCOMPARE(heldText(rig.clipboard), QStringLiteral("previous"));
+
+        rig.reset();
+        result = rig.paster.deliver(rig.voice(QString(), true));
+        QVERIFY(result.ok);
+        QVERIFY(result.submitted);
+        QVERIFY(rig.keys.pastes.isEmpty());
+        QCOMPARE(rig.keys.returns, 1);
+        QCOMPARE(heldText(rig.clipboard), QStringLiteral("previous"));
+
+        rig.reset();
+        rig.windows.shown = window("firefox", "Chat", "0xdef");
+        result = rig.paster.deliver(rig.voice(QStringLiteral("hello"), true));
+        QVERIFY(!result.ok);
+        QCOMPARE(result.error.english(), still);
+        QVERIFY(rig.keys.pastes.isEmpty());
+        QCOMPARE(rig.keys.returns, 0);
+        Delivery strict = rig.voice(QStringLiteral("hello"), false);
+        strict.requireSameWindow = true;
+        result = rig.paster.deliver(strict);
+        QVERIFY(!result.ok);
+        QCOMPARE(result.error.english(), still);
+        QVERIFY(rig.keys.pastes.isEmpty());
+
+        rig.reset();
+        rig.target = window("org.keepassxc.KeePassXC", "Vault");
+        rig.windows.shown = rig.target;
+        result = rig.paster.deliver(rig.voice(QStringLiteral("hello"), true));
+        QVERIFY(!result.ok);
+        QCOMPARE(result.error.english(), wontPaste);
+        QVERIFY(rig.keys.pastes.isEmpty());
+        QCOMPARE(heldText(rig.clipboard), QStringLiteral("previous"));
+        rig.target = window();
+
+        rig.reset();
+        rig.reader.focus = Kivi::SensitiveFocus::Sensitive;
+        result = rig.paster.deliver(rig.voice(QStringLiteral("secret"), true));
+        QVERIFY(!result.ok);
+        QCOMPARE(result.error.english(), wontPaste);
+        QVERIFY(rig.keys.pastes.isEmpty());
+        QCOMPARE(heldText(rig.clipboard), QStringLiteral("previous"));
+        result = rig.paster.deliver(rig.voice(QString(), true));
+        QVERIFY(!result.ok);
+        QCOMPARE(result.error.english(), wontPaste);
+        QVERIFY(rig.keys.pastes.isEmpty());
+
+        rig.reset();
+        rig.reader.focus = Kivi::SensitiveFocus::Unknown;
+        result = rig.paster.deliver(rig.voice(QStringLiteral("secret"), true));
+        QVERIFY(!result.ok);
+        QCOMPARE(result.error.english(), unverified);
+        QVERIFY(rig.keys.pastes.isEmpty());
+        QCOMPARE(heldText(rig.clipboard), QStringLiteral("previous"));
+        result = rig.paster.deliver(rig.voice(QString(), true));
+        QVERIFY(!result.ok);
+        QCOMPARE(result.error.english(), unverified);
+        QVERIFY(rig.keys.pastes.isEmpty());
+
+        rig.reset();
+        rig.reader.focus = Kivi::SensitiveFocus::Unknown;
+        Delivery unverifiedSend = rig.voice(QStringLiteral("secret"), true);
+        unverifiedSend.allowUnverifiedFocus = true;
+        rig.confirmPaste();
+        result = rig.paster.deliver(unverifiedSend);
+        QVERIFY(result.ok);
+        QVERIFY(result.submitted);
+        QCOMPARE(rig.keys.pastes, QList<bool>{false});
+        QCOMPARE(rig.keys.returns, 1);
+        QCOMPARE(heldText(rig.clipboard), QStringLiteral("previous"));
+        rig.reset();
+        rig.reader.focus = Kivi::SensitiveFocus::Unknown;
+        Delivery unverifiedReturn = rig.voice(QString(), true);
+        unverifiedReturn.allowUnverifiedFocus = true;
+        result = rig.paster.deliver(unverifiedReturn);
+        QVERIFY(result.ok);
+        QVERIFY(result.submitted);
+        QVERIFY(rig.keys.pastes.isEmpty());
+        QCOMPARE(rig.keys.returns, 1);
+
+        rig.reset();
+        rig.confirmPaste();
+        rig.keys.onPaste = [&rig] {
+            rig.clipboard.readByApp();
+            rig.reader.focus = Kivi::SensitiveFocus::Sensitive;
         };
-        auto clearWtype = [&] { QFile::remove(wtypeLog); };
-        auto resetTarget = [&] {
-            QVERIFY(write(hyprFile, R"({"address":"0xabc","class":"firefox","title":"Chat","pid":4242})"));
+        result = rig.paster.deliver(rig.voice(QStringLiteral("secret"), true));
+        QVERIFY(result.ok);
+        QVERIFY(!result.submitted);
+        QCOMPARE(result.error.english(), pastedSensitive);
+        QCOMPARE(rig.keys.pastes, QList<bool>{false});
+        QCOMPARE(rig.keys.returns, 0);
+        QCOMPARE(heldText(rig.clipboard), QStringLiteral("previous"));
+
+        rig.reset();
+        rig.target = window("kitty", "shell");
+        rig.windows.shown = rig.target;
+        result = rig.paster.deliver(rig.voice(QStringLiteral("term"), true));
+        QVERIFY(!result.ok);
+        QCOMPARE(result.error.english(), noTerminal);
+        QVERIFY(rig.keys.pastes.isEmpty());
+
+        rig.reset();
+        rig.target = window("kitty", "shell");
+        rig.windows.shown = rig.target;
+        Delivery terminalStrict = rig.voice(QStringLiteral("term"), false);
+        terminalStrict.requireSameWindow = true;
+        rig.confirmPaste();
+        result = rig.paster.deliver(terminalStrict);
+        QVERIFY(result.ok);
+        QVERIFY(!result.submitted);
+        QCOMPARE(rig.keys.pastes, QList<bool>{true});
+        QCOMPARE(rig.keys.returns, 0);
+        QCOMPARE(heldText(rig.clipboard), QStringLiteral("previous"));
+
+        rig.reset();
+        rig.target = window("kitty", "shell");
+        rig.windows.shown = rig.target;
+        Delivery terminalSend = rig.voice(QStringLiteral("term"), true);
+        terminalSend.allowTerminalReturn = true;
+        rig.confirmPaste();
+        result = rig.paster.deliver(terminalSend);
+        QVERIFY(result.ok);
+        QVERIFY(result.submitted);
+        QCOMPARE(rig.keys.pastes, QList<bool>{true});
+        QCOMPARE(rig.keys.returns, 1);
+        QCOMPARE(heldText(rig.clipboard), QStringLiteral("previous"));
+        rig.target = window();
+
+        rig.reset();
+        rig.confirmPaste();
+        rig.keys.onPaste = [&rig] {
+            rig.clipboard.readByApp();
+            rig.windows.shown = window("firefox", "Chat", "0xdef");
         };
-        auto armSwitch = [&](int threshold, const QByteArray &after) {
-            QVERIFY(write(hyprSwitchAfter, after));
-            QVERIFY(write(hyprThreshold, QByteArray::number(threshold)));
-            QFile::remove(hyprCount);
+        result = rig.paster.deliver(rig.voice(QStringLiteral("hello"), true));
+        QVERIFY(result.ok);
+        QVERIFY(!result.submitted);
+        QCOMPARE(result.error.english(), pastedElsewhere);
+        QCOMPARE(rig.keys.pastes, QList<bool>{false});
+        QCOMPARE(rig.keys.returns, 0);
+        QCOMPARE(heldText(rig.clipboard), QStringLiteral("previous"));
+
+        rig.reset();
+        rig.confirmPaste();
+        rig.keys.onPaste = [&rig] {
+            rig.clipboard.readByApp();
+            rig.windows.shown->title = QStringLiteral("Chat*");
         };
-        auto disarmSwitch = [&] {
-            QFile::remove(hyprThreshold);
-            QFile::remove(hyprSwitchAfter);
-            QFile::remove(hyprCount);
-        };
-
-        ActiveWindow target = activeWindow();
-        QVERIFY(target.valid);
-        QCOMPARE(target.address, QStringLiteral("0xabc"));
-        QCOMPARE(target.className, QStringLiteral("firefox"));
-        const Kivi::ScreenTarget probeTarget{4242, QStringLiteral("firefox"), QStringLiteral("firefox"),
-                                             QStringLiteral("Chat")};
-        QVERIFY(Kivi::probeSensitiveFocus(probeTarget, 1000) == Kivi::SensitiveFocus::Clear);
-        atspi.mock.setFocusedRole(QStringLiteral("password"));
-        QVERIFY(Kivi::probeSensitiveFocus(probeTarget, 1000) == Kivi::SensitiveFocus::Sensitive);
-        atspi.mock.setFocused(false);
-        QVERIFY(Kivi::probeSensitiveFocus(probeTarget, 1000) == Kivi::SensitiveFocus::Unknown);
-        atspi.mock.setFocused(true);
-        atspi.mock.setFocusedRole(QStringLiteral("text"));
-
-        PasteOptions options;
-        options.submit = true;
-        options.settleMs = 0;
-
-        clearWtype();
-        PasteResult result = pasteToActiveApp(QStringLiteral("plain"), true, target, false);
-        QVERIFY(result.ok);
-        QVERIFY(result.pasted);
-        QVERIFY(!result.submitted);
-        QCOMPARE(result.code, QStringLiteral("pasted"));
-        QCOMPARE(readText(clipboardFile), QStringLiteral("previous"));
-        QStringList wtypeLines = readText(wtypeLog).split('\n', Qt::SkipEmptyParts);
-        QCOMPARE(wtypeLines.size(), 1);
-        QVERIFY(wtypeLines.first().contains(QStringLiteral("-k v")));
-        QVERIFY(!wtypeLines.first().contains(QStringLiteral("Return")));
-
-        clearWtype();
-        result = pasteToActiveApp(QStringLiteral("hello"), true, target, false, options);
-        QVERIFY(result.ok);
-        QVERIFY(result.pasted);
-        QVERIFY(result.submitted);
-        QCOMPARE(result.code, QStringLiteral("pasted"));
-        QCOMPARE(readText(clipboardFile), QStringLiteral("previous"));
-        wtypeLines = readText(wtypeLog).split('\n', Qt::SkipEmptyParts);
-        QCOMPARE(wtypeLines.size(), 2);
-        QVERIFY(wtypeLines.at(0).contains(QStringLiteral("-k v")));
-        QCOMPARE(wtypeLines.at(1), returnKeyArgs());
-
-        clearWtype();
-        QVERIFY(write(clipboardFile, "previous"));
-        result = pasteToActiveApp(QString(), true, target, false, options);
-        QVERIFY(result.ok);
-        QVERIFY(!result.pasted);
-        QVERIFY(result.submitted);
-        QCOMPARE(result.code, QStringLiteral("sent"));
-        QCOMPARE(readText(clipboardFile), QStringLiteral("previous"));
-        wtypeLines = readText(wtypeLog).split('\n', Qt::SkipEmptyParts);
-        QCOMPARE(wtypeLines.size(), 1);
-        QCOMPARE(wtypeLines.first(), returnKeyArgs());
-
-        clearWtype();
-        QVERIFY(write(hyprFile, R"({"address":"0xdef","class":"firefox","title":"Chat","pid":4242})"));
-        result = pasteToActiveApp(QStringLiteral("hello"), true, target, false, options);
-        QVERIFY(!result.ok);
-        QCOMPARE(result.code, QStringLiteral("target_changed"));
-        QVERIFY(!QFile::exists(wtypeLog));
-        PasteOptions strictOnly;
-        strictOnly.requireStrictTarget = true;
-        strictOnly.settleMs = 0;
-        result = pasteToActiveApp(QStringLiteral("hello"), true, target, false, strictOnly);
-        QVERIFY(!result.ok);
-        QCOMPARE(result.code, QStringLiteral("target_changed"));
-        QVERIFY(!QFile::exists(wtypeLog));
-        resetTarget();
-
-        clearWtype();
-        QVERIFY(write(hyprFile, R"({"address":"0xabc","class":"org.keepassxc.KeePassXC","title":"Vault","pid":4242})"));
-        target = activeWindow();
-        result = pasteToActiveApp(QStringLiteral("hello"), true, target, false, options);
-        QVERIFY(!result.ok);
-        QCOMPARE(result.code, QStringLiteral("sensitive_target"));
-        QVERIFY(!QFile::exists(wtypeLog));
-        resetTarget();
-        target = activeWindow();
-
-        clearWtype();
-        QVERIFY(write(clipboardFile, "previous"));
-        atspi.mock.setFocusedRole(QStringLiteral("password"));
-        atspi.mock.setFocused(true);
-        result = pasteToActiveApp(QStringLiteral("secret"), true, target, false, options);
-        QVERIFY(!result.ok);
-        QCOMPARE(result.code, QStringLiteral("sensitive_target"));
-        QVERIFY(!QFile::exists(wtypeLog));
-        QCOMPARE(readText(clipboardFile), QStringLiteral("previous"));
-        result = pasteToActiveApp(QString(), true, target, false, options);
-        QVERIFY(!result.ok);
-        QCOMPARE(result.code, QStringLiteral("sensitive_target"));
-        QVERIFY(!QFile::exists(wtypeLog));
-        atspi.mock.setFocusedRole(QStringLiteral("text"));
-        atspi.mock.setFocused(false);
-        clearWtype();
-        QVERIFY(write(clipboardFile, "previous"));
-        result = pasteToActiveApp(QStringLiteral("secret"), true, target, false, options);
-        QVERIFY(!result.ok);
-        QCOMPARE(result.code, QStringLiteral("sensitive_unverified"));
-        QVERIFY(!QFile::exists(wtypeLog));
-        QCOMPARE(readText(clipboardFile), QStringLiteral("previous"));
-        result = pasteToActiveApp(QString(), true, target, false, options);
-        QVERIFY(!result.ok);
-        QCOMPARE(result.code, QStringLiteral("sensitive_unverified"));
-        QVERIFY(!QFile::exists(wtypeLog));
-        PasteOptions unverifiedOptions = options;
-        unverifiedOptions.allowUnverifiedFocus = true;
-        clearWtype();
-        QVERIFY(write(clipboardFile, "previous"));
-        result = pasteToActiveApp(QStringLiteral("secret"), true, target, false, unverifiedOptions);
-        QVERIFY(result.ok);
-        QVERIFY(result.pasted);
-        QVERIFY(result.submitted);
-        QCOMPARE(result.code, QStringLiteral("pasted"));
-        QCOMPARE(readText(clipboardFile), QStringLiteral("previous"));
-        wtypeLines = readText(wtypeLog).split('\n', Qt::SkipEmptyParts);
-        QCOMPARE(wtypeLines.size(), 2);
-        QCOMPARE(wtypeLines.at(1), returnKeyArgs());
-        clearWtype();
-        result = pasteToActiveApp(QString(), true, target, false, unverifiedOptions);
+        result = rig.paster.deliver(rig.voice(QStringLiteral("hello"), true));
         QVERIFY(result.ok);
         QVERIFY(result.submitted);
-        QCOMPARE(result.code, QStringLiteral("sent"));
-        wtypeLines = readText(wtypeLog).split('\n', Qt::SkipEmptyParts);
-        QCOMPARE(wtypeLines.size(), 1);
-        QCOMPARE(wtypeLines.first(), returnKeyArgs());
-        atspi.mock.setFocused(true);
+        QVERIFY(result.error.isEmpty());
+        QCOMPARE(heldText(rig.clipboard), QStringLiteral("previous"));
 
-        clearWtype();
-        QVERIFY(write(clipboardFile, "previous"));
-        PasteOptions settleOptions = options;
-        settleOptions.settleMs = 200;
-        settleOptions.allowUnverifiedFocus = true;
-        QThread *roleSwitcher = QThread::create([&] {
-            for (int i = 0; i < 400; ++i) {
-                if (!readText(wtypeLog).isEmpty()) {
-                    atspi.mock.setFocusedRole(QStringLiteral("password"));
-                    return;
-                }
-                QThread::msleep(5);
-            }
-        });
-        roleSwitcher->start();
-        result = pasteToActiveApp(QStringLiteral("secret"), true, target, false, settleOptions);
-        roleSwitcher->wait();
-        delete roleSwitcher;
-        QVERIFY(result.ok);
-        QVERIFY(result.pasted);
-        QVERIFY(!result.submitted);
-        QCOMPARE(result.code, QStringLiteral("sensitive_target"));
-        wtypeLines = readText(wtypeLog).split('\n', Qt::SkipEmptyParts);
-        QCOMPARE(wtypeLines.size(), 1);
-        QVERIFY(wtypeLines.first().contains(QStringLiteral("-k v")));
-        QVERIFY(!wtypeLines.first().contains(QStringLiteral("Return")));
-        QCOMPARE(readText(clipboardFile), QStringLiteral("previous"));
-        atspi.mock.setFocusedRole(QStringLiteral("text"));
-        atspi.mock.setFocused(true);
-
-        clearWtype();
-        QVERIFY(write(hyprFile, R"({"address":"0xabc","class":"kitty","title":"shell","pid":4242})"));
-        target = activeWindow();
-        result = pasteToActiveApp(QStringLiteral("term"), true, target, false, options);
+        rig.reset();
+        rig.windows.script = {window(), window("firefox", "Chat", "0xdef")};
+        result = rig.paster.deliver(rig.voice(QStringLiteral("hello"), true));
         QVERIFY(!result.ok);
-        QCOMPARE(result.code, QStringLiteral("terminal_target"));
-        QVERIFY(!QFile::exists(wtypeLog));
-        result = pasteToActiveApp(QStringLiteral("term"), true, target, false, strictOnly);
-        QVERIFY(result.ok);
-        QVERIFY(result.pasted);
-        QVERIFY(!result.submitted);
-        wtypeLines = readText(wtypeLog).split('\n', Qt::SkipEmptyParts);
-        QCOMPARE(wtypeLines.size(), 1);
-        QVERIFY(wtypeLines.first().contains(QStringLiteral("-M shift")));
-        QVERIFY(!wtypeLines.first().contains(QStringLiteral("Return")));
-        clearWtype();
-        PasteOptions terminalOptions = options;
-        terminalOptions.allowTerminalSubmit = true;
-        result = pasteToActiveApp(QStringLiteral("term"), true, target, false, terminalOptions);
-        QVERIFY(result.ok);
-        QVERIFY(result.pasted);
-        QVERIFY(result.submitted);
-        wtypeLines = readText(wtypeLog).split('\n', Qt::SkipEmptyParts);
-        QCOMPARE(wtypeLines.size(), 2);
-        QVERIFY(wtypeLines.at(0).contains(QStringLiteral("-M shift")));
-        QVERIFY(wtypeLines.at(0).contains(QStringLiteral("-k v")));
-        QCOMPARE(wtypeLines.at(1), returnKeyArgs());
-        resetTarget();
-        target = activeWindow();
+        QCOMPARE(result.error.english(), still);
+        QVERIFY(rig.keys.pastes.isEmpty());
+        QCOMPARE(heldText(rig.clipboard), QStringLiteral("previous"));
 
-        clearWtype();
-        QVERIFY(write(mutateAfter, "mutate"));
-        result = pasteToActiveApp(QStringLiteral("hello"), true, target, false, options);
-        QVERIFY(result.ok);
-        QVERIFY(result.pasted);
-        QVERIFY(!result.submitted);
-        QCOMPARE(result.code, QStringLiteral("target_changed"));
-        wtypeLines = readText(wtypeLog).split('\n', Qt::SkipEmptyParts);
-        QCOMPARE(wtypeLines.size(), 1);
-        QVERIFY(wtypeLines.first().contains(QStringLiteral("-k v")));
-        QCOMPARE(readText(clipboardFile), QStringLiteral("previous"));
-        QFile::remove(mutateAfter);
-        resetTarget();
-        target = activeWindow();
-
-        clearWtype();
-        QVERIFY(write(clipboardFile, "previous"));
-        QVERIFY(write(mutateTitleAfter, "mutate"));
-        result = pasteToActiveApp(QStringLiteral("hello"), true, target, false, options);
-        QVERIFY(result.ok);
-        QVERIFY(result.pasted);
-        QVERIFY(result.submitted);
-        QCOMPARE(result.code, QStringLiteral("pasted"));
-        QCOMPARE(readText(clipboardFile), QStringLiteral("previous"));
-        wtypeLines = readText(wtypeLog).split('\n', Qt::SkipEmptyParts);
-        QCOMPARE(wtypeLines.size(), 2);
-        QFile::remove(mutateTitleAfter);
-        resetTarget();
-        target = activeWindow();
-
-        clearWtype();
-        QVERIFY(write(clipboardFile, "previous"));
-        armSwitch(3, QByteArrayLiteral("{\"address\":\"0xdef\",\"class\":\"firefox\",\"title\":\"Chat\",\"pid\":4242}"));
-        result = pasteToActiveApp(QStringLiteral("hello"), true, target, false, options);
+        rig.reset();
+        rig.windows.script = {window(), window("firefox", "Chat", "0xdef")};
+        result = rig.paster.deliver(rig.voice(QString(), true));
         QVERIFY(!result.ok);
-        QCOMPARE(result.code, QStringLiteral("target_changed"));
-        QVERIFY(!QFile::exists(wtypeLog));
-        QCOMPARE(readText(clipboardFile), QStringLiteral("previous"));
-        disarmSwitch();
-        resetTarget();
-        target = activeWindow();
+        QCOMPARE(result.error.english(), still);
+        QVERIFY(rig.keys.pastes.isEmpty());
+        QCOMPARE(rig.keys.returns, 0);
 
-        clearWtype();
-        armSwitch(2, QByteArrayLiteral("{\"address\":\"0xdef\",\"class\":\"firefox\",\"title\":\"Chat\",\"pid\":4242}"));
-        result = pasteToActiveApp(QString(), true, target, false, options);
-        QVERIFY(!result.ok);
-        QCOMPARE(result.code, QStringLiteral("target_changed"));
-        QVERIFY(!QFile::exists(wtypeLog));
-        disarmSwitch();
-        resetTarget();
-        target = activeWindow();
-
-        clearWtype();
-        QVERIFY(write(clipboardFile, "previous"));
-        armSwitch(5, QByteArrayLiteral("{\"address\":\"0xdef\",\"class\":\"firefox\",\"title\":\"Chat\",\"pid\":4242}"));
-        result = pasteToActiveApp(QStringLiteral("hello"), true, target, false, options);
+        rig.reset();
+        rig.windows.script = {window(), window(), window("firefox", "Chat", "0xdef")};
+        rig.confirmPaste();
+        result = rig.paster.deliver(rig.voice(QStringLiteral("hello"), true));
         QVERIFY(result.ok);
-        QVERIFY(result.pasted);
         QVERIFY(!result.submitted);
-        QCOMPARE(result.code, QStringLiteral("target_changed"));
-        wtypeLines = readText(wtypeLog).split('\n', Qt::SkipEmptyParts);
-        QCOMPARE(wtypeLines.size(), 1);
-        QVERIFY(wtypeLines.first().contains(QStringLiteral("-k v")));
-        QCOMPARE(readText(clipboardFile), QStringLiteral("previous"));
-        disarmSwitch();
-        resetTarget();
-        target = activeWindow();
+        QCOMPARE(result.error.english(), pastedElsewhere);
+        QCOMPARE(rig.keys.pastes, QList<bool>{false});
+        QCOMPARE(heldText(rig.clipboard), QStringLiteral("previous"));
 
-        clearWtype();
-        QVERIFY(write(hyprFile, R"({"address":"0xabc","class":"firefox","title":"Other","pid":4242})"));
-        result = pasteToActiveApp(QStringLiteral("hello"), true, target, false, options);
+        rig.reset();
+        rig.windows.shown = window("firefox", "Other");
+        result = rig.paster.deliver(rig.voice(QStringLiteral("hello"), true));
         QVERIFY(!result.ok);
-        QCOMPARE(result.code, QStringLiteral("target_changed"));
-        QVERIFY(!QFile::exists(wtypeLog));
-        resetTarget();
-        target = activeWindow();
+        QCOMPARE(result.error.english(), still);
+        QVERIFY(rig.keys.pastes.isEmpty());
 
-        clearWtype();
-        QVERIFY(write(failPaste, "fail"));
-        result = pasteToActiveApp(QStringLiteral("hello"), true, target, false, options);
+        rig.reset();
+        rig.keys.pasteOk = false;
+        result = rig.paster.deliver(rig.voice(QStringLiteral("hello"), true));
         QVERIFY(!result.ok);
-        QVERIFY(!result.pasted);
         QVERIFY(!result.submitted);
-        QCOMPARE(result.code, QStringLiteral("paste_failed"));
-        QCOMPARE(readText(clipboardFile), QStringLiteral("previous"));
-        wtypeLines = readText(wtypeLog).split('\n', Qt::SkipEmptyParts);
-        QCOMPARE(wtypeLines.size(), 1);
-        QVERIFY(wtypeLines.first().contains(QStringLiteral("-k v")));
-        QFile::remove(failPaste);
+        QCOMPARE(result.error.english(), QStringLiteral("Copied. Press Ctrl+V."));
+        QCOMPARE(rig.keys.pastes, QList<bool>{false});
+        QCOMPARE(rig.clipboard.owned, kivi::desktop::textFormats(QStringLiteral("hello")));
 
-        clearWtype();
-        QVERIFY(write(failReturn, "fail"));
-        result = pasteToActiveApp(QStringLiteral("hello"), true, target, false, options);
+        rig.reset();
+        rig.confirmPaste();
+        rig.keys.returnOk = false;
+        result = rig.paster.deliver(rig.voice(QStringLiteral("hello"), true));
         QVERIFY(result.ok);
-        QVERIFY(result.pasted);
         QVERIFY(!result.submitted);
-        QCOMPARE(result.code, QStringLiteral("return_failed"));
-        QVERIFY(result.message.contains(QStringLiteral("could not press Enter")));
-        QCOMPARE(readText(clipboardFile), QStringLiteral("previous"));
-        wtypeLines = readText(wtypeLog).split('\n', Qt::SkipEmptyParts);
-        QCOMPARE(wtypeLines.size(), 2);
-        QFile::remove(failReturn);
+        QVERIFY(result.error.english().contains(QStringLiteral("could not press Enter")));
+        QCOMPARE(result.error.english(), QStringLiteral("Kivi pasted the text but could not press Enter."));
+        QCOMPARE(heldText(rig.clipboard), QStringLiteral("previous"));
+        QCOMPARE(rig.keys.pastes.size(), 1);
+        QCOMPARE(rig.keys.returns, 1);
 
-        clearWtype();
-        ActiveWindow unverified = target;
-        unverified.address.clear();
-        result = pasteToActiveApp(QStringLiteral("hello"), true, unverified, false, options);
+        rig.reset();
+        Delivery missing = rig.voice(QStringLiteral("hello"), true);
+        missing.target->id.clear();
+        result = rig.paster.deliver(missing);
         QVERIFY(!result.ok);
-        QCOMPARE(result.code, QStringLiteral("target_unverified"));
-        QVERIFY(!QFile::exists(wtypeLog));
+        QCOMPARE(result.error.english(), QStringLiteral("Kivi needs a verified window before pressing Enter."));
+        QVERIFY(rig.keys.pastes.isEmpty());
+        QCOMPARE(rig.keys.returns, 0);
     }
 };
 

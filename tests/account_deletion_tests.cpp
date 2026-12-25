@@ -6,7 +6,7 @@
 #include "store/deletion.h"
 #include "store/history.h"
 #include "store/retainedaudio.h"
-#include "take/protocol.h"
+#include "take/wire.h"
 
 #include "support/fake_account.h"
 
@@ -49,7 +49,7 @@ bool addTake(HistoryStore &history, Kivi::RetainedAudioStore &audio, const QStri
     record.formattedText = text;
     if (!history.add(record))
         return false;
-    return audio.save(id, owner, QByteArray(Kivi::kFrameBytes, 'a'), Kivi::kSampleRate, 1,
+    return audio.save(id, owner, QByteArray(kivi::take::kFrameBytes, 'a'), kivi::take::kSampleRate, 1,
                       {{QStringLiteral("createdAt"), created.toUTC().toString(Qt::ISODateWithMs)},
                        {QStringLiteral("status"), QStringLiteral("failed")},
                        {QStringLiteral("orgId"), org},
@@ -369,8 +369,8 @@ private slots:
         record.createdAt = QDateTime::currentDateTimeUtc();
         record.formattedText = QStringLiteral("still here");
         QVERIFY(rig.history->add(record));
-        QVERIFY(rig.recordings->save(QStringLiteral("kept-audio"), kUser, QByteArray(Kivi::kFrameBytes, 'b'),
-                                     Kivi::kSampleRate, 1, {{QStringLiteral("status"), QStringLiteral("failed")}}));
+        QVERIFY(rig.recordings->save(QStringLiteral("kept-audio"), kUser, QByteArray(kivi::take::kFrameBytes, 'b'),
+                                     kivi::take::kSampleRate, 1, {{QStringLiteral("status"), QStringLiteral("failed")}}));
         rig.clipboard->recordText(QStringLiteral("copied"));
         QCOMPARE(rig.clipboard->count(), 1);
 
@@ -390,8 +390,8 @@ private slots:
         QVERIFY(rig.seedSession());
         QVERIFY(rig.start());
         QTRY_VERIFY(rig.topic(QStringLiteral("privacy")).value(QStringLiteral("loaded")).toBool());
-        QVERIFY(rig.recordings->save(QStringLiteral("stuck-audio"), kUser, QByteArray(Kivi::kFrameBytes, 'c'),
-                                     Kivi::kSampleRate, 1, {{QStringLiteral("status"), QStringLiteral("failed")}}));
+        QVERIFY(rig.recordings->save(QStringLiteral("stuck-audio"), kUser, QByteArray(kivi::take::kFrameBytes, 'c'),
+                                     kivi::take::kSampleRate, 1, {{QStringLiteral("status"), QStringLiteral("failed")}}));
         RecordingDirectory locked(rig.recordings->directory());
 
         const auto answer = rig.call(QStringLiteral("sign_out"));
