@@ -21,14 +21,14 @@ QString errorText(const QJsonObject &object, const QString &errorKey) {
     return text;
 }
 
-Model::Model(ServiceClient *client, QObject *parent) : QObject(parent), m_client(client) {
-    connect(client, &ServiceClient::event, this, [this](const QString &topic, const QJsonObject &payload) {
+Model::Model(kivi::ipc::Client &client, QObject *parent) : QObject(parent), m_client(&client) {
+    connect(&client, &kivi::ipc::Client::event, this, [this](const QString &topic, const QJsonObject &payload) {
         if (topic == QLatin1String("state"))
             m_signedIn = stateFrom(payload).value(QStringLiteral("signedIn")).toBool(m_signedIn);
     });
 }
 
-void Model::request(const QString &command, const QJsonObject &params, ServiceClient::Reply reply) {
+void Model::request(const QString &command, const QJsonObject &params, Reply reply) {
     if (m_client->outdated())
         return;
     m_client->request(command, params, this, std::move(reply));

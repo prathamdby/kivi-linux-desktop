@@ -20,7 +20,7 @@ class StylesModel : public Model {
     Q_PROPERTY(bool undoResetAvailable READ undoResetAvailable NOTIFY changed)
 
 public:
-    explicit StylesModel(ServiceClient *client, QObject *parent = nullptr);
+    explicit StylesModel(kivi::ipc::Client &client, QObject *parent = nullptr);
 
     bool loaded() const { return m_loaded; }
     bool loading() const { return m_loading; }

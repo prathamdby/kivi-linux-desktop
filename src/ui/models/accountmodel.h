@@ -15,7 +15,7 @@ class AccountModel : public Model {
     Q_PROPERTY(bool oauthPending READ oauthPending NOTIFY changed)
 
 public:
-    explicit AccountModel(ServiceClient *client, QObject *parent = nullptr);
+    explicit AccountModel(kivi::ipc::Client &client, QObject *parent = nullptr);
 
     bool signedIn() const { return m_signedIn; }
     QString email() const { return m_email; }

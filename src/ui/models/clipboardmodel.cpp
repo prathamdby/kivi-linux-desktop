@@ -7,8 +7,8 @@
 
 namespace kivi::ui {
 
-ClipboardModel::ClipboardModel(ServiceClient *client, QObject *parent) : Model(client, parent) {
-    connect(client, &ServiceClient::event, this, [this](const QString &topic, const QJsonObject &payload) {
+ClipboardModel::ClipboardModel(kivi::ipc::Client &client, QObject *parent) : Model(client, parent) {
+    connect(&client, &kivi::ipc::Client::event, this, [this](const QString &topic, const QJsonObject &payload) {
         if (topic == QLatin1String("clipboard")) {
             applyPayload(unwrapEvent(payload));
             emit changed();
@@ -35,10 +35,10 @@ void ClipboardModel::refresh() {
     }
     m_loading = true;
     emit changed();
-    request(QStringLiteral("clipboard_get"), {}, [this](bool ok, const QJsonObject &result, const QString &error) {
+    request(QStringLiteral("clipboard_get"), {}, [this](bool ok, const QJsonObject &result, const Message &error) {
         if (!ok) {
             m_loading = false;
-            m_error = error;
+            m_error = error.raw;
             emit changed();
             return;
         }
@@ -74,10 +74,10 @@ void ClipboardModel::copy(const QString &text, bool withSource) {
         if (withSource)
             params.insert(QStringLiteral("source"), QStringLiteral("kivi"));
         request(QStringLiteral("clipboard_copy"), params,
-                [this](bool ok, const QJsonObject &result, const QString &error) {
+                [this](bool ok, const QJsonObject &result, const Message &error) {
                     if (!ok) {
                         m_loading = false;
-                        m_error = error;
+                        m_error = error.raw;
                         emit changed();
                         return;
                     }
@@ -105,10 +105,10 @@ void ClipboardModel::mutate(const QString &command, const QJsonObject &params,
         emit changed();
         return;
     }
-    request(command, params, [this](bool ok, const QJsonObject &result, const QString &error) {
+    request(command, params, [this](bool ok, const QJsonObject &result, const Message &error) {
         if (!ok) {
             m_loading = false;
-            m_error = error;
+            m_error = error.raw;
             emit changed();
             return;
         }

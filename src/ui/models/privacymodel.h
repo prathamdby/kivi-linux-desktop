@@ -25,7 +25,7 @@ class PrivacyModel : public Model {
     Q_PROPERTY(QString latestCompletedDeletionAt READ latestCompletedDeletionAt NOTIFY changed)
 
 public:
-    explicit PrivacyModel(ServiceClient *client, QObject *parent = nullptr);
+    explicit PrivacyModel(kivi::ipc::Client &client, QObject *parent = nullptr);
 
     bool loaded() const { return m_loaded; }
     bool loading() const { return m_loading; }

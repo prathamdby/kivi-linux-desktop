@@ -13,6 +13,8 @@
 #include "ui/models/stylesmodel.h"
 #include "ui/models/usagemodel.h"
 
+#include <functional>
+
 class QQmlContext;
 
 namespace kivi::ui {
@@ -22,7 +24,7 @@ class Models : public QObject {
     Q_OBJECT
 
 public:
-    explicit Models(ServiceClient *client, QObject *parent = nullptr);
+    explicit Models(kivi::ipc::Client &client, QObject *parent = nullptr);
 
     ServiceLink *serviceLink() { return &m_serviceLink; }
     AccountModel *accountModel() { return &m_accountModel; }
@@ -53,5 +55,7 @@ private:
     UsageModel m_usageModel;
     ClipboardModel m_clipboardModel;
 };
+
+void addViewModels(kivi::ipc::Client &client, QQmlContext &context, std::function<void(const QString &appearance)> appearanceChanged = {});
 
 } // namespace kivi::ui

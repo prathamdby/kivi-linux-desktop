@@ -33,7 +33,7 @@ class SettingsModel : public Model {
     Q_PROPERTY(bool audioDevicesFailed READ audioDevicesFailed NOTIFY changed)
 
 public:
-    explicit SettingsModel(ServiceClient *client, QObject *parent = nullptr);
+    explicit SettingsModel(kivi::ipc::Client &client, QObject *parent = nullptr);
 
     QString languageHint() const { return m_languageHint; }
     QString stylePreset() const { return m_stylePreset; }

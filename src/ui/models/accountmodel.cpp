@@ -4,8 +4,8 @@
 
 namespace kivi::ui {
 
-AccountModel::AccountModel(ServiceClient *client, QObject *parent) : Model(client, parent) {
-    connect(client, &ServiceClient::event, this, [this](const QString &topic, const QJsonObject &payload) {
+AccountModel::AccountModel(kivi::ipc::Client &client, QObject *parent) : Model(client, parent) {
+    connect(&client, &kivi::ipc::Client::event, this, [this](const QString &topic, const QJsonObject &payload) {
         if (topic == QLatin1String("state"))
             applyState(stateFrom(payload));
     });
@@ -37,9 +37,9 @@ void AccountModel::signOut() {
 }
 
 void AccountModel::command(const QString &name, const QJsonObject &params) {
-    request(name, params, [this](bool ok, const QJsonObject &result, const QString &error) {
+    request(name, params, [this](bool ok, const QJsonObject &result, const Message &error) {
         if (!ok) {
-            reportNotice(error);
+            reportNotice(error.raw);
             return;
         }
         if (result.contains(QStringLiteral("signedIn")))

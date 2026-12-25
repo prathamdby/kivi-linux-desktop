@@ -15,7 +15,7 @@ class MemoryModel : public Model {
     Q_PROPERTY(QString error READ error NOTIFY changed)
 
 public:
-    explicit MemoryModel(ServiceClient *client, QObject *parent = nullptr);
+    explicit MemoryModel(kivi::ipc::Client &client, QObject *parent = nullptr);
 
     QVariantList items() const { return m_items; }
     QVariantList tombstones() const { return m_tombstones; }

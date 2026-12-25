@@ -4,8 +4,8 @@
 
 namespace kivi::ui {
 
-UsageModel::UsageModel(ServiceClient *client, QObject *parent) : Model(client, parent) {
-    connect(client, &ServiceClient::event, this, [this](const QString &topic, const QJsonObject &payload) {
+UsageModel::UsageModel(kivi::ipc::Client &client, QObject *parent) : Model(client, parent) {
+    connect(&client, &kivi::ipc::Client::event, this, [this](const QString &topic, const QJsonObject &payload) {
         if (topic == QLatin1String("usage")) {
             applyUsage(unwrapEvent(payload));
             emit changed();
@@ -29,10 +29,10 @@ void UsageModel::refresh() {
     m_planUsage.remove(QStringLiteral("error"));
     emit changed();
     request(QStringLiteral("usage_get"), {{QStringLiteral("retry"), false}},
-            [this](bool ok, const QJsonObject &result, const QString &error) {
+            [this](bool ok, const QJsonObject &result, const Message &error) {
                 if (!ok) {
                     m_planUsage.insert(QStringLiteral("loading"), false);
-                    m_planUsage.insert(QStringLiteral("error"), error);
+                    m_planUsage.insert(QStringLiteral("error"), error.raw);
                     emit changed();
                     return;
                 }

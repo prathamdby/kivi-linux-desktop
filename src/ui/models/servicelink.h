@@ -12,7 +12,7 @@ class ServiceLink : public Model {
     Q_PROPERTY(QString error READ error NOTIFY changed)
 
 public:
-    explicit ServiceLink(ServiceClient *client, QObject *parent = nullptr);
+    explicit ServiceLink(kivi::ipc::Client &client, QObject *parent = nullptr);
 
     bool connected() const;
     bool serviceFailed() const;
