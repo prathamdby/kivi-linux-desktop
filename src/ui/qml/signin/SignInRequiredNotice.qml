@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Controls.Material
 import QtQuick.Layouts
 import ".."
 import "Corners.js" as Corners
@@ -53,13 +54,15 @@ Rectangle {
                 objectName: "quitKiviButton"
                 text: notice.lowercaseButtons ? qsTr("quit Kivi") : qsTr("Quit Kivi")
                 flat: true
+                Material.foreground: theme.foreground
+                Material.roundedScale: Corners.control
                 onClicked: notice.quit()
             }
             PrimaryButton {
                 objectName: "tryAgainButton"
                 Layout.preferredHeight: 34
                 Layout.maximumHeight: 34
-                cornerRadius: height / 2
+                cornerRadius: Corners.control
                 text: notice.lowercaseButtons ? qsTr("try again") : qsTr("Try again")
                 onClicked: notice.tryAgain()
             }

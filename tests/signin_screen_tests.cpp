@@ -361,7 +361,12 @@ private slots:
         QCOMPARE(required->property("radius").toDouble(), 16.0);
         auto *again = item(required.data(), QStringLiteral("tryAgainButton"));
         QVERIFY(again);
-        QCOMPARE(again->property("cornerRadius").toDouble(), 17.0);
+        QCOMPARE(again->property("cornerRadius").toDouble(), 8.0);
+        auto *quit = item(required.data(), QStringLiteral("quitKiviButton"));
+        QVERIFY(quit);
+        auto *ghost = quit->property("background").value<QQuickItem *>();
+        QVERIFY(ghost);
+        QCOMPARE(ghost->property("radius").toDouble(), 8.0);
 
         QQmlComponent confirm(&engine, QUrl(QStringLiteral("qrc:/signin/SignOutConfirm.qml")));
         QScopedPointer<QObject> signOut(confirm.create());
@@ -369,6 +374,22 @@ private slots:
         auto *fill = item(signOut.data(), QStringLiteral("signOutButton"))->property("background").value<QQuickItem *>();
         QVERIFY(fill);
         QCOMPARE(fill->property("radius").toDouble(), 17.0);
+    }
+
+    void theSignInNoticeInksItsQuitButtonFromTheTheme() {
+        QTemporaryDir dir;
+        Theme theme(dir.path());
+        theme.setAppearance(QStringLiteral("dark"));
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
+        QQmlComponent notice(&engine, QUrl(QStringLiteral("qrc:/signin/SignInRequiredNotice.qml")));
+        QScopedPointer<QObject> required(notice.create());
+        QVERIFY2(required, qPrintable(notice.errorString()));
+        auto *quit = item(required.data(), QStringLiteral("quitKiviButton"));
+        QVERIFY(quit);
+        auto *label = quit->property("contentItem").value<QQuickItem *>();
+        QVERIFY(label);
+        QCOMPARE(label->property("color").value<QColor>(), theme.property("foreground").value<QColor>());
     }
 
     void signOutDisarmsBeforeConfirmAndOnAnOutsidePress() {
