@@ -65,3 +65,6 @@ retained-audio/
 Thumbs.db
 desktop.ini
 .directory
+
+# Made-up user data that the tests load
+!/tests/fixtures/old-data/**
