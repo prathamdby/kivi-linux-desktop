@@ -42,7 +42,7 @@ constexpr int kQuietMs = 40;
 const QStringList kStatusKeys = {
     u"busy"_s,           u"email"_s,         u"error"_s,           u"lastRaw"_s,     u"lastTakeId"_s,
     u"lastTakeRetryable"_s, u"lastTakeStatus"_s, u"lastText"_s,    u"name"_s,        u"oauthPending"_s,
-    u"otpSent"_s,        u"outputWarning"_s, u"partial"_s,         u"pasteLastError"_s, u"pendingEmail"_s,
+    u"otpSent"_s,        u"outputWarning"_s, u"partial"_s,         u"pendingEmail"_s,
     u"phase"_s,          u"retrying"_s,      u"settings"_s,        u"signedIn"_s,
 };
 
@@ -73,7 +73,6 @@ QJsonObject goldenStatus() {
 
 QJsonObject signedOutStatus() {
     QJsonObject result = goldenStatus();
-    result.insert(u"pasteLastError"_s, u""_s);
     QJsonObject settings = result.value(u"settings"_s).toObject();
     settings.insert(u"pasteLastChord"_s, u""_s);
     result.insert(u"settings"_s, settings);
@@ -269,7 +268,7 @@ void expectStatusShape(const QJsonObject &result) {
     const QStringList keys = result.keys();
     QCOMPARE(QSet<QString>(keys.cbegin(), keys.cend()), QSet<QString>(kStatusKeys.cbegin(), kStatusKeys.cend()));
     const QStringList strings = {u"email"_s,     u"error"_s,      u"lastRaw"_s,   u"lastTakeId"_s, u"lastTakeStatus"_s,
-                                 u"lastText"_s,  u"name"_s,       u"outputWarning"_s, u"partial"_s, u"pasteLastError"_s,
+                                 u"lastText"_s,  u"name"_s,       u"outputWarning"_s, u"partial"_s,
                                  u"pendingEmail"_s, u"phase"_s};
     for (const QString &key : strings)
         QVERIFY2(result.value(key).isString(), qPrintable(key));
@@ -1233,7 +1232,7 @@ private slots:
         const QJsonObject reply = raw.request(u"paste_last"_s);
         QVERIFY(reply.value(u"ok"_s).toBool());
         QTRY_COMPARE(rig.fakes.desktop->pasted, QStringList{u"paste me"_s});
-        QVERIFY(rig.fakes.desktop->requireSameWindow);
+        QVERIFY(!rig.fakes.desktop->requireSameWindow);
     }
 
     void thePasteErrorKeepsTheDesktopsMessage() {
@@ -1263,6 +1262,8 @@ private slots:
         QCOMPARE(state.value(u"pasteLastError"_s).toString(), u"The window refused the paste."_s);
         QCOMPARE(state.value(u"pasteLastErrorSource"_s).toString(), u"The window refused the paste."_s);
         QCOMPARE(state.value(u"pasteLastErrorArgs"_s).toArray().size(), 0);
+        const QJsonObject status = raw.request(u"status"_s);
+        QVERIFY(!statusOf(status).contains(u"pasteLastError"_s));
     }
 
     void shutdownAsksTheServiceToStop() {

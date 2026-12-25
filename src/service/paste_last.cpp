@@ -41,16 +41,16 @@ void PasteLast::focused(const QString &text, const std::optional<FocusedWindow> 
         m_stage = Stage::Idle;
         return;
     }
-    if (!hasWindow(window) || m_desktop.isKivi(*window)) {
+    if (window.has_value() && m_desktop.isKivi(*window)) {
         m_stage = Stage::Idle;
         return;
     }
     m_stage = Stage::Pasting;
     Delivery delivery;
     delivery.text = text;
-    delivery.target = window;
+    if (hasWindow(window))
+        delivery.target = window;
     delivery.autoPaste = true;
-    delivery.requireSameWindow = true;
     QPointer<PasteLast> self(this);
     m_desktop.deliver(delivery, [self](DeliveryResult result) {
         if (self)

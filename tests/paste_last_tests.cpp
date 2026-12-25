@@ -30,6 +30,7 @@ public:
         pasted.append(delivery.text);
         autoPaste = delivery.autoPaste;
         requireSameWindow = delivery.requireSameWindow;
+        target = delivery.target;
         pending = std::move(done);
     }
     void copy(const QString &, std::function<void(bool)>) override {}
@@ -61,6 +62,7 @@ public:
     bool ownWindow = false;
     bool holdFocus = false;
     bool requireSameWindow = false;
+    std::optional<FocusedWindow> target;
     std::optional<FocusedWindow> focused = FocusedWindow{u"notes"_s, u"Notes"_s, u"w1"_s, 42};
     std::function<void(DeliveryResult)> pending;
     std::function<void(std::optional<FocusedWindow>)> pendingFocus;
@@ -246,7 +248,7 @@ private slots:
         QCOMPARE(again.latest(), u"older"_s);
     }
 
-    void doesNotPasteIntoKiviOrNowhere() {
+    void doesNotPasteIntoKivi() {
         QTemporaryDir dir;
         kivi::store::TextRing ring(dir.filePath(u"ring"_s));
         ring.setScope(scope(u"ada"_s));
@@ -256,15 +258,19 @@ private slots:
         kivi::service::PasteLast paste(ring, desktop);
         paste.paste();
         QVERIFY(desktop.pasted.isEmpty());
+    }
 
-        desktop.ownWindow = false;
-        desktop.focused = std::nullopt;
-        paste.paste();
-        QVERIFY(desktop.pasted.isEmpty());
-
-        desktop.focused = FocusedWindow{u"notes"_s, u"Notes"_s, u"w1"_s, 42};
+    void aNamedWindowDoesNotRequireTheSameWindow() {
+        QTemporaryDir dir;
+        kivi::store::TextRing ring(dir.filePath(u"ring"_s));
+        ring.setScope(scope(u"ada"_s));
+        ring.remember(u"paste me"_s);
+        FakeDesktop desktop;
+        kivi::service::PasteLast paste(ring, desktop);
         paste.paste();
         QCOMPARE(desktop.pasted, QStringList{u"paste me"_s});
+        QCOMPARE(desktop.target->id, u"w1"_s);
+        QVERIFY(!desktop.requireSameWindow);
         QVERIFY(desktop.autoPaste);
     }
 
@@ -301,15 +307,18 @@ private slots:
         QVERIFY(desktop.pasted.isEmpty());
     }
 
-    void pasteRequiresTheSameWindow() {
+    void anUnnamedWindowIsDeliveredWithoutATarget() {
         QTemporaryDir dir;
         kivi::store::TextRing ring(dir.filePath(u"ring"_s));
         ring.setScope(scope(u"ada"_s));
         ring.remember(u"paste me"_s);
         FakeDesktop desktop;
+        desktop.focused = FocusedWindow{};
         kivi::service::PasteLast paste(ring, desktop);
         paste.paste();
-        QVERIFY(desktop.requireSameWindow);
+        QCOMPARE(desktop.pasted, QStringList{u"paste me"_s});
+        QVERIFY(!desktop.target.has_value());
+        QVERIFY(!desktop.requireSameWindow);
     }
 
     void aDeliveryErrorIsShownAsGiven() {

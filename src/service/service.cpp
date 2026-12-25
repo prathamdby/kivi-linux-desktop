@@ -121,12 +121,6 @@ QJsonObject Service::stateJson() const {
         {u"oauthPending"_s, account.oauthPending},
         {u"settings"_s, m_settings.current().toJson()},
     };
-    const Message pasteError = m_pasteLast->error();
-    state.insert(u"pasteLastError"_s, pasteError.english());
-    if (pasteError.source) {
-        state.insert(u"pasteLastErrorSource"_s, QString::fromUtf8(pasteError.source));
-        state.insert(u"pasteLastErrorArgs"_s, QJsonArray::fromStringList(pasteError.args));
-    }
     return state;
 }
 
@@ -162,6 +156,12 @@ void Service::registerTopics() {
     m_server.topic(u"state"_s, [this] {
         QJsonObject state = stateJson();
         ipc::insertError(state, m_error, true);
+        const Message pasteError = m_pasteLast->error();
+        state.insert(u"pasteLastError"_s, pasteError.english());
+        if (pasteError.source) {
+            state.insert(u"pasteLastErrorSource"_s, QString::fromUtf8(pasteError.source));
+            state.insert(u"pasteLastErrorArgs"_s, QJsonArray::fromStringList(pasteError.args));
+        }
         return QJsonObject{{u"state"_s, state}};
     });
     m_server.topic(u"history"_s, [this] { return QJsonObject{{u"items"_s, historyItems(kHistoryShown)}}; });
