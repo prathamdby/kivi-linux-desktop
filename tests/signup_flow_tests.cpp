@@ -709,6 +709,11 @@ private slots:
         settled(flow);
         QCOMPARE(flow.step(), QStringLiteral("signIn"));
         QCOMPARE(flow.message(), QStringLiteral("couldn't reach kivi — check your internet, then try again"));
+        QVERIFY(!flow.verificationOpen());
+        const int posts = kratos.count("POST", "self-service/verification");
+        flow.submitCode(QStringLiteral("123456"));
+        QCOMPARE(kratos.count("POST", "self-service/verification"), posts);
+        QCOMPARE(flow.step(), QStringLiteral("signIn"));
         QCOMPARE(ready.size(), 0);
 
         HeldLogin late;
@@ -724,6 +729,27 @@ private slots:
         moved.wait(200);
         QCOMPARE(second.step(), QStringLiteral("signIn"));
         QCOMPARE(second.message(), QStringLiteral("couldn't reach kivi — check your internet, then try again"));
+        QVERIFY(!second.verificationOpen());
+    }
+
+    void dropsAStaleGoogleSuccessDuringPasswordHandoff() {
+        FakeKratos kratos;
+        agreeable(kratos);
+        SignInFlow flow(configFor(kratos.base()));
+        QSignalSpy asked(&flow, &SignInFlow::googleRequested);
+        QSignalSpy ready(&flow, &SignInFlow::sessionReady);
+        QSignalSpy done(&flow, &SignInFlow::signedIn);
+        flow.requestGoogle();
+        QCOMPARE(asked.size(), 1);
+        QObject *attempt = asked.first().first().value<QObject *>();
+        flow.submit({}, kEmail, kPassword);
+        QTRY_COMPARE(ready.size(), 1);
+        flow.finishSignIn(true, {}, {}, attempt);
+        QCOMPARE(done.size(), 0);
+        QCOMPARE(flow.step(), QStringLiteral("signIn"));
+        QVERIFY(flow.busy());
+        flow.finishSignIn(true);
+        QCOMPARE(done.size(), 1);
     }
 
     void ignoresASuccessFromACancelledGoogleAttempt() {

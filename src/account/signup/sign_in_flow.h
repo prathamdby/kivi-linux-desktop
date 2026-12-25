@@ -3,6 +3,7 @@
 #include "account/signup/auth_result.h"
 #include "account/signup/cooldown.h"
 #include "account/signup/kratos_requests.h"
+#include "core/timings.h"
 
 #include <QObject>
 #include <QPointer>
@@ -18,11 +19,11 @@ struct SignInFlowConfig {
     QByteArray userAgent;
     QString appVersion;
     QString osVersion;
-    int requestTimeoutMs = 60000;
-    int stepTimeoutMs = 120000;
-    int chainedTimeoutMs = 180000;
-    int googleRetryMs = 5000;
-    int resendCooldownMs = 30000;
+    int requestTimeoutMs = Kivi::kTimings.signUp.request;
+    int stepTimeoutMs = Kivi::kTimings.signUp.step;
+    int chainedTimeoutMs = Kivi::kTimings.signUp.chained;
+    int googleRetryMs = Kivi::kTimings.signUp.googleRetry;
+    int resendCooldownMs = Kivi::kTimings.signUp.resend;
 };
 
 // The sign-in screens' state. Password, registration, verification, recovery and
@@ -66,6 +67,7 @@ public:
     int resendSeconds() const;
     int entry() const { return m_entry; }
     QVariantMap requirements() const { return m_requirements; }
+    bool verificationOpen() const { return m_requests.hasVerification(); }
 
     Q_INVOKABLE void reset();
     Q_INVOKABLE void toggleMode();
@@ -128,6 +130,9 @@ private:
     bool googleAttemptMatches(QObject *given) const;
     void startCooldown(ResendCooldown &cooldown);
     void expire();
+    void submitEmailCode(const QString &code);
+    void submitVerificationCode(const QString &code);
+    void submitRecoveryCode(const QString &code);
 
     SignInFlowConfig m_config;
     KratosRequests m_requests;

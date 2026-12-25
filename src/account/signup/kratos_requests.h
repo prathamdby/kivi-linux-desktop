@@ -2,6 +2,7 @@
 
 #include "account/signup/auth_result.h"
 #include "account/signup/http.h"
+#include "core/timings.h"
 
 #include <QJsonObject>
 #include <QObject>
@@ -17,7 +18,8 @@ class KratosRequests : public QObject {
 public:
     using Callback = std::function<void(const AuthResult &)>;
 
-    explicit KratosRequests(const QUrl &kratosBase, int timeoutMs = 60000, QObject *parent = nullptr);
+    explicit KratosRequests(const QUrl &kratosBase, int timeoutMs = Kivi::kTimings.signUp.request,
+                            QObject *parent = nullptr);
 
     void setUserAgent(const QByteArray &userAgent);
 
@@ -37,7 +39,6 @@ public:
     ResponseTrace lastResponse() const { return m_lastResponse; }
 
     void cancel();
-    void finishOutstanding();
     void reset();
 
 private:
@@ -47,7 +48,7 @@ private:
     void get(HttpTransport &http, const QUrl &url, ReplyCallback done);
     void post(HttpTransport &http, const QUrl &url, const QJsonObject &body, ReplyCallback done);
     void startVerification(const QString &email, Callback done);
-    void fetchVerificationIfSent(const QString &flowId, std::function<void(bool sent, bool reached, bool cancelled)> done);
+    void fetchVerificationIfSent(const QString &flowId, std::function<void(bool sent, bool reached)> done);
     void clearRecovery();
     void clearLinking();
 

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/timings.h"
+
 #include <QtGlobal>
 
 #include <functional>
@@ -8,7 +10,7 @@ namespace kivi::account {
 
 class ResendCooldown {
 public:
-    explicit ResendCooldown(qint64 lengthMs = 30000, std::function<qint64()> nowMs = {});
+    explicit ResendCooldown(qint64 lengthMs = Kivi::kTimings.signUp.resend, std::function<qint64()> nowMs = {});
 
     void start();
     void reset();

@@ -27,59 +27,84 @@ void SignInFlow::submitCode(const QString &code) {
     if (busy())
         return;
     const QString trimmed = code.trimmed();
-    if (m_step == QLatin1String("verification") && !m_requests.hasVerification()) {
-        showError(AccountText::noVerificationFlow());
-        return;
-    }
-    if (m_step == QLatin1String("recoveryCode") && !m_requests.hasRecovery()) {
-        showError(AccountText::noRecoveryFlow());
-        return;
-    }
-    if (!codeIsComplete(trimmed)) {
+    if (m_step == QLatin1String("emailCode"))
+        submitEmailCode(trimmed);
+    else if (m_step == QLatin1String("verification"))
+        submitVerificationCode(trimmed);
+    else if (m_step == QLatin1String("recoveryCode"))
+        submitRecoveryCode(trimmed);
+    else if (!codeIsComplete(trimmed))
+        showError(tr("enter the 6-digit code"));
+    else
+        clearMessage();
+}
+
+void SignInFlow::submitEmailCode(const QString &code) {
+    if (!codeIsComplete(code)) {
         showError(tr("enter the 6-digit code"));
         return;
     }
     clearMessage();
-    if (m_step == QLatin1String("emailCode")) {
-        begin(QStringLiteral("verifying"), m_config.stepTimeoutMs);
-        m_pending = Pending::EmailCode;
-        openFinish();
-        emit emailCodeSubmitted(trimmed);
-    } else if (m_step == QLatin1String("verification")) {
-        begin(QStringLiteral("verifying"), m_config.chainedTimeoutMs);
-        m_requests.submitVerificationCode(trimmed, guarded([this](const AuthResult &result) {
-            if (result.outcome != Outcome::Success) {
-                settle();
-                showFailure(result);
-                return;
-            }
-            if (m_password.isEmpty()) {
-                settle();
-                enter(QStringLiteral("signIn"));
-                return;
-            }
-            m_pending = Pending::Verification;
-            m_requests.signInWithPassword(m_email, m_password, guarded([this](const AuthResult &signIn) {
-                if (signIn.outcome == Outcome::Success) {
-                    handOver(signIn.sessionToken);
-                    return;
-                }
-                settle();
-                AuthResult failed = signIn;
-                failed.errorMessage = AccountText::verifiedSignInFailed();
-                showFailure(failed);
-            }));
-        }));
-    } else if (m_step == QLatin1String("recoveryCode")) {
-        begin(QStringLiteral("checking"), m_config.stepTimeoutMs);
-        m_requests.submitRecoveryCode(trimmed, guarded([this](const AuthResult &result) {
-            settle();
-            if (result.outcome == Outcome::Success)
-                enter(QStringLiteral("recoveryNewPassword"));
-            else
-                showFailure(result);
-        }));
+    begin(QStringLiteral("verifying"), m_config.stepTimeoutMs);
+    m_pending = Pending::EmailCode;
+    openFinish();
+    emit emailCodeSubmitted(code);
+}
+
+void SignInFlow::submitVerificationCode(const QString &code) {
+    if (!verificationOpen()) {
+        showError(AccountText::noVerificationFlow());
+        return;
     }
+    if (!codeIsComplete(code)) {
+        showError(tr("enter the 6-digit code"));
+        return;
+    }
+    clearMessage();
+    begin(QStringLiteral("verifying"), m_config.chainedTimeoutMs);
+    m_requests.submitVerificationCode(code, guarded([this](const AuthResult &result) {
+        if (result.outcome != Outcome::Success) {
+            settle();
+            showFailure(result);
+            return;
+        }
+        if (m_password.isEmpty()) {
+            settle();
+            enter(QStringLiteral("signIn"));
+            return;
+        }
+        m_pending = Pending::Verification;
+        m_requests.signInWithPassword(m_email, m_password, guarded([this](const AuthResult &signIn) {
+            if (signIn.outcome == Outcome::Success) {
+                handOver(signIn.sessionToken);
+                return;
+            }
+            settle();
+            AuthResult failed = signIn;
+            failed.errorMessage = AccountText::verifiedSignInFailed();
+            showFailure(failed);
+        }));
+    }));
+}
+
+void SignInFlow::submitRecoveryCode(const QString &code) {
+    if (!m_requests.hasRecovery()) {
+        showError(AccountText::noRecoveryFlow());
+        return;
+    }
+    if (!codeIsComplete(code)) {
+        showError(tr("enter the 6-digit code"));
+        return;
+    }
+    clearMessage();
+    begin(QStringLiteral("checking"), m_config.stepTimeoutMs);
+    m_requests.submitRecoveryCode(code, guarded([this](const AuthResult &result) {
+        settle();
+        if (result.outcome == Outcome::Success)
+            enter(QStringLiteral("recoveryNewPassword"));
+        else
+            showFailure(result);
+    }));
 }
 
 void SignInFlow::resend() {

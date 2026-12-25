@@ -26,7 +26,7 @@ void KratosRequests::startVerification(const QString &email, Callback done) {
 }
 
 void KratosRequests::fetchVerificationIfSent(const QString &flowId,
-                                             std::function<void(bool sent, bool reached, bool cancelled)> done) {
+                                             std::function<void(bool sent, bool reached)> done) {
     get(m_http, url(QStringLiteral("self-service/verification/flows?id="), flowId), [this, done](const HttpReply &reply) {
         const QJsonObject object = objectOf(reply);
         const QString state = object.value(QStringLiteral("state")).toString();
@@ -35,8 +35,7 @@ void KratosRequests::fetchVerificationIfSent(const QString &flowId,
                           && expiryOf(object) > QDateTime::currentDateTimeUtc();
         if (sent)
             m_verificationUrl = action;
-        const bool cancelled = reply.networkCode == QNetworkReply::OperationCanceledError && !reply.timedOut;
-        done(sent, reply.hasResponse(), cancelled);
+        done(sent, reply.hasResponse());
     });
 }
 
@@ -56,13 +55,9 @@ void KratosRequests::beginVerification(const QString &email, const QString &flow
         return;
     }
     const QString known = url(QStringLiteral("self-service/verification?flow="), flowId).toString();
-    fetchVerificationIfSent(flowId, [this, email, known, shown, done](bool sent, bool reached, bool cancelled) {
+    fetchVerificationIfSent(flowId, [this, email, known, shown, done](bool sent, bool reached) {
         if (sent) {
             done(shown);
-            return;
-        }
-        if (cancelled) {
-            done(AuthResult::failure({}));
             return;
         }
         if (!reached) {

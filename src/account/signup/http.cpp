@@ -50,14 +50,6 @@ void HttpTransport::abortAll() {
     }
 }
 
-void HttpTransport::finishOutstanding() {
-    const QList<QNetworkReply *> replies = m_network.findChildren<QNetworkReply *>();
-    for (QNetworkReply *reply : replies) {
-        if (reply->isRunning())
-            reply->abort();
-    }
-}
-
 QUrl endpointUrl(const QUrl &base, const QString &path) {
     QString text = base.toString();
     if (!text.endsWith(QLatin1Char('/')))

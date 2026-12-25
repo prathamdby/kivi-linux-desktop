@@ -31,6 +31,14 @@ struct Timings {
         int usageRetry = 1500;
     } account;
     struct {
+        int request = 60000;
+        int step = 120000;
+        int chained = 180000;
+        int googleRetry = 5000;
+        int resend = 30000;
+        int resendTick = 250;
+    } signUp;
+    struct {
         int ownerProbe = 150;
         int startProbe = 200;
         int startWait = 4000;

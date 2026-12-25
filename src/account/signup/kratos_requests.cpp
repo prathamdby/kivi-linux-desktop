@@ -35,11 +35,6 @@ void KratosRequests::cancel() {
     m_recovery.abortAll();
 }
 
-void KratosRequests::finishOutstanding() {
-    m_http.finishOutstanding();
-    m_recovery.finishOutstanding();
-}
-
 void KratosRequests::reset() {
     cancel();
     m_verificationUrl.clear();

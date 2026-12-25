@@ -35,7 +35,6 @@ public:
     void setUserAgent(const QByteArray &userAgent);
     void clearCookies();
     void abortAll();
-    void finishOutstanding();
     void get(const QUrl &url, std::function<void(const HttpReply &)> callback);
     void postJson(const QUrl &url, const QJsonObject &body, std::function<void(const HttpReply &)> callback);
 

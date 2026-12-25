@@ -21,7 +21,7 @@ SignInFlow::SignInFlow(const SignInFlowConfig &config, QObject *parent)
         m_googleState = QStringLiteral("stillOpen");
         emit changed();
     });
-    m_clock.setInterval(250);
+    m_clock.setInterval(Kivi::kTimings.signUp.resendTick);
     connect(&m_clock, &QTimer::timeout, this, [this] {
         if (m_verificationResend.isReady() && m_recoveryResend.isReady())
             m_clock.stop();
@@ -116,13 +116,11 @@ KratosRequests::Callback SignInFlow::guarded(Handler handler) {
 }
 
 void SignInFlow::expire() {
-    const bool signingIn = m_pending == Pending::Password || m_pending == Pending::SignUp;
+    const bool stay = (m_pending == Pending::Password || m_pending == Pending::SignUp)
+                      && m_step == QLatin1String("verification");
     dropRequest();
-    if (signingIn)
-        m_requests.finishOutstanding();
-    else
-        m_requests.cancel();
-    if (signingIn && m_step == QLatin1String("verification")) {
+    m_requests.cancel();
+    if (stay) {
         m_deadline.stop();
         m_busyWith.clear();
         m_pending = Pending::None;
