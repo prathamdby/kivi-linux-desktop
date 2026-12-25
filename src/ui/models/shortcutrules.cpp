@@ -14,6 +14,15 @@ using namespace Qt::StringLiterals;
 constexpr int kDuplicateTitleLimit = 48;
 constexpr int kOneWordTitleLimit = 32;
 
+int scalars(QStringView value) {
+    int count = 0;
+    for (const QChar ch : value) {
+        if (!ch.isLowSurrogate())
+            ++count;
+    }
+    return count;
+}
+
 int textElements(const QString &value) {
     QTextBoundaryFinder finder(QTextBoundaryFinder::Grapheme, value);
     int count = 0;
@@ -140,9 +149,22 @@ QString folded(const QList<FoldUnit> &units) {
 QString ShortcutRules::clamp(const QString &value, int limit) {
     if (limit <= 0)
         return {};
-    if (textElements(value) <= limit)
+    if (scalars(value) <= limit)
         return value;
-    return takeElements(value, limit);
+    int counted = 0;
+    int end = 0;
+    int previous = 0;
+    QTextBoundaryFinder finder(QTextBoundaryFinder::Grapheme, value);
+    while (finder.toNextBoundary() != -1) {
+        const int next = finder.position();
+        const int add = scalars(QStringView(value).mid(previous, next - previous));
+        if (counted + add > limit)
+            break;
+        counted += add;
+        end = next;
+        previous = next;
+    }
+    return value.mid(0, end);
 }
 
 QString ShortcutRules::shortTitle(const QString &value, int limit) {

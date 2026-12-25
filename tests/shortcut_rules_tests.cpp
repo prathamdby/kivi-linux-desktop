@@ -51,13 +51,22 @@ private slots:
         QCOMPARE(ShortcutRules::shortTitle(u"my   sign-off\nplease"_s), u"my sign-off please"_s);
     }
 
-    void clampCountsTextElements() {
-        const QString element = u"e\u0301"_s;
-        QVERIFY(element.size() > 1);
-        const QString kept = repeated(element, ShortcutRules::triggerLimit);
-        QVERIFY(kept.size() > ShortcutRules::triggerLimit);
-        QCOMPARE(ShortcutRules::clamp(kept, ShortcutRules::triggerLimit), kept);
-        QCOMPARE(ShortcutRules::clamp(kept + element, ShortcutRules::triggerLimit), kept);
+    void clampCountsScalarsAndKeepsTheElementWhole() {
+        const QString letters(ShortcutRules::triggerLimit, QLatin1Char('a'));
+        QCOMPARE(ShortcutRules::clamp(letters, ShortcutRules::triggerLimit), letters);
+        QCOMPARE(ShortcutRules::clamp(letters + u"b"_s, ShortcutRules::triggerLimit), letters);
+
+        const QString face = emoji(1);
+        QCOMPARE(face.size(), 2);
+        const QString faces = emoji(ShortcutRules::triggerLimit);
+        QCOMPARE(ShortcutRules::clamp(faces, ShortcutRules::triggerLimit), faces);
+        QCOMPARE(ShortcutRules::clamp(faces + face, ShortcutRules::triggerLimit), faces);
+
+        const QString mark = u"e\u0301"_s;
+        QCOMPARE(ShortcutRules::clamp(mark + u"x"_s, 2), mark);
+        QCOMPARE(ShortcutRules::clamp(mark + u"x"_s, 1), QString());
+        QCOMPARE(ShortcutRules::clamp(QString(119, QLatin1Char('a')) + mark, ShortcutRules::triggerLimit),
+                 QString(119, QLatin1Char('a')));
     }
 
     void signDoesNotMarkWarm() {
