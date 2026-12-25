@@ -7,7 +7,7 @@
 namespace kivi::account {
 
 Session::Session(Credentials credentials, IdentityHttp &http, const Kivi::Endpoints &endpoints,
-                 const Kivi::Timings &timings, const SessionStore &store)
+                 const Kivi::Timings &timings, SessionStore &store)
     : m_credentials(std::move(credentials)), m_http(http), m_endpoints(endpoints), m_timings(timings),
       m_store(store) {}
 
@@ -45,7 +45,7 @@ void Session::refresh(QObject *context, BearerCallback callback) {
                       const QString org = m_credentials.orgId;
                       const QString workspace = m_credentials.workspaceId;
                       m_credentials.setToken(minted.token, minted.expires);
-                      m_store.save(m_credentials);
+                      m_store.update(m_credentials);
                       // Before the answer, so nothing made for the old workspace receives it.
                       if (org != m_credentials.orgId || workspace != m_credentials.workspaceId)
                           emit tenantChanged();

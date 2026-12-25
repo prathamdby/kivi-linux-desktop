@@ -31,9 +31,10 @@ public:
     // Brings back the rows of failed recordings that history has lost.
     void reconcile();
     // Signs out of this machine: the account's clipboard history and failed
-    // recordings go, and `signOut` drops the sign-in. What could not be
-    // removed shows as localWarning().
-    void removeAccountData(const std::function<void()> &signOut, const std::function<bool()> &secretsCleared);
+    // recordings go, and `signOut` drops the sign-in, telling what it is given
+    // whether the stored copy is gone. What could not be removed then shows as
+    // localWarning().
+    void removeAccountData(const std::function<void(std::function<void(bool)>)> &signOut);
     const Message &localWarning() const { return m_warning; }
     void clearWarning() { setWarning({}); }
 

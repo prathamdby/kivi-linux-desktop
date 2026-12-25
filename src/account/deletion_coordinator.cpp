@@ -136,19 +136,22 @@ void DeletionCoordinator::reconcile() {
         emit historyChanged();
 }
 
-void DeletionCoordinator::removeAccountData(const std::function<void()> &signOut,
-                                            const std::function<bool()> &secretsCleared) {
+void DeletionCoordinator::removeAccountData(const std::function<void(std::function<void(bool)>)> &signOut) {
     const QString departing = m_scope ? m_scope->userId : QString();
     // While the clipboard history still belongs to the departing account.
     m_clipboard.clear();
     const bool recordingsGone = departing.isEmpty() || m_recordings.clearOwner(departing);
-    signOut();
-    const bool secretsGone = secretsCleared();
-    retryOwed();
-    if (!secretsGone)
-        setWarning({QT_TRANSLATE_NOOP("Kivi", "Kivi couldn't verify that your sign-in was fully removed from this PC. Sign in and out again, or check your keyring.")});
-    else if (!recordingsGone)
-        setWarning({QT_TRANSLATE_NOOP("Kivi", "Your failed recordings couldn't all be removed from this PC. Kivi will retry at the next start.")});
+    signOut([this, recordingsGone](bool secretsGone) {
+        // Someone who has signed in since has nothing to be told about this.
+        if (m_scope)
+            return;
+        // Before the warnings below, which a finished purge would otherwise clear.
+        retryOwed();
+        if (!secretsGone)
+            setWarning({QT_TRANSLATE_NOOP("Kivi", "Kivi couldn't verify that your sign-in was fully removed from this PC. Sign in and out again, or check your keyring.")});
+        else if (!recordingsGone)
+            setWarning({QT_TRANSLATE_NOOP("Kivi", "Your failed recordings couldn't all be removed from this PC. Kivi will retry at the next start.")});
+    });
 }
 
 } // namespace kivi::account

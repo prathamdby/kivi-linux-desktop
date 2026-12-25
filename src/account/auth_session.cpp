@@ -56,6 +56,13 @@ void AuthSession::endAttempt() {
     if (!m_attempt)
         return;
     m_attempt.reset();
+    // The store was already asked for the sign-in that is now dropped. Removed
+    // first, so it is not loaded later even if the old one cannot be put back.
+    if (std::exchange(m_keeping, false)) {
+        m_store.clear();
+        if (m_session)
+            m_store.save(m_session->credentials());
+    }
     if (Reply reply = std::exchange(m_reply, {}))
         QTimer::singleShot(0, this, [reply] { reply(false, {}, {}); });
 }
@@ -66,26 +73,34 @@ void AuthSession::cancelSignIn() {
 }
 
 void AuthSession::attemptDone(const SignInResult &result) {
-    const Reply reply = std::exchange(m_reply, {});
-    // The attempt is the caller.
-    m_attempt.release()->deleteLater();
-
-    bool ok = result.ok;
-    Message error = result.error;
     if (result.codeFlow) {
         m_codeFlow = result.codeFlow;
         m_otpSent = true;
     }
-    if (result.credentials) {
-        // A sign-in that can't be written still holds until Kivi quits.
-        if (!m_store.save(*result.credentials)) {
-            ok = false;
-            error = {QT_TRANSLATE_NOOP("Kivi", "Could not save your sign-in.")};
-        }
+    if (!result.credentials) {
+        conclude(result.ok, result.error, std::nullopt);
+        return;
+    }
+    // Nobody is signed in until the sign-in has been written.
+    m_keeping = true;
+    m_store.save(*result.credentials, m_attempt.get(), [this, credentials = *result.credentials](bool kept) {
+        m_keeping = false;
+        if (kept)
+            conclude(true, {}, credentials);
+        else
+            conclude(false, {QT_TRANSLATE_NOOP("Kivi", "Could not save your sign-in.")}, std::nullopt);
+    });
+}
+
+void AuthSession::conclude(bool ok, const Message &error, const std::optional<Credentials> &arrived) {
+    const Reply reply = std::exchange(m_reply, {});
+    // The attempt may be the caller.
+    m_attempt.release()->deleteLater();
+    if (arrived) {
         m_codeFlow.reset();
         m_pendingEmail.clear();
         m_otpSent = false;
-        adopt(*result.credentials);
+        adopt(*arrived);
         emit scopeChanged();
     }
     if (reply)
@@ -98,16 +113,17 @@ void AuthSession::adopt(const Credentials &credentials) {
     connect(m_session.get(), &Session::tenantChanged, this, &AuthSession::scopeChanged);
 }
 
-void AuthSession::signOut() {
+void AuthSession::signOut(QObject *context, std::function<void(bool)> removed) {
     endAttempt();
     const QString token = m_session ? m_session->credentials().sessionToken : QString();
     m_session.reset();
-    m_store.clear();
     m_codeFlow.reset();
     m_pendingEmail.clear();
     m_otpSent = false;
     emit scopeChanged();
     emit stateChanged();
+    // After the signals: what hears the answer must find the account left.
+    m_store.clear(context, std::move(removed));
     if (token.isEmpty())
         return;
     m_http.send("DELETE", m_endpoints.kratos + QStringLiteral("self-service/logout/api"),
@@ -148,10 +164,6 @@ SignInState AuthSession::state() const {
     state.busy = m_attempt != nullptr;
     state.oauthPending = m_attempt && m_attempt->waitsForBrowser();
     return state;
-}
-
-bool AuthSession::secretsCleared() const {
-    return !m_session && m_store.isEmpty();
 }
 
 } // namespace kivi::account

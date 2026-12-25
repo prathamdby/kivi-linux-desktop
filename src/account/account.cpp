@@ -111,7 +111,8 @@ void Account::applyScope() {
 
 void Account::signOut() {
     m_take->signedOut();
-    m_deletions->removeAccountData([this] { m_auth.signOut(); }, [this] { return m_auth.secretsCleared(); });
+    m_deletions->removeAccountData(
+        [this](std::function<void(bool)> removed) { m_auth.signOut(m_deletions.get(), std::move(removed)); });
 }
 
 Reply Account::signInEnded() {
