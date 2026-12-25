@@ -42,6 +42,13 @@ public:
     void usageChanged() override;
 
 private:
+    // What this machine keeps for the account, which a deletion empties.
+    struct LocalData {
+        HistoryStore &history;
+        Kivi::RetainedAudioStore &recordings;
+        Kivi::ClipboardHistory &clipboard;
+    };
+
     void registerSignIn(Commands &commands);
     // Sign-out with the removal of the account's local data.
     void signOut();
@@ -55,9 +62,7 @@ private:
 
     Kivi::Endpoints m_endpoints;
     Kivi::Timings m_timings;
-    HistoryStore &m_history;
-    Kivi::RetainedAudioStore &m_recordings;
-    Kivi::ClipboardHistory &m_clipboard;
+    LocalData m_local;
     Notices &m_notices;
     AuthSession m_auth;
     KiviApi m_api;

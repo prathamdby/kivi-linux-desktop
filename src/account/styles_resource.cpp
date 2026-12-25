@@ -9,10 +9,15 @@ namespace kivi::account {
 namespace {
 
 const char *const kMovedElsewhere = QT_TRANSLATE_NOOP(
-    "Account", "This app's style changed on another device, so Kivi refreshed it. Try again.");
+    "Kivi", "This app's style changed on another device, so Kivi refreshed it. Try again.");
 
 bool nothingReturned(const QJsonObject &response, const QString &key) {
     return response.contains(key) && response.value(key).isNull();
+}
+
+// The server's copy of the rules, whether it took the change or not.
+bool carriesRules(const QJsonObject &response) {
+    return response.value(QStringLiteral("rules")).isArray() && response.contains(QStringLiteral("rules_revision"));
 }
 
 } // namespace
@@ -211,43 +216,45 @@ void StylesResource::saveRules(const Rules &rules, Reply reply) {
         reply(false, {}, {QT_TRANSLATE_NOOP("Kivi", "Missing app id."), {}, {}});
         return;
     }
-    const int baseRevision = rules.baseRevision.value_or(0);
-    // The server's copy of the rules, whether it took the change or not.
-    const auto carriesRules = [](const QJsonObject &response) {
-        return response.value(QStringLiteral("rules")).isArray()
-               && response.contains(QStringLiteral("rules_revision"));
-    };
-    const auto adopt = [this, rules, scope, baseRevision](const QJsonObject &response) {
-        m_styles = Kivi::applyStyleRulesResponse(m_styles, response, rules.rules, baseRevision, scope,
-                                                 rules.personaSlug, rules.bundleId, rules.excludedRuleIds);
-    };
-    change(request(
-               "PUT", QStringLiteral("v2/persona-styles/rules"),
-               Kivi::buildStyleRulesRequest(rules.rules, baseRevision, rules.baseRevision.has_value(), scope,
-                                            rules.personaSlug, rules.bundleId, rules.excludedRuleIds),
-               [carriesRules, adopt](int, const QJsonObject &response) {
-                   if (!response.value(QStringLiteral("saved")).toBool(true) || !carriesRules(response))
-                       return Outcome{false, {},
-                                      {QT_TRANSLATE_NOOP("Kivi", "Kivi could not save these rules."), {}, {}}, true};
-                   adopt(response);
-                   return Outcome{true, response, {}};
-               },
-               [carriesRules, adopt](int status, const QJsonObject &response, const Message &error) {
-                   const QString text = error.english();
-                   const bool rulesChanged = text.contains(QStringLiteral("rules_changed"));
-                   const bool appMoved = text.contains(QStringLiteral("app_assignment_changed"));
-                   if (status != 409 && !rulesChanged && !appMoved)
-                       return Outcome{false, {}, error};
-                   const Message why{
-                       appMoved && !rulesChanged
-                           ? kMovedElsewhere
-                           : QT_TRANSLATE_NOOP("Kivi", "These rules changed on another device, so Kivi refreshed them. Try again."), {}, {}};
-                   if (!carriesRules(response))
-                       return Outcome{false, {}, why, true};
-                   adopt(response);
-                   return Outcome{false, {}, why};
-               }),
+    change(request("PUT", QStringLiteral("v2/persona-styles/rules"),
+                   Kivi::buildStyleRulesRequest(rules.rules, rules.baseRevision.value_or(0),
+                                                rules.baseRevision.has_value(), scope, rules.personaSlug,
+                                                rules.bundleId, rules.excludedRuleIds),
+                   [this, rules](int, const QJsonObject &response) { return rulesSaved(rules, response); },
+                   [this, rules](int status, const QJsonObject &response, const Message &error) {
+                       return rulesRefused(rules, status, response, error);
+                   }),
            std::move(reply));
+}
+
+void StylesResource::adoptRules(const Rules &rules, const QJsonObject &response) {
+    m_styles = Kivi::applyStyleRulesResponse(m_styles, response, rules.rules, rules.baseRevision.value_or(0),
+                                             Kivi::normalizeStyleRuleScope(rules.scope), rules.personaSlug,
+                                             rules.bundleId, rules.excludedRuleIds);
+}
+
+Resource::Outcome StylesResource::rulesSaved(const Rules &rules, const QJsonObject &response) {
+    if (!response.value(QStringLiteral("saved")).toBool(true) || !carriesRules(response))
+        return {false, {}, {QT_TRANSLATE_NOOP("Kivi", "Kivi could not save these rules."), {}, {}}, true};
+    adoptRules(rules, response);
+    return {true, response, {}};
+}
+
+Resource::Outcome StylesResource::rulesRefused(const Rules &rules, int status, const QJsonObject &response,
+                                               const Message &error) {
+    const QString text = error.english();
+    const bool rulesChanged = text.contains(QStringLiteral("rules_changed"));
+    const bool appMoved = text.contains(QStringLiteral("app_assignment_changed"));
+    if (status != 409 && !rulesChanged && !appMoved)
+        return {false, {}, error};
+    const Message why{appMoved && !rulesChanged
+                          ? kMovedElsewhere
+                          : QT_TRANSLATE_NOOP("Kivi", "These rules changed on another device, so Kivi refreshed them. Try again."),
+                      {}, {}};
+    if (!carriesRules(response))
+        return {false, {}, why, true};
+    adoptRules(rules, response);
+    return {false, {}, why};
 }
 
 void StylesResource::addFields(QJsonObject &event) const {

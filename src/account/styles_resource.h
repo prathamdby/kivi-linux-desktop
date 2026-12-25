@@ -41,6 +41,9 @@ private:
     // Refuses a change until the styles have been read.
     bool ready(const Reply &reply) const;
     bool forgetUndo(const QString &bundleId);
+    void adoptRules(const Rules &rules, const QJsonObject &response);
+    Outcome rulesSaved(const Rules &rules, const QJsonObject &response);
+    Outcome rulesRefused(const Rules &rules, int status, const QJsonObject &response, const Message &error);
     // A change about an app is refused when it moved on another device.
     std::function<Outcome(int, const QJsonObject &, const Message &)> unlessMoved(bool rulesToo = false);
 

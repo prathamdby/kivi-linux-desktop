@@ -50,8 +50,9 @@ LoopbackListener::LoopbackListener(QObject *keeper, QObject *parent) : QObject(p
     connect(&m_server, &QTcpServer::newConnection, this, &LoopbackListener::accept);
 }
 
-bool LoopbackListener::listen(quint16 port) {
-    return m_server.listen(QHostAddress::LocalHost, port);
+bool LoopbackListener::listen(const Kivi::Endpoints &endpoints) {
+    m_base = endpoints.loopback().toLatin1();
+    return m_server.listen(QHostAddress::LocalHost, endpoints.loopbackPort);
 }
 
 void LoopbackListener::accept() {
@@ -60,7 +61,7 @@ void LoopbackListener::accept() {
         connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
         auto request = std::make_shared<QByteArray>();
         // The browser gets its page even if the sign-in has ended meanwhile.
-        const auto read = [self = QPointer<LoopbackListener>(this), socket, request, port = m_server.serverPort()] {
+        const auto read = [self = QPointer<LoopbackListener>(this), socket, request, base = m_base] {
             if (socket->state() != QAbstractSocket::ConnectedState)
                 return;
             request->append(socket->readAll());
@@ -75,7 +76,7 @@ void LoopbackListener::accept() {
                 answer(socket, "400 Bad Request", "bad request");
                 return;
             }
-            const QUrl url = QUrl::fromEncoded("http://127.0.0.1:" + QByteArray::number(port) + line.at(1));
+            const QUrl url = QUrl::fromEncoded(base + line.at(1));
             if (line.at(0) != "GET" || url.path().compare(QStringLiteral("/callback"), Qt::CaseInsensitive) != 0) {
                 answer(socket, "404 Not Found", "not found");
                 return;

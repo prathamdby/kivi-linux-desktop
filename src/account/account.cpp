@@ -24,8 +24,8 @@ KiviApi::Callback objectReply(ApiCallback callback) {
 Account::Account(const Kivi::Endpoints &endpoints, const Kivi::Timings &timings, HistoryStore &history,
                  Kivi::RetainedAudioStore &recordings, Kivi::ClipboardHistory &clipboard, Notices &notices,
                  QObject *parent)
-    : AccountModule(parent), m_endpoints(endpoints), m_timings(timings), m_history(history),
-      m_recordings(recordings), m_clipboard(clipboard), m_notices(notices),
+    : AccountModule(parent), m_endpoints(endpoints), m_timings(timings),
+      m_local{history, recordings, clipboard}, m_notices(notices),
       m_auth(endpoints, KiviPaths::credentialsFile(), timings),
       m_api([this](QObject *context, BearerCallback callback) { m_auth.bearer(context, std::move(callback)); },
             [this](QObject *context, BearerCallback callback) { m_auth.refreshBearer(context, std::move(callback)); },
@@ -39,7 +39,8 @@ void Account::start() {
     Q_ASSERT(m_take);
     m_ledger = std::make_unique<DeletionLedger>(KiviPaths::dataDir() + QStringLiteral("/deletion.sqlite"),
                                                 KiviPaths::dataDir() + QStringLiteral("/wipe-owed.json"));
-    m_deletions = std::make_unique<DeletionCoordinator>(*m_ledger, m_history, m_recordings, m_clipboard, *m_take);
+    m_deletions = std::make_unique<DeletionCoordinator>(*m_ledger, m_local.history, m_local.recordings,
+                                                        m_local.clipboard, *m_take);
     connect(m_deletions.get(), &DeletionCoordinator::historyChanged, this, &Account::historyChanged);
     connect(m_deletions.get(), &DeletionCoordinator::warningChanged, this,
             [this] { publish(QStringLiteral("privacy")); });
