@@ -93,7 +93,7 @@ Rectangle {
         Button {
             id: incognitoChip
             objectName: "incognitoChip"
-            visible: backend.incognito
+            visible: settingsModel.incognito
             Layout.fillWidth: true
             implicitHeight: 36
             flat: true
@@ -114,13 +114,13 @@ Rectangle {
                 rightPadding: 8
                 elide: Text.ElideRight
             }
-            onClicked: backend.setIncognito(false)
+            onClicked: settingsModel.setIncognito(false)
         }
 
         Label {
             Layout.fillWidth: true
             Layout.topMargin: 8
-            text: backend.signedIn ? (backend.name !== "" ? backend.name : backend.email) : qsTr("Not signed in")
+            text: accountModel.signedIn ? (accountModel.name !== "" ? accountModel.name : accountModel.email) : qsTr("Not signed in")
             color: theme.colors.sideText || theme.foreground
             elide: Text.ElideRight
             font.pixelSize: 13
@@ -134,14 +134,14 @@ Rectangle {
                 Layout.preferredWidth: 6
                 Layout.preferredHeight: 6
                 radius: 3
-                color: backend.connected
+                color: serviceLink.connected
                        ? (theme.colors.success || theme.colors.green || theme.accent)
                        : (theme.colors.border2 || shell.muted)
             }
             Label {
                 Layout.fillWidth: true
-                text: backend.connected ? qsTr("service running")
-                      : backend.serviceFailed ? qsTr("service not running") : qsTr("starting service…")
+                text: serviceLink.connected ? qsTr("service running")
+                      : serviceLink.serviceFailed ? qsTr("service not running") : qsTr("starting service…")
                 color: theme.colors.sideSecondary || shell.muted
                 font.pixelSize: 11
                 elide: Text.ElideRight
@@ -149,8 +149,8 @@ Rectangle {
         }
         Label {
             Layout.fillWidth: true
-            visible: backend.signedIn && backend.email !== ""
-            text: backend.email
+            visible: accountModel.signedIn && accountModel.email !== ""
+            text: accountModel.email
             color: theme.colors.sideSecondary || shell.muted
             font.pixelSize: 11
             elide: Text.ElideRight
@@ -160,8 +160,8 @@ Rectangle {
             objectName: "sidebarUsage"
             Layout.fillWidth: true
             Layout.topMargin: 8
-            visible: backend.signedIn && backend.planUsage.loaded === true
-                     && backend.planUsage.capped === true
+            visible: accountModel.signedIn && usageModel.planUsage.loaded === true
+                     && usageModel.planUsage.capped === true
             implicitHeight: sidebarUsageColumn.implicitHeight
 
             ColumnLayout {
@@ -173,7 +173,7 @@ Rectangle {
 
                 Label {
                     Layout.fillWidth: true
-                    text: backend.planUsage.usageText || ""
+                    text: usageModel.planUsage.usageText || ""
                     color: theme.colors.sideSecondary || shell.muted
                     font.pixelSize: 11
                     elide: Text.ElideRight
@@ -184,18 +184,18 @@ Rectangle {
                     radius: 2
                     color: theme.colors.border1 || theme.colors.selection
                     Rectangle {
-                        width: parent.width * Math.max(0, Math.min(1, Number(backend.planUsage.fraction || 0)))
+                        width: parent.width * Math.max(0, Math.min(1, Number(usageModel.planUsage.fraction || 0)))
                         height: parent.height
                         radius: 2
-                        color: backend.planUsage.high === true
+                        color: usageModel.planUsage.high === true
                                ? (theme.colors.danger || theme.colors.error || theme.accent)
                                : theme.accent
                     }
                 }
                 Label {
                     Layout.fillWidth: true
-                    visible: (backend.planUsage.resetLine || "") !== ""
-                    text: backend.planUsage.resetLine || ""
+                    visible: (usageModel.planUsage.resetLine || "") !== ""
+                    text: usageModel.planUsage.resetLine || ""
                     color: theme.colors.sideSecondary || shell.muted
                     font.pixelSize: 10
                     wrapMode: Text.Wrap

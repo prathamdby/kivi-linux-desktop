@@ -7,10 +7,9 @@ import ".."
 Item {
     id: recordPage
     required property var shell
-    readonly property bool typing: signInPage.typing
 
-    readonly property bool dictating: backend.phase === "connecting" || backend.phase === "listening"
-                                      || backend.phase === "finishing"
+    readonly property bool dictating: recordModel.phase === "connecting" || recordModel.phase === "listening"
+                                      || recordModel.phase === "finishing"
 
     ColumnLayout {
         anchors.left: parent.left
@@ -25,12 +24,12 @@ Item {
 
         Label {
             objectName: "serviceStatus"
-            visible: !backend.connected
+            visible: !serviceLink.connected
             Layout.fillWidth: true
-            text: backend.serviceFailed
+            text: serviceLink.serviceFailed
                   ? qsTr("The Kivi service could not be started. Trying again…")
                   : qsTr("Starting the Kivi service…")
-            color: backend.serviceFailed ? shell.danger : shell.muted
+            color: serviceLink.serviceFailed ? shell.danger : shell.muted
             wrapMode: Text.Wrap
             font.pixelSize: 15
         }
@@ -41,7 +40,7 @@ Item {
         }
 
         Item {
-            visible: backend.connected && backend.signedIn
+            visible: serviceLink.connected && accountModel.signedIn
             Layout.fillWidth: true
             Layout.fillHeight: true
 
@@ -76,8 +75,8 @@ Item {
                     Rectangle {
                         id: recordLimitCallout
                         objectName: "recordLimitCallout"
-                        visible: backend.signedIn && backend.planUsage.limitReached === true
-                                 && (backend.planUsage.limitText || "") !== ""
+                        visible: accountModel.signedIn && usageModel.planUsage.limitReached === true
+                                 && (usageModel.planUsage.limitText || "") !== ""
                         Layout.fillWidth: true
                         implicitHeight: recordLimitText.implicitHeight + 24
                         color: theme.colors.surface1 || theme.background
@@ -90,7 +89,7 @@ Item {
                             anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
                             anchors.margins: 12
-                            text: backend.planUsage.limitText || ""
+                            text: usageModel.planUsage.limitText || ""
                             color: theme.colors.danger || theme.colors.error || theme.accent
                             wrapMode: Text.Wrap
                             font.pixelSize: 12
@@ -125,16 +124,16 @@ Item {
                                 Label {
                                     objectName: "phaseLabel"
                                     Layout.fillWidth: true
-                                    text: backend.phase === "connecting" ? qsTr("Connecting to Kivi…")
-                                          : backend.phase === "listening" ? qsTr("Listening…")
-                                          : backend.phase === "finishing" ? qsTr("Moving your words…")
+                                    text: recordModel.phase === "connecting" ? qsTr("Connecting to Kivi…")
+                                          : recordModel.phase === "listening" ? qsTr("Listening…")
+                                          : recordModel.phase === "finishing" ? qsTr("Moving your words…")
                                           : qsTr("Ready to dictate")
                                     font.pixelSize: recordStage.width < 560 ? 34 : 40
                                     font.family: theme.displayFont
                                     wrapMode: Text.Wrap
                                 }
                                 Label {
-                                    visible: backend.phase === "idle"
+                                    visible: recordModel.phase === "idle"
                                     Layout.fillWidth: true
                                     text: qsTr("Say what you mean. Kivi types it into the app in front of you.")
                                     color: shell.muted
@@ -149,7 +148,7 @@ Item {
                                         objectName: "dictationButton"
                                         text: recordPage.dictating ? qsTr("Stop") : qsTr("Start dictation")
                                         implicitHeight: 44
-                                        enabled: backend.phase !== "finishing"
+                                        enabled: recordModel.phase !== "finishing"
                                         onClicked: shell.primaryAction()
                                     }
                                     Button {
@@ -157,15 +156,15 @@ Item {
                                         implicitHeight: 44
                                         flat: true
                                         text: qsTr("Cancel")
-                                        enabled: backend.phase !== "finishing"
+                                        enabled: recordModel.phase !== "finishing"
                                         focusPolicy: Qt.NoFocus
                                         Material.roundedScale: theme.radius
-                                        onClicked: backend.cancelDictation()
+                                        onClicked: recordModel.cancelDictation()
                                     }
                                 }
                                 Flow {
                                     Layout.fillWidth: true
-                                    visible: backend.phase === "idle"
+                                    visible: recordModel.phase === "idle"
                                     spacing: 8
 
                                     RowLayout {
@@ -213,16 +212,16 @@ Item {
                                 RecordWave {
                                     anchors.fill: parent
                                     anchors.margins: 24
-                                    active: backend.phase === "connecting" || backend.phase === "listening"
-                                    frozen: backend.phase === "finishing"
-                                    level: backend.micLevel
+                                    active: recordModel.phase === "connecting" || recordModel.phase === "listening"
+                                    frozen: recordModel.phase === "finishing"
+                                    level: recordModel.micLevel
                                 }
                             }
                         }
                     }
 
                     Rectangle {
-                        visible: backend.error !== ""
+                        visible: serviceLink.error !== ""
                         Layout.fillWidth: true
                         implicitHeight: recordError.implicitHeight + 24
                         color: "transparent"
@@ -239,7 +238,7 @@ Item {
 
                             Label {
                                 Layout.fillWidth: true
-                                text: backend.error
+                                text: serviceLink.error
                                 color: shell.danger
                                 wrapMode: Text.Wrap
                             }
@@ -248,20 +247,20 @@ Item {
                                 flat: true
                                 focusPolicy: Qt.NoFocus
                                 Material.roundedScale: theme.radius
-                                onClicked: backend.clearError()
+                                onClicked: serviceLink.clearError()
                             }
                         }
                     }
 
                     GridLayout {
                         Layout.fillWidth: true
-                        visible: backend.partialText !== "" || backend.lastText !== "" || backend.outputWarning !== ""
-                        columns: backend.partialText !== "" && backend.lastText !== "" && width >= 720 ? 2 : 1
+                        visible: recordModel.partialText !== "" || recordModel.lastText !== "" || recordModel.outputWarning !== ""
+                        columns: recordModel.partialText !== "" && recordModel.lastText !== "" && width >= 720 ? 2 : 1
                         columnSpacing: 24
                         rowSpacing: 24
 
                         Rectangle {
-                            visible: backend.partialText !== ""
+                            visible: recordModel.partialText !== ""
                             Layout.fillWidth: true
                             Layout.alignment: Qt.AlignTop
                             implicitHeight: partialTextColumn.implicitHeight + 40
@@ -284,14 +283,14 @@ Item {
                                 }
                                 Label {
                                     Layout.fillWidth: true
-                                    text: backend.partialText
+                                    text: recordModel.partialText
                                     wrapMode: Text.Wrap
                                     font.pixelSize: 15
                                 }
                             }
                         }
                         Rectangle {
-                            visible: backend.lastText !== "" || backend.outputWarning !== ""
+                            visible: recordModel.lastText !== "" || recordModel.outputWarning !== ""
                             Layout.fillWidth: true
                             Layout.alignment: Qt.AlignTop
                             implicitHeight: lastDictationColumn.implicitHeight + 40
@@ -318,31 +317,31 @@ Item {
                                     Button {
                                         text: qsTr("Retry")
                                         flat: true
-                                        visible: backend.lastTakeRetryable && backend.lastTakeId !== ""
-                                        enabled: backend.signedIn && !backend.retrying
+                                        visible: recordModel.lastTakeRetryable && recordModel.lastTakeId !== ""
+                                        enabled: accountModel.signedIn && !recordModel.retrying
                                         focusPolicy: Qt.NoFocus
                                         Material.roundedScale: theme.radius
-                                        onClicked: backend.retryHistory(backend.lastTakeId)
+                                        onClicked: historyModel.retry(recordModel.lastTakeId)
                                     }
                                     Button {
                                         text: qsTr("Copy")
                                         flat: true
-                                        enabled: backend.lastText !== ""
+                                        enabled: recordModel.lastText !== ""
                                         focusPolicy: Qt.NoFocus
                                         Material.roundedScale: theme.radius
-                                        onClicked: backend.copyLast()
+                                        onClicked: clipboardModel.copyText(recordModel.lastText)
                                     }
                                 }
                                 Label {
                                     Layout.fillWidth: true
-                                    text: backend.lastText
+                                    text: recordModel.lastText
                                     wrapMode: Text.Wrap
                                     font.pixelSize: 16
                                 }
                                 Label {
                                     Layout.fillWidth: true
-                                    visible: backend.outputWarning !== ""
-                                    text: backend.outputWarning
+                                    visible: recordModel.outputWarning !== ""
+                                    text: recordModel.outputWarning
                                     color: shell.danger
                                     wrapMode: Text.Wrap
                                     font.pixelSize: 13

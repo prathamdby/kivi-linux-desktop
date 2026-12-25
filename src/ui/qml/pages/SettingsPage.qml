@@ -6,12 +6,8 @@ import QtQuick.Layouts
 Item {
     id: settingsPage
     required property var shell
-    readonly property bool typing: microphoneBox.activeFocus || idleTimeoutSpin.activeFocus
-                                 || pillVisibilityBox.activeFocus || pillPositionBox.activeFocus
-                                 || pillSizeSlider.activeFocus || soundsSwitch.activeFocus
-                                 || voiceSendTriggerField.activeFocus
 
-    readonly property var planUsage: backend.planUsage
+    readonly property var planUsage: usageModel.planUsage
 
     property var languageOptions: [
         { label: qsTr("Auto-detect"), value: "" },
@@ -62,7 +58,7 @@ Item {
     ]
 
     function audioDeviceIndex(name) {
-        const devices = backend.audioDevices;
+        const devices = settingsModel.audioDevices;
         for (let i = 0; i < devices.length; ++i) {
             if (devices[i].name === name)
                 return i;
@@ -78,11 +74,11 @@ Item {
     }
 
     function orgPolicyCaption(canEdit, zdr) {
-        if (backend.privacyLoading && !backend.privacyLoaded)
+        if (privacyModel.loading && !privacyModel.loaded)
             return qsTr("Loading organization policy…");
-        if (!backend.orgRoleKnown)
+        if (!privacyModel.orgRoleKnown)
             return qsTr("Organization permissions couldn't be verified. Try opening this page again.");
-        if (!backend.orgPolicyKnown)
+        if (!privacyModel.orgPolicyKnown)
             return qsTr("Organization policy couldn't be verified. Reopen this page before relying on this setting.");
         if (!canEdit)
             return qsTr("Set by your organization. Only an owner can change this.");
@@ -168,9 +164,9 @@ Item {
                                 model: settingsPage.languageOptions
                                 textRole: "label"
                                 valueRole: "value"
-                                currentIndex: shell.indexOfValue(settingsPage.languageOptions, backend.languageHint)
+                                currentIndex: shell.indexOfValue(settingsPage.languageOptions, settingsModel.languageHint)
                                 Material.roundedScale: theme.radius
-                                onActivated: backend.setLanguageHint(settingsPage.languageOptions[currentIndex].value)
+                                onActivated: settingsModel.setLanguageHint(settingsPage.languageOptions[currentIndex].value)
                             }
                         }
 
@@ -204,9 +200,9 @@ Item {
                                 model: settingsPage.styleOptions
                                 textRole: "label"
                                 valueRole: "value"
-                                currentIndex: shell.indexOfValue(settingsPage.styleOptions, backend.stylePreset)
+                                currentIndex: shell.indexOfValue(settingsPage.styleOptions, settingsModel.stylePreset)
                                 Material.roundedScale: theme.radius
-                                onActivated: backend.setStylePreset(settingsPage.styleOptions[currentIndex].value)
+                                onActivated: settingsModel.setStylePreset(settingsPage.styleOptions[currentIndex].value)
                             }
                         }
 
@@ -240,9 +236,9 @@ Item {
                                 model: settingsPage.appearanceOptions
                                 textRole: "label"
                                 valueRole: "value"
-                                currentIndex: shell.indexOfValue(settingsPage.appearanceOptions, backend.appearance)
+                                currentIndex: shell.indexOfValue(settingsPage.appearanceOptions, settingsModel.appearance)
                                 Material.roundedScale: theme.radius
-                                onActivated: backend.setAppearance(settingsPage.appearanceOptions[currentIndex].value)
+                                onActivated: settingsModel.setAppearance(settingsPage.appearanceOptions[currentIndex].value)
                             }
                         }
                     }
@@ -306,9 +302,9 @@ Item {
                                     anchors.left: parent.left
                                     anchors.verticalCenter: parent.verticalCenter
                                     Accessible.name: qsTr("Auto-paste")
-                                    checked: backend.autoPaste
+                                    checked: settingsModel.autoPaste
                                     Material.roundedScale: theme.radius
-                                    onToggled: backend.setAutoPaste(checked)
+                                    onToggled: settingsModel.setAutoPaste(checked)
                                 }
                             }
                         }
@@ -345,9 +341,9 @@ Item {
                                     anchors.left: parent.left
                                     anchors.verticalCenter: parent.verticalCenter
                                     Accessible.name: qsTr("Voice send")
-                                    checked: backend.voiceSendEnabled
+                                    checked: settingsModel.voiceSendEnabled
                                     Material.roundedScale: theme.radius
-                                    onToggled: backend.setVoiceSendEnabled(checked)
+                                    onToggled: settingsModel.setVoiceSendEnabled(checked)
                                 }
                             }
                         }
@@ -384,13 +380,13 @@ Item {
                                     anchors.left: parent.left
                                     anchors.right: parent.right
                                     Accessible.name: qsTr("Trigger word")
-                                    text: backend.voiceSendTrigger
+                                    text: settingsModel.voiceSendTrigger
                                     maximumLength: 64
                                     placeholderText: qsTr("send")
                                     Material.roundedScale: theme.radius
                                     onEditingFinished: {
-                                        backend.setVoiceSendTrigger(text);
-                                        text = backend.voiceSendTrigger;
+                                        settingsModel.setVoiceSendTrigger(text);
+                                        text = settingsModel.voiceSendTrigger;
                                     }
                                 }
                             }
@@ -428,9 +424,9 @@ Item {
                                     anchors.left: parent.left
                                     anchors.verticalCenter: parent.verticalCenter
                                     Accessible.name: qsTr("Stop on trigger")
-                                    checked: backend.voiceSendAutoStop
+                                    checked: settingsModel.voiceSendAutoStop
                                     Material.roundedScale: theme.radius
-                                    onToggled: backend.setVoiceSendAutoStop(checked)
+                                    onToggled: settingsModel.setVoiceSendAutoStop(checked)
                                 }
                             }
                         }
@@ -467,9 +463,9 @@ Item {
                                     anchors.left: parent.left
                                     anchors.verticalCenter: parent.verticalCenter
                                     Accessible.name: qsTr("Press Enter")
-                                    checked: backend.voiceSendPressEnter
+                                    checked: settingsModel.voiceSendPressEnter
                                     Material.roundedScale: theme.radius
-                                    onToggled: backend.setVoiceSendPressEnter(checked)
+                                    onToggled: settingsModel.setVoiceSendPressEnter(checked)
                                 }
                             }
                         }
@@ -506,9 +502,9 @@ Item {
                                     anchors.left: parent.left
                                     anchors.verticalCenter: parent.verticalCenter
                                     Accessible.name: qsTr("Enter in terminals")
-                                    checked: backend.voiceSendAllowTerminals
+                                    checked: settingsModel.voiceSendAllowTerminals
                                     Material.roundedScale: theme.radius
-                                    onToggled: backend.setVoiceSendAllowTerminals(checked)
+                                    onToggled: settingsModel.setVoiceSendAllowTerminals(checked)
                                 }
                             }
                         }
@@ -545,9 +541,9 @@ Item {
                                     anchors.left: parent.left
                                     anchors.verticalCenter: parent.verticalCenter
                                     Accessible.name: qsTr("Allow unverified focus")
-                                    checked: backend.voiceSendAllowUnverifiedFocus
+                                    checked: settingsModel.voiceSendAllowUnverifiedFocus
                                     Material.roundedScale: theme.radius
-                                    onToggled: backend.setVoiceSendAllowUnverifiedFocus(checked)
+                                    onToggled: settingsModel.setVoiceSendAllowUnverifiedFocus(checked)
                                 }
                             }
                         }
@@ -584,9 +580,9 @@ Item {
                                     anchors.left: parent.left
                                     anchors.verticalCenter: parent.verticalCenter
                                     Accessible.name: qsTr("Screen context")
-                                    checked: backend.screenContext
+                                    checked: settingsModel.screenContext
                                     Material.roundedScale: theme.radius
-                                    onToggled: backend.setScreenContext(checked)
+                                    onToggled: settingsModel.setScreenContext(checked)
                                 }
                             }
                         }
@@ -623,9 +619,9 @@ Item {
                                     anchors.left: parent.left
                                     anchors.verticalCenter: parent.verticalCenter
                                     Accessible.name: qsTr("Incognito")
-                                    checked: backend.incognito
+                                    checked: settingsModel.incognito
                                     Material.roundedScale: theme.radius
-                                    onToggled: backend.setIncognito(checked)
+                                    onToggled: settingsModel.setIncognito(checked)
                                 }
                             }
                         }
@@ -667,14 +663,14 @@ Item {
                                     to: 1800
                                     stepSize: 30
                                     editable: true
-                                    value: backend.idleTimeoutSecs
+                                    value: settingsModel.idleTimeoutSecs
                                     textFromValue: function(value) { return value + " s"; }
                                     valueFromText: function(text) {
                                         const parsed = parseInt(text, 10);
-                                        return isNaN(parsed) ? backend.idleTimeoutSecs : parsed;
+                                        return isNaN(parsed) ? settingsModel.idleTimeoutSecs : parsed;
                                     }
                                     Material.roundedScale: theme.radius
-                                    onValueModified: backend.setIdleTimeoutSecs(value)
+                                    onValueModified: settingsModel.setIdleTimeoutSecs(value)
                                 }
                             }
                         }
@@ -716,12 +712,12 @@ Item {
                                         Accessible.name: qsTr("Microphone")
                                         Layout.fillWidth: true
                                         Layout.minimumWidth: 120
-                                        model: backend.audioDevices
+                                        model: settingsModel.audioDevices
                                         textRole: "label"
                                         valueRole: "name"
-                                        currentIndex: settingsPage.audioDeviceIndex(backend.inputDevice)
+                                        currentIndex: settingsPage.audioDeviceIndex(settingsModel.inputDevice)
                                         Material.roundedScale: theme.radius
-                                        onActivated: backend.setInputDevice(model[currentIndex].name)
+                                        onActivated: settingsModel.setInputDevice(model[currentIndex].name)
                                     }
                                     Button {
                                         objectName: "refreshMicrophonesButton"
@@ -729,14 +725,14 @@ Item {
                                         flat: true
                                         focusPolicy: Qt.NoFocus
                                         Material.roundedScale: theme.radius
-                                        onClicked: backend.refreshAudioDevices()
+                                        onClicked: settingsModel.refreshAudioDevices()
                                     }
                                 }
                             }
                         }
                         Label {
                             objectName: "microphoneListError"
-                            visible: backend.audioDevicesFailed
+                            visible: settingsModel.audioDevicesFailed
                             Layout.fillWidth: true
                             text: qsTr("Could not read the microphone list.")
                             color: shell.danger
@@ -803,9 +799,9 @@ Item {
                                 model: settingsPage.pillVisibilityOptions
                                 textRole: "label"
                                 valueRole: "value"
-                                currentIndex: shell.indexOfValue(settingsPage.pillVisibilityOptions, backend.pillVisibility)
+                                currentIndex: shell.indexOfValue(settingsPage.pillVisibilityOptions, settingsModel.pillVisibility)
                                 Material.roundedScale: theme.radius
-                                onActivated: backend.setPillVisibility(settingsPage.pillVisibilityOptions[currentIndex].value)
+                                onActivated: settingsModel.setPillVisibility(settingsPage.pillVisibilityOptions[currentIndex].value)
                             }
                         }
 
@@ -840,9 +836,9 @@ Item {
                                 model: settingsPage.pillPositionOptions
                                 textRole: "label"
                                 valueRole: "value"
-                                currentIndex: shell.indexOfValue(settingsPage.pillPositionOptions, backend.pillPosition)
+                                currentIndex: shell.indexOfValue(settingsPage.pillPositionOptions, settingsModel.pillPosition)
                                 Material.roundedScale: theme.radius
-                                onActivated: backend.setPillPosition(settingsPage.pillPositionOptions[currentIndex].value)
+                                onActivated: settingsModel.setPillPosition(settingsPage.pillPositionOptions[currentIndex].value)
                             }
                         }
 
@@ -862,7 +858,7 @@ Item {
                                 }
                                 Label {
                                     Layout.fillWidth: true
-                                    text: qsTr("%1% of the app's pill").arg(Math.round(backend.pillScale * 100))
+                                    text: qsTr("%1% of the app's pill").arg(Math.round(settingsModel.pillScale * 100))
                                     color: shell.muted
                                     wrapMode: Text.Wrap
                                     font.pixelSize: 12
@@ -877,8 +873,8 @@ Item {
                                 from: 0.8
                                 to: 1.6
                                 stepSize: 0.05
-                                value: backend.pillScale
-                                onMoved: backend.setPillScale(value)
+                                value: settingsModel.pillScale
+                                onMoved: settingsModel.setPillScale(value)
                             }
                         }
 
@@ -914,9 +910,9 @@ Item {
                                     anchors.left: parent.left
                                     anchors.verticalCenter: parent.verticalCenter
                                     Accessible.name: qsTr("Sounds")
-                                    checked: backend.sounds
+                                    checked: settingsModel.sounds
                                     Material.roundedScale: theme.radius
-                                    onToggled: backend.setSounds(checked)
+                                    onToggled: settingsModel.setSounds(checked)
                                 }
                             }
                         }
@@ -953,9 +949,9 @@ Item {
                                 textRole: "label"
                                 valueRole: "value"
                                 currentIndex: shell.indexOfValue(settingsPage.audioWhenDictatingOptions,
-                                                               backend.audioWhenDictating)
+                                                               settingsModel.audioWhenDictating)
                                 Material.roundedScale: theme.radius
-                                onActivated: backend.setAudioWhenDictating(
+                                onActivated: settingsModel.setAudioWhenDictating(
                                                  settingsPage.audioWhenDictatingOptions[currentIndex].value)
                             }
                         }
@@ -1023,9 +1019,9 @@ Item {
                                     anchors.left: parent.left
                                     anchors.verticalCenter: parent.verticalCenter
                                     Accessible.name: qsTr("Clipboard history")
-                                    checked: backend.clipboardHistory
+                                    checked: settingsModel.clipboardHistory
                                     Material.roundedScale: theme.radius
-                                    onToggled: backend.setClipboardHistory(checked)
+                                    onToggled: settingsModel.setClipboardHistory(checked)
                                 }
                             }
                         }
@@ -1063,9 +1059,9 @@ Item {
                                     anchors.left: parent.left
                                     anchors.verticalCenter: parent.verticalCenter
                                     Accessible.name: qsTr("Retry failed dictations")
-                                    checked: backend.retainFailedTakeAudio
+                                    checked: settingsModel.retainFailedTakeAudio
                                     Material.roundedScale: theme.radius
-                                    onToggled: backend.setRetainFailedTakeAudio(checked)
+                                    onToggled: settingsModel.setRetainFailedTakeAudio(checked)
                                 }
                             }
                         }
@@ -1073,7 +1069,7 @@ Item {
                         Rectangle {
                             id: privacyLocalWarningRow
                             objectName: "privacyLocalWarningRow"
-                            visible: backend.privacyLocalWarning !== ""
+                            visible: privacyModel.localWarning !== ""
                             Layout.fillWidth: true
                             implicitHeight: privacyLocalWarningLabel.implicitHeight + 20
                             color: "transparent"
@@ -1086,7 +1082,7 @@ Item {
                                 anchors.right: parent.right
                                 anchors.verticalCenter: parent.verticalCenter
                                 anchors.margins: 10
-                                text: backend.privacyLocalWarning
+                                text: privacyModel.localWarning
                                 color: shell.danger
                                 wrapMode: Text.Wrap
                                 font.pixelSize: 13
@@ -1094,7 +1090,7 @@ Item {
                         }
 
                         Label {
-                            visible: !backend.signedIn
+                            visible: !accountModel.signedIn
                             Layout.fillWidth: true
                             text: qsTr("Sign in to manage privacy and data.")
                             color: shell.muted
@@ -1103,13 +1099,13 @@ Item {
                         }
 
                         ColumnLayout {
-                            visible: backend.signedIn
+                            visible: accountModel.signedIn
                             Layout.fillWidth: true
                             spacing: 12
 
                             Rectangle {
                                 id: privacyErrorRow
-                                visible: backend.privacyError !== ""
+                                visible: privacyModel.error !== ""
                                 Layout.fillWidth: true
                                 implicitHeight: privacyErrorContent.implicitHeight + 20
                                 color: "transparent"
@@ -1125,7 +1121,7 @@ Item {
                                     spacing: 8
                                     Label {
                                         Layout.fillWidth: true
-                                        text: backend.privacyError
+                                        text: privacyModel.error
                                         color: shell.danger
                                         wrapMode: Text.Wrap
                                         font.pixelSize: 13
@@ -1135,13 +1131,13 @@ Item {
                                         flat: true
                                         focusPolicy: Qt.NoFocus
                                         Material.roundedScale: theme.radius
-                                        onClicked: backend.refreshPrivacy()
+                                        onClicked: privacyModel.refresh()
                                     }
                                 }
                             }
 
                             Label {
-                                visible: backend.privacyLoading && !backend.privacyLoaded
+                                visible: privacyModel.loading && !privacyModel.loaded
                                 Layout.fillWidth: true
                                 text: qsTr("Loading privacy settings…")
                                 color: shell.muted
@@ -1151,7 +1147,7 @@ Item {
                             Rectangle {
                                 id: privacyZdrBanner
                                 objectName: "privacyZdrBanner"
-                                visible: backend.privacyLoaded && backend.zdrActive
+                                visible: privacyModel.loaded && privacyModel.zdrActive
                                 Layout.fillWidth: true
                                 implicitHeight: zdrBannerLabel.implicitHeight + 24
                                 color: theme.colors.accentWash || theme.colors.surface2 || theme.background
@@ -1188,9 +1184,9 @@ Item {
                                     }
                                     Label {
                                         Layout.fillWidth: true
-                                        text: backend.privacyLoaded
+                                        text: privacyModel.loaded
                                               ? qsTr("New history and learned memory stay on this PC. Audio still goes to Kivi for transcription. When retention is on, Kivi briefly reads the field where you dictated, including existing text, to learn your corrections. This differs from Read nearby text.")
-                                              : backend.privacyError !== ""
+                                              : privacyModel.error !== ""
                                                 ? qsTr("Server retention couldn't be verified. Reopen this page before relying on this setting.")
                                                 : qsTr("Loading privacy settings…")
                                         color: shell.muted
@@ -1208,10 +1204,10 @@ Item {
                                         anchors.left: parent.left
                                         anchors.verticalCenter: parent.verticalCenter
                                         Accessible.name: qsTr("Keep my memory on this device only")
-                                        checked: !backend.dataRetentionEnabled || backend.orgEnforceZdr
-                                        enabled: backend.privacyLoaded && !backend.privacyLoading && !backend.orgEnforceZdr
+                                        checked: !privacyModel.dataRetentionEnabled || privacyModel.orgEnforceZdr
+                                        enabled: privacyModel.loaded && !privacyModel.loading && !privacyModel.orgEnforceZdr
                                         Material.roundedScale: theme.radius
-                                        onToggled: backend.setDataRetention(!checked)
+                                        onToggled: privacyModel.setDataRetention(!checked)
                                     }
                                 }
                             }
@@ -1228,7 +1224,7 @@ Item {
                                     spacing: 2
                                     Label {
                                         Layout.fillWidth: true
-                                        text: backend.pendingDeletionId !== ""
+                                        text: privacyModel.pendingDeletionId !== ""
                                               ? qsTr("Deletion scheduled")
                                               : qsTr("Delete my dictation data…")
                                         font.pixelSize: 14
@@ -1236,9 +1232,9 @@ Item {
                                     }
                                     Label {
                                         Layout.fillWidth: true
-                                        text: backend.pendingDeletionId !== ""
+                                        text: privacyModel.pendingDeletionId !== ""
                                               ? qsTr("Kivi will wipe your dictation data on %1. You can cancel until then.")
-                                                    .arg(settingsPage.formatDay(backend.pendingDeletionPurgeAt))
+                                                    .arg(settingsPage.formatDay(privacyModel.pendingDeletionPurgeAt))
                                               : qsTr("Kivi wipes your dictation data from Sarvam's servers in 7 days. Deletion removes history from this computer when it completes.")
                                         color: shell.muted
                                         wrapMode: Text.Wrap
@@ -1253,35 +1249,33 @@ Item {
                                     Button {
                                         id: cancelDeletionButton
                                         objectName: "cancelDeletionButton"
-                                        visible: backend.pendingDeletionId !== ""
+                                        visible: privacyModel.pendingDeletionId !== ""
                                         anchors.left: parent.left
                                         anchors.verticalCenter: parent.verticalCenter
                                         flat: true
                                         text: qsTr("Cancel deletion")
-                                        enabled: backend.privacyLoaded && !backend.privacyLoading
+                                        enabled: privacyModel.loaded && !privacyModel.loading
                                         focusPolicy: Qt.NoFocus
                                         Material.roundedScale: theme.radius
-                                        onClicked: backend.cancelDeletion()
+                                        onClicked: privacyModel.cancelDeletion()
                                     }
                                     Button {
                                         id: scheduleDeletionButton
                                         objectName: "scheduleDeletionButton"
-                                        visible: backend.pendingDeletionId === ""
+                                        visible: privacyModel.pendingDeletionId === ""
                                         anchors.left: parent.left
                                         anchors.verticalCenter: parent.verticalCenter
                                         flat: true
                                         text: qsTr("Schedule deletion…")
-                                        enabled: backend.privacyLoaded && !backend.privacyLoading
+                                        enabled: privacyModel.loaded && !privacyModel.loading
                                         focusPolicy: Qt.NoFocus
                                         Material.roundedScale: theme.radius
-                                        onClicked: {
-                                            shell.confirmation.clearAll = false;
-                                            shell.confirmation.shortcutDelete = false;
-                                            shell.confirmation.dictionaryDelete = false;
-                                            shell.confirmation.memoryForget = false;
-                                            shell.confirmation.privacyDelete = true;
-                                            shell.confirmation.open();
-                                        }
+                                        onClicked: shell.confirm({
+                                            title: qsTr("Delete my dictation data?"),
+                                            body: qsTr("Kivi schedules your dictation data for deletion from Sarvam's servers in 7 days. You can cancel until then."),
+                                            acceptLabel: qsTr("Confirm wipe in 7 days"),
+                                            accept: function() { privacyModel.scheduleDeletion(); }
+                                        })
                                     }
                                 }
                             }
@@ -1311,7 +1305,7 @@ Item {
                                     }
                                     Label {
                                         Layout.fillWidth: true
-                                        text: settingsPage.orgPolicyCaption(backend.orgCanEdit, false)
+                                        text: settingsPage.orgPolicyCaption(privacyModel.orgCanEdit, false)
                                         color: shell.muted
                                         wrapMode: Text.Wrap
                                         font.pixelSize: 12
@@ -1327,11 +1321,11 @@ Item {
                                         anchors.left: parent.left
                                         anchors.verticalCenter: parent.verticalCenter
                                         Accessible.name: qsTr("Don't use dictation data to train AI models")
-                                        checked: backend.orgTrainingOptOut || backend.orgEnforceZdr
-                                        enabled: backend.privacyLoaded && !backend.privacyLoading && backend.orgRoleKnown
-                                                 && backend.orgPolicyKnown && backend.orgCanEdit && !backend.orgEnforceZdr
+                                        checked: privacyModel.orgTrainingOptOut || privacyModel.orgEnforceZdr
+                                        enabled: privacyModel.loaded && !privacyModel.loading && privacyModel.orgRoleKnown
+                                                 && privacyModel.orgPolicyKnown && privacyModel.orgCanEdit && !privacyModel.orgEnforceZdr
                                         Material.roundedScale: theme.radius
-                                        onToggled: backend.setOrgTrainingOptOut(checked)
+                                        onToggled: privacyModel.setOrgTrainingOptOut(checked)
                                     }
                                 }
                             }
@@ -1354,7 +1348,7 @@ Item {
                                     }
                                     Label {
                                         Layout.fillWidth: true
-                                        text: settingsPage.orgPolicyCaption(backend.orgCanEdit, true)
+                                        text: settingsPage.orgPolicyCaption(privacyModel.orgCanEdit, true)
                                         color: shell.muted
                                         wrapMode: Text.Wrap
                                         font.pixelSize: 12
@@ -1370,11 +1364,11 @@ Item {
                                         anchors.left: parent.left
                                         anchors.verticalCenter: parent.verticalCenter
                                         Accessible.name: qsTr("Apply zero data retention")
-                                        checked: backend.orgEnforceZdr
-                                        enabled: backend.privacyLoaded && !backend.privacyLoading && backend.orgRoleKnown
-                                                 && backend.orgPolicyKnown && backend.orgCanEdit
+                                        checked: privacyModel.orgEnforceZdr
+                                        enabled: privacyModel.loaded && !privacyModel.loading && privacyModel.orgRoleKnown
+                                                 && privacyModel.orgPolicyKnown && privacyModel.orgCanEdit
                                         Material.roundedScale: theme.radius
-                                        onToggled: backend.setOrgEnforceZdr(checked)
+                                        onToggled: privacyModel.setOrgEnforceZdr(checked)
                                     }
                                 }
                             }
@@ -1416,10 +1410,10 @@ Item {
                         objectName: "planRefreshButton"
                         text: qsTr("Refresh")
                         flat: true
-                        enabled: backend.signedIn && settingsPage.planUsage.loading !== true
+                        enabled: accountModel.signedIn && settingsPage.planUsage.loading !== true
                         focusPolicy: Qt.NoFocus
                         Material.roundedScale: theme.radius
-                        onClicked: backend.refreshUsage()
+                        onClicked: usageModel.refresh()
                     }
                 }
 
@@ -1439,7 +1433,7 @@ Item {
                         spacing: 12
 
                         Label {
-                            visible: !backend.signedIn
+                            visible: !accountModel.signedIn
                             Layout.fillWidth: true
                             text: qsTr("Sign in to see your plan and usage")
                             color: shell.muted
@@ -1447,7 +1441,7 @@ Item {
                             font.pixelSize: 13
                         }
                         Label {
-                            visible: backend.signedIn && settingsPage.planUsage.loaded !== true
+                            visible: accountModel.signedIn && settingsPage.planUsage.loaded !== true
                                      && settingsPage.planUsage.loading === true
                             Layout.fillWidth: true
                             text: qsTr("Loading usage…")
@@ -1455,7 +1449,7 @@ Item {
                             font.pixelSize: 13
                         }
                         Label {
-                            visible: backend.signedIn && settingsPage.planUsage.loaded !== true
+                            visible: accountModel.signedIn && settingsPage.planUsage.loaded !== true
                                      && settingsPage.planUsage.loading !== true
                             Layout.fillWidth: true
                             text: (settingsPage.planUsage.error || "") !== ""
@@ -1466,7 +1460,7 @@ Item {
                         }
 
                         ColumnLayout {
-                            visible: backend.signedIn && settingsPage.planUsage.loaded === true
+                            visible: accountModel.signedIn && settingsPage.planUsage.loaded === true
                             Layout.fillWidth: true
                             spacing: 10
 
@@ -1623,15 +1617,15 @@ Item {
                                 spacing: 8
                                 Label {
                                     Layout.fillWidth: true
-                                    text: backend.signedIn
-                                          ? (backend.name !== "" ? backend.name : backend.email)
+                                    text: accountModel.signedIn
+                                          ? (accountModel.name !== "" ? accountModel.name : accountModel.email)
                                           : qsTr("Not signed in")
                                     font.pixelSize: 15
                                     elide: Text.ElideRight
                                 }
                                 Label {
                                     objectName: "accountPlanBadge"
-                                    visible: backend.signedIn
+                                    visible: accountModel.signedIn
                                              && (settingsPage.planUsage.plan || "") !== ""
                                              && (settingsPage.planUsage.plan || "").toLowerCase() !== "free"
                                     text: settingsPage.planUsage.plan || ""
@@ -1642,14 +1636,14 @@ Item {
                             }
                             Label {
                                 Layout.fillWidth: true
-                                visible: backend.signedIn && backend.email !== ""
-                                text: backend.email
+                                visible: accountModel.signedIn && accountModel.email !== ""
+                                text: accountModel.email
                                 color: shell.muted
                                 elide: Text.ElideRight
                             }
                             Label {
                                 Layout.fillWidth: true
-                                visible: backend.signedIn
+                                visible: accountModel.signedIn
                                 text: qsTr("Personal workspace")
                                 color: shell.muted
                                 font.pixelSize: 11
@@ -1658,10 +1652,10 @@ Item {
                         Button {
                             text: qsTr("Sign out")
                             flat: true
-                            enabled: backend.signedIn
+                            enabled: accountModel.signedIn
                             focusPolicy: Qt.NoFocus
                             Material.roundedScale: theme.radius
-                            onClicked: backend.signOut()
+                            onClicked: accountModel.signOut()
                         }
                     }
                 }

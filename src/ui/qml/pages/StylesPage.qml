@@ -8,14 +8,13 @@ Item {
     id: stylesPage
     objectName: "stylesPage"
     required property var shell
-    readonly property bool typing: styleAppSearchField.activeFocus || styleRuleField.activeFocus
 
     property string styleAppQuery: ""
 
     function stylePersonaOptions() {
         const options = [];
-        for (let i = 0; i < backend.stylesPersonas.length; ++i) {
-            const persona = backend.stylesPersonas[i];
+        for (let i = 0; i < stylesModel.personas.length; ++i) {
+            const persona = stylesModel.personas[i];
             options.push({ label: persona.displayName, value: persona.slug });
         }
         return options;
@@ -24,10 +23,10 @@ Item {
     function filteredStyleApps() {
         const query = stylesPage.styleAppQuery.trim().toLowerCase();
         if (query === "")
-            return backend.stylesApps;
+            return stylesModel.apps;
         const result = [];
-        for (let i = 0; i < backend.stylesApps.length; ++i) {
-            const app = backend.stylesApps[i];
+        for (let i = 0; i < stylesModel.apps.length; ++i) {
+            const app = stylesModel.apps[i];
             if ((app.name || "").toLowerCase().indexOf(query) >= 0
                     || (app.bundleId || "").toLowerCase().indexOf(query) >= 0)
                 result.push(app);
@@ -53,8 +52,8 @@ Item {
     }
 
     function styleAppByBundleId(bundleId) {
-        for (let i = 0; i < backend.stylesApps.length; ++i) {
-            const app = backend.stylesApps[i];
+        for (let i = 0; i < stylesModel.apps.length; ++i) {
+            const app = stylesModel.apps[i];
             if ((app.bundleId || "").toLowerCase() === (bundleId || "").toLowerCase())
                 return app;
         }
@@ -98,11 +97,11 @@ Item {
             scope: "everywhere",
             id: "",
             description: qsTr("Describe how Kivi should write in every app"),
-            rules: backend.stylesEverywhereRules,
-            revision: backend.stylesEverywhereRulesRevision
+            rules: stylesModel.everywhereRules,
+            revision: stylesModel.everywhereRulesRevision
         }];
-        for (let i = 0; i < backend.stylesPersonas.length; ++i) {
-            const persona = backend.stylesPersonas[i];
+        for (let i = 0; i < stylesModel.personas.length; ++i) {
+            const persona = stylesModel.personas[i];
             const name = persona.displayName || persona.slug || "";
             options.push({
                 label: qsTr("%1 style").arg(name),
@@ -115,8 +114,8 @@ Item {
                 revision: persona.rulesRevision || 0
             });
         }
-        for (let i = 0; i < backend.stylesApps.length; ++i) {
-            const app = backend.stylesApps[i];
+        for (let i = 0; i < stylesModel.apps.length; ++i) {
+            const app = stylesModel.apps[i];
             const name = app.name || app.bundleId || "";
             options.push({
                 label: qsTr("App: %1").arg(name),
@@ -150,8 +149,8 @@ Item {
                 : (app.excludedRuleIds || []);
         const result = [];
         const addRules = function(personaSlug, source) {
-            for (let i = 0; i < backend.stylesPersonas.length; ++i) {
-                const persona = backend.stylesPersonas[i];
+            for (let i = 0; i < stylesModel.personas.length; ++i) {
+                const persona = stylesModel.personas[i];
                 if ((persona.slug || "").toLowerCase() !== (personaSlug || "").toLowerCase())
                     continue;
                 const rules = persona.rules || [];
@@ -199,7 +198,7 @@ Item {
         const updated = Object.assign({}, stylesPage.inheritedOverrides);
         updated[bundleId] = next;
         stylesPage.inheritedOverrides = updated;
-        backend.setStyleInheritedRule(bundleId, ruleId, enabled);
+        stylesModel.setInheritedRule(bundleId, ruleId, enabled);
     }
 
     property string pendingRuleText: ""
@@ -209,9 +208,9 @@ Item {
     readonly property var ruleScopeOption: stylesPage.findStyleRuleScope(ruleScope)
 
     Connections {
-        target: backend
-        function onStylesChanged() {
-            if (backend.stylesLoading)
+        target: stylesModel
+        function onChanged() {
+            if (stylesModel.loading)
                 return;
             const options = stylesPage.styleRuleScopeOptions();
             let found = false;
@@ -228,7 +227,7 @@ Item {
                 stylesPage.inheritedOverrides = ({});
             if (stylesPage.pendingRuleText === "")
                 return;
-            if (backend.stylesError === ""
+            if (stylesModel.error === ""
                     && stylesPage.pendingRuleScope === stylesPage.ruleScope
                     && styleRuleField.text.trim() === stylesPage.pendingRuleText)
                 styleRuleField.text = "";
@@ -267,7 +266,7 @@ Item {
             }
 
             Rectangle {
-                visible: !backend.signedIn
+                visible: !accountModel.signedIn
                 Layout.fillWidth: true
                 implicitHeight: signedOutStyles.implicitHeight + 48
                 color: theme.colors.surface1 || theme.background
@@ -306,12 +305,12 @@ Item {
             }
 
             ColumnLayout {
-                visible: backend.signedIn
+                visible: accountModel.signedIn
                 Layout.fillWidth: true
                 spacing: 20
 
                 Rectangle {
-                    visible: backend.stylesError !== ""
+                    visible: stylesModel.error !== ""
                     Layout.fillWidth: true
                     implicitHeight: stylesErrorRow.implicitHeight + 20
                     color: "transparent"
@@ -326,7 +325,7 @@ Item {
                         spacing: 8
                         Label {
                             Layout.fillWidth: true
-                            text: qsTr("Styles request failed: %1").arg(backend.stylesError)
+                            text: qsTr("Styles request failed: %1").arg(stylesModel.error)
                             color: shell.danger
                             wrapMode: Text.Wrap
                             font.pixelSize: 13
@@ -336,13 +335,13 @@ Item {
                             flat: true
                             focusPolicy: Qt.NoFocus
                             Material.roundedScale: theme.radius
-                            onClicked: backend.refreshStyles()
+                            onClicked: stylesModel.refresh()
                         }
                     }
                 }
 
                 Label {
-                    visible: backend.stylesLoading && backend.stylesPersonas.length === 0
+                    visible: stylesModel.loading && stylesModel.personas.length === 0
                     Layout.fillWidth: true
                     horizontalAlignment: Text.AlignHCenter
                     text: qsTr("Loading styles…")
@@ -390,10 +389,10 @@ Item {
                                 id: romanizeSwitch
                                 objectName: "romanizeSwitch"
                                 Accessible.name: qsTr("Write in roman letters")
-                                checked: backend.stylesRomanize
-                                enabled: backend.stylesLoaded && !backend.stylesLoading
+                                checked: stylesModel.romanize
+                                enabled: stylesModel.loaded && !stylesModel.loading
                                 Material.roundedScale: theme.radius
-                                onToggled: backend.setRomanize(checked)
+                                onToggled: stylesModel.setRomanize(checked)
                             }
                         }
                     }
@@ -405,7 +404,7 @@ Item {
                     font.pixelSize: 13
                 }
                 Label {
-                    visible: backend.stylesLoaded && backend.stylesPersonas.length === 0
+                    visible: stylesModel.loaded && stylesModel.personas.length === 0
                     Layout.fillWidth: true
                     text: qsTr("Your styles will appear here")
                     color: shell.muted
@@ -415,7 +414,7 @@ Item {
                 Repeater {
                     id: stylesPersonasRepeater
                     objectName: "stylesPersonasRepeater"
-                    model: backend.stylesPersonas
+                    model: stylesModel.personas
                     delegate: Rectangle {
                         required property var modelData
                         Layout.fillWidth: true
@@ -463,10 +462,10 @@ Item {
                                     Layout.fillWidth: true
                                     text: qsTr("Standard")
                                     highlighted: modelData.activeCard === "standard"
-                                    enabled: backend.stylesLoaded && !backend.stylesLoading
+                                    enabled: stylesModel.loaded && !stylesModel.loading
                                     focusPolicy: Qt.NoFocus
                                     Material.roundedScale: theme.radius
-                                    onClicked: backend.setStylePersonaCard(modelData.slug, "standard")
+                                    onClicked: stylesModel.setPersonaCard(modelData.slug, "standard")
                                     background: Rectangle {
                                         color: standardStyleButton.highlighted
                                                ? (theme.colors.accentWash || theme.colors.sideRowSelected || theme.colors.selection)
@@ -496,10 +495,10 @@ Item {
                                     Layout.fillWidth: true
                                     text: qsTr("Formal")
                                     highlighted: modelData.activeCard === "formal"
-                                    enabled: backend.stylesLoaded && !backend.stylesLoading
+                                    enabled: stylesModel.loaded && !stylesModel.loading
                                     focusPolicy: Qt.NoFocus
                                     Material.roundedScale: theme.radius
-                                    onClicked: backend.setStylePersonaCard(modelData.slug, "formal")
+                                    onClicked: stylesModel.setPersonaCard(modelData.slug, "formal")
                                     background: Rectangle {
                                         color: formalStyleButton.highlighted
                                                ? (theme.colors.accentWash || theme.colors.sideRowSelected || theme.colors.selection)
@@ -529,10 +528,10 @@ Item {
                                     Layout.fillWidth: true
                                     text: qsTr("Custom")
                                     highlighted: modelData.activeCard === "custom"
-                                    enabled: backend.stylesLoaded && !backend.stylesLoading
+                                    enabled: stylesModel.loaded && !stylesModel.loading
                                     focusPolicy: Qt.NoFocus
                                     Material.roundedScale: theme.radius
-                                    onClicked: backend.setStylePersonaCard(modelData.slug, "custom")
+                                    onClicked: stylesModel.setPersonaCard(modelData.slug, "custom")
                                     background: Rectangle {
                                         color: customStyleButton.highlighted
                                                ? (theme.colors.accentWash || theme.colors.sideRowSelected || theme.colors.selection)
@@ -624,7 +623,7 @@ Item {
                             textRole: "label"
                             valueRole: "value"
                             currentIndex: shell.indexOfValue(stylesPage.styleRuleScopeOptions(), stylesPage.ruleScope)
-                            enabled: backend.stylesLoaded && !backend.stylesLoading
+                            enabled: stylesModel.loaded && !stylesModel.loading
                             Material.roundedScale: theme.radius
                             onActivated: {
                                 const options = stylesPage.styleRuleScopeOptions();
@@ -641,7 +640,7 @@ Item {
                             font.pixelSize: 12
                         }
                         Label {
-                            visible: backend.stylesLoaded
+                            visible: stylesModel.loaded
                                      && (stylesPage.ruleScopeOption.rules || []).length === 0
                             Layout.fillWidth: true
                             text: qsTr("No writing rules yet")
@@ -666,10 +665,10 @@ Item {
                                 Button {
                                     text: qsTr("Remove")
                                     flat: true
-                                    enabled: backend.stylesLoaded && !backend.stylesLoading
+                                    enabled: stylesModel.loaded && !stylesModel.loading
                                     focusPolicy: Qt.NoFocus
                                     Material.roundedScale: theme.radius
-                                    onClicked: backend.removeScopedStyleRule(stylesPage.ruleScopeOption.scope,
+                                    onClicked: stylesModel.removeScopedRule(stylesPage.ruleScopeOption.scope,
                                                                               stylesPage.ruleScopeOption.id || "",
                                                                               modelData.id || "")
                                 }
@@ -685,20 +684,20 @@ Item {
                                 placeholderText: qsTr("Add a writing rule")
                                 Accessible.name: qsTr("Add a writing rule")
                                 maximumLength: 750
-                                enabled: backend.stylesLoaded && !backend.stylesLoading
+                                enabled: stylesModel.loaded && !stylesModel.loading
                                 Material.roundedScale: theme.radius
                             }
                             PrimaryButton {
                                 id: addStyleRuleButton
                                 objectName: "addStyleRuleButton"
                                 text: qsTr("Add rule")
-                                enabled: backend.stylesLoaded && !backend.stylesLoading
+                                enabled: stylesModel.loaded && !stylesModel.loading
                                          && styleRuleField.text.trim() !== ""
                                          && (stylesPage.ruleScopeOption.rules || []).length < 6
                                 onClicked: {
                                     stylesPage.pendingRuleText = styleRuleField.text.trim();
                                     stylesPage.pendingRuleScope = stylesPage.ruleScope;
-                                    backend.addScopedStyleRule(stylesPage.ruleScopeOption.scope,
+                                    stylesModel.addScopedRule(stylesPage.ruleScopeOption.scope,
                                                                stylesPage.ruleScopeOption.id || "",
                                                                styleRuleField.text);
                                 }
@@ -775,7 +774,7 @@ Item {
                                     Switch {
                                         checked: !modelData.excluded
                                         Accessible.name: qsTr("Use %1 in this app").arg(modelData.text || "")
-                                        enabled: backend.stylesLoaded && !backend.stylesLoading
+                                        enabled: stylesModel.loaded && !stylesModel.loading
                                         Material.roundedScale: theme.radius
                                         onToggled: stylesPage.setStyleInheritedRule(stylesPage.ruleScopeOption.id || "",
                                                                             modelData.id || "", checked)
@@ -798,12 +797,12 @@ Item {
                     Layout.maximumWidth: 420
                     placeholderText: qsTr("Search apps")
                     Accessible.name: qsTr("Search apps")
-                    enabled: backend.stylesLoaded
+                    enabled: stylesModel.loaded
                     onTextChanged: stylesPage.styleAppQuery = text
                     Material.roundedScale: theme.radius
                 }
                 Label {
-                    visible: backend.stylesLoaded && stylesPage.filteredStyleApps().length === 0
+                    visible: stylesModel.loaded && stylesPage.filteredStyleApps().length === 0
                     Layout.fillWidth: true
                     text: stylesPage.styleAppQuery.trim() !== "" ? qsTr("No apps match that search")
                                                            : qsTr("Your writing apps will appear here")
@@ -863,7 +862,7 @@ Item {
                                     textRole: "label"
                                     valueRole: "value"
                                     currentIndex: shell.indexOfValue(stylesPage.stylePersonaOptions(), modelData.personaSlug)
-                                    enabled: backend.stylesLoaded && !backend.stylesLoading
+                                    enabled: stylesModel.loaded && !stylesModel.loading
                                     Material.roundedScale: theme.radius
                                     onActivated: {
                                         const options = stylesPage.stylePersonaOptions();
@@ -871,7 +870,7 @@ Item {
                                             return;
                                         const chosen = options[currentIndex];
                                         if (chosen.value !== modelData.personaSlug)
-                                            backend.assignStyleApp(modelData.bundleId || "", chosen.value,
+                                            stylesModel.assignApp(modelData.bundleId || "", chosen.value,
                                                                    modelData.personaSlug || "");
                                     }
                                 }
@@ -898,7 +897,7 @@ Item {
                                     valueRole: "value"
                                     currentIndex: shell.indexOfValue(stylesPage.styleAppToneOptions(modelData.personaCard || "standard"),
                                                                    modelData.overrideCard || "")
-                                    enabled: backend.stylesLoaded && !backend.stylesLoading
+                                    enabled: stylesModel.loaded && !stylesModel.loading
                                     Material.roundedScale: theme.radius
                                     onActivated: {
                                         const options = stylesPage.styleAppToneOptions(modelData.personaCard || "standard");
@@ -909,9 +908,9 @@ Item {
                                         if (chosen.value === current)
                                             return;
                                         if (chosen.value === "")
-                                            backend.resetStyleApp(modelData.bundleId || "");
+                                            stylesModel.resetApp(modelData.bundleId || "");
                                         else
-                                            backend.setStyleAppTone(modelData.bundleId || "",
+                                            stylesModel.setAppTone(modelData.bundleId || "",
                                                                     modelData.personaSlug || "global",
                                                                     chosen.value);
                                     }
@@ -926,7 +925,7 @@ Item {
                                 font.pixelSize: 11
                             }
                             Label {
-                                visible: backend.stylesUndoResetBundleId === modelData.bundleId
+                                visible: stylesModel.undoResetBundleId === modelData.bundleId
                                 Layout.fillWidth: true
                                 text: qsTr("%1 now uses %2 settings")
                                       .arg(modelData.name || modelData.bundleId || "")
@@ -939,30 +938,30 @@ Item {
                                 Layout.fillWidth: true
                                 spacing: 8
                                 visible: modelData.hasOwnStyle === true
-                                         || (backend.stylesUndoResetBundleId === modelData.bundleId
-                                             && backend.stylesUndoResetAvailable)
+                                         || (stylesModel.undoResetBundleId === modelData.bundleId
+                                             && stylesModel.undoResetAvailable)
                                 Button {
                                     id: styleAppResetButton
                                     objectName: "styleAppResetButton"
                                     visible: modelData.hasOwnStyle === true
                                     text: qsTr("Reset")
                                     flat: true
-                                    enabled: backend.stylesLoaded && !backend.stylesLoading
+                                    enabled: stylesModel.loaded && !stylesModel.loading
                                     focusPolicy: Qt.NoFocus
                                     Material.roundedScale: theme.radius
-                                    onClicked: backend.resetStyleApp(modelData.bundleId || "")
+                                    onClicked: stylesModel.resetApp(modelData.bundleId || "")
                                 }
                                 Button {
                                     id: styleAppUndoResetButton
                                     objectName: "styleAppUndoResetButton"
-                                    visible: backend.stylesUndoResetBundleId === modelData.bundleId
-                                             && backend.stylesUndoResetAvailable
+                                    visible: stylesModel.undoResetBundleId === modelData.bundleId
+                                             && stylesModel.undoResetAvailable
                                     text: qsTr("Undo reset")
                                     flat: true
-                                    enabled: backend.stylesLoaded && !backend.stylesLoading
+                                    enabled: stylesModel.loaded && !stylesModel.loading
                                     focusPolicy: Qt.NoFocus
                                     Material.roundedScale: theme.radius
-                                    onClicked: backend.undoStyleAppReset(modelData.bundleId || "")
+                                    onClicked: stylesModel.undoAppReset(modelData.bundleId || "")
                                 }
                                 Button {
                                     id: styleAppUseAcrossButton
@@ -971,15 +970,20 @@ Item {
                                     text: qsTr("Use across %1")
                                           .arg(stylesPage.styleAppPersonaName(modelData))
                                     flat: true
-                                    enabled: backend.stylesLoaded && !backend.stylesLoading
+                                    enabled: stylesModel.loaded && !stylesModel.loading
                                     focusPolicy: Qt.NoFocus
                                     Material.roundedScale: theme.radius
                                     onClicked: {
-                                        shell.confirmation.styleApply = true;
-                                        shell.confirmation.styleApplyAppBundleId = modelData.bundleId || "";
-                                        shell.confirmation.styleApplyAppName = modelData.name || modelData.bundleId || "";
-                                        shell.confirmation.styleApplyPersonaName = stylesPage.styleAppPersonaName(modelData);
-                                        shell.confirmation.open();
+                                        const bundleId = modelData.bundleId || "";
+                                        const appName = modelData.name || modelData.bundleId || "";
+                                        const personaName = stylesPage.styleAppPersonaName(modelData);
+                                        shell.confirm({
+                                            title: qsTr("Use across %1?").arg(personaName),
+                                            body: qsTr("Kivi will copy %1's tone and custom rules to %2 and clear %1's own style. Apps in %2 will use them too. This can't be undone.")
+                                                  .arg(appName).arg(personaName),
+                                            acceptLabel: qsTr("Use across %1").arg(personaName),
+                                            accept: function() { stylesModel.applyAppToStyle(bundleId); }
+                                        });
                                     }
                                 }
                             }

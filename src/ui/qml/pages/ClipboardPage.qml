@@ -7,7 +7,6 @@ Item {
     id: clipboardPage
     objectName: "clipboardPage"
     required property var shell
-    readonly property bool typing: clipboardSearchField.activeFocus
 
     function clipboardPreview(text) {
         const trimmed = (text || "").trim();
@@ -36,7 +35,7 @@ Item {
     }
 
     function clipboardRowsFor(filter, query) {
-        const source = backend.clipboardRows || [];
+        const source = clipboardModel.rows || [];
         const needle = (query || "").trim().toLowerCase();
         const result = [];
         for (let i = 0; i < source.length; ++i) {
@@ -56,22 +55,25 @@ Item {
     property string filter: "all"
     property string query: ""
     property string copiedId: ""
-    readonly property bool historyEnabled: backend.signedIn && backend.clipboardHistory
+    readonly property bool historyEnabled: accountModel.signedIn && settingsModel.clipboardHistory
     readonly property var filteredRows: clipboardPage.clipboardRowsFor(clipboardPage.filter, clipboardPage.query)
 
     function copyRow(row) {
         if (!row || !row.text)
             return;
-        backend.copyClip(row.text);
+        clipboardModel.copyClip(row.text);
         clipboardPage.copiedId = row.id || "";
         copiedTimer.restart();
     }
 
     function requestForget(row) {
-        shell.pendingClipboardText = row && row.text ? row.text : "";
-        shell.confirmation.clipboardForget = true;
-        shell.confirmation.clipboardClearAll = false;
-        shell.confirmation.open();
+        const text = row && row.text ? row.text : "";
+        shell.confirm({
+            title: qsTr("Forget this clip?"),
+            body: qsTr("This removes the clip from this computer."),
+            acceptLabel: qsTr("Forget clip"),
+            accept: function() { clipboardModel.remove(text); }
+        });
     }
 
     Timer {
@@ -114,21 +116,22 @@ Item {
                     flat: true
                     focusPolicy: Qt.NoFocus
                     Material.roundedScale: theme.radius
-                    onClicked: backend.refreshClipboard()
+                    onClicked: clipboardModel.refresh()
                 }
                 Button {
                     id: clipboardClearButton
                     objectName: "clipboardClearButton"
                     text: qsTr("Clear all")
                     flat: true
-                    enabled: clipboardPage.historyEnabled && backend.clipboardRows.length > 0
+                    enabled: clipboardPage.historyEnabled && clipboardModel.rows.length > 0
                     focusPolicy: Qt.NoFocus
                     Material.roundedScale: theme.radius
-                    onClicked: {
-                        shell.confirmation.clipboardClearAll = true;
-                        shell.confirmation.clipboardForget = false;
-                        shell.confirmation.open();
-                    }
+                    onClicked: shell.confirm({
+                        title: qsTr("Clear all clipboard history?"),
+                        body: qsTr("This forgets every saved clip from this computer."),
+                        acceptLabel: qsTr("Clear clipboard"),
+                        accept: function() { clipboardModel.clear(); }
+                    })
                 }
             }
 
@@ -136,8 +139,8 @@ Item {
                 id: clipboardErrorLabel
                 objectName: "clipboardErrorLabel"
                 Layout.fillWidth: true
-                visible: backend.clipboardError !== ""
-                text: backend.clipboardError
+                visible: clipboardModel.error !== ""
+                text: clipboardModel.error
                 color: shell.danger
                 wrapMode: Text.Wrap
                 font.pixelSize: 12
@@ -199,7 +202,7 @@ Item {
             Rectangle {
                 id: clipboardSignedOutState
                 objectName: "clipboardSignedOutState"
-                visible: !backend.signedIn
+                visible: !accountModel.signedIn
                 Layout.fillWidth: true
                 implicitHeight: clipboardSignedOutContent.implicitHeight + 64
                 color: theme.colors.surface1 || theme.background
@@ -241,7 +244,7 @@ Item {
             Rectangle {
                 id: clipboardDisabledState
                 objectName: "clipboardDisabledState"
-                visible: backend.signedIn && !backend.clipboardHistory
+                visible: accountModel.signedIn && !settingsModel.clipboardHistory
                 Layout.fillWidth: true
                 implicitHeight: clipboardDisabledContent.implicitHeight + 64
                 color: theme.colors.surface1 || theme.background
@@ -288,8 +291,8 @@ Item {
             Label {
                 id: clipboardLoadingLabel
                 objectName: "clipboardLoadingLabel"
-                visible: clipboardPage.historyEnabled && backend.clipboardLoading
-                         && backend.clipboardRows.length === 0
+                visible: clipboardPage.historyEnabled && clipboardModel.loading
+                         && clipboardModel.rows.length === 0
                 Layout.fillWidth: true
                 horizontalAlignment: Text.AlignHCenter
                 text: qsTr("Loading clipboard…")
@@ -300,8 +303,8 @@ Item {
             Rectangle {
                 id: clipboardEmptyState
                 objectName: "clipboardEmptyState"
-                visible: clipboardPage.historyEnabled && !backend.clipboardLoading
-                         && clipboardPage.filteredRows.length === 0 && backend.clipboardError === ""
+                visible: clipboardPage.historyEnabled && !clipboardModel.loading
+                         && clipboardPage.filteredRows.length === 0 && clipboardModel.error === ""
                 Layout.fillWidth: true
                 implicitHeight: clipboardEmptyContent.implicitHeight + 64
                 color: theme.colors.surface1 || theme.background
