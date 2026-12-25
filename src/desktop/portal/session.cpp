@@ -9,6 +9,7 @@
 
 #include <QDBusArgument>
 #include <QDBusPendingCall>
+#include <QElapsedTimer>
 
 namespace kivi::desktop::portal {
 
@@ -85,10 +86,13 @@ bool Session::start() {
     const QVariant object = QVariant::fromValue(QDBusObjectPath(path));
 
     QVariantMap devices{{QStringLiteral("types"), kKeyboard}};
+    bool remembered = false;
     if (m_version >= 2) {
         devices.insert(QStringLiteral("persist_mode"), kUntilRevoked);
-        if (const QString saved = savedRestoreToken(); !saved.isEmpty())
+        if (const QString saved = savedRestoreToken(); !saved.isEmpty()) {
             devices.insert(QStringLiteral("restore_token"), saved);
+            remembered = true;
+        }
     }
     const auto selected = call(remoteDesktop, QStringLiteral("SelectDevices"), {object}, devices,
                                Kivi::kTimings.desktop.portalStep);
@@ -102,6 +106,8 @@ bool Session::start() {
     m_path = path;
     bus().connect(QLatin1String(kService), m_path, QStringLiteral("org.freedesktop.portal.Session"),
                   QStringLiteral("Closed"), this, SLOT(closed()));
+    QElapsedTimer asked;
+    asked.start();
     const auto started = call(remoteDesktop, QStringLiteral("Start"), {object, QString()}, {},
                               m_timings.dialog);
     if (!started || !started->granted
@@ -110,10 +116,14 @@ bool Session::start() {
         close();
         return false;
     }
+    const bool prompted = !remembered || asked.elapsed() >= m_timings.silentStart;
     m_clipboardEnabled = m_wantClipboard && started->results.value(QStringLiteral("clipboard_enabled")).toBool();
     m_restorable = saveRestoreToken(started->results.value(QStringLiteral("restore_token")).toString());
     if (m_clipboardEnabled)
         serveFor(Kivi::kTimings.desktop.portalOwner);
+    // The dialog took the focus; typing now would land nowhere.
+    if (prompted)
+        serveFor(m_timings.focusSettle);
     return active();
 }
 

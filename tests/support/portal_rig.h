@@ -76,9 +76,9 @@ inline bool waitUntil(const std::function<bool()> &ready, int timeoutMs) {
 }
 
 // The keymap a compositor would report for this layout.
-inline QByteArray compileKeymap(const char *layout, const char *variant) {
+inline QByteArray compileKeymap(const char *layout, const char *variant, const char *options = "") {
     xkb_context *context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
-    const xkb_rule_names names{"evdev", "pc105", layout, variant, nullptr};
+    const xkb_rule_names names{"evdev", "pc105", layout, variant, options};
     xkb_keymap *keymap = xkb_keymap_new_from_names(context, &names, XKB_KEYMAP_COMPILE_NO_FLAGS);
     char *text = keymap ? xkb_keymap_get_as_string(keymap, XKB_KEYMAP_FORMAT_TEXT_V1) : nullptr;
     const QByteArray out(text);
@@ -116,7 +116,9 @@ public:
         stopProcess(bus);
     }
 
-    void useLayout(const char *layout, const char *variant = "") { keymap = compileKeymap(layout, variant); }
+    void useLayout(const char *layout, const char *variant = "", const char *options = "") {
+        keymap = compileKeymap(layout, variant, options);
+    }
 
     kivi::desktop::PortalBackends openBackends(bool clipboard = true) {
         return kivi::desktop::makePortalBackends([this] { return keymap; }, clipboard,

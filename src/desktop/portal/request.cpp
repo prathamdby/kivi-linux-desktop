@@ -58,6 +58,10 @@ uint version(const QString &interface) {
     return reply.arguments().constFirst().value<QDBusVariant>().variant().toUInt();
 }
 
+QDBusMessage ask(const QDBusMessage &message) {
+    return send(bus(), message);
+}
+
 QDBusMessage invoke(const QString &interface, const QString &method, const QVariantList &arguments) {
     QDBusMessage message = QDBusMessage::createMethodCall(QLatin1String(kService), QLatin1String(kPath),
                                                           interface, method);

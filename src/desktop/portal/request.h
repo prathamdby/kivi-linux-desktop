@@ -37,6 +37,9 @@ std::optional<Response> call(const QString &interface, const QString &method, co
 // A method that answers at once, on the portal object.
 QDBusMessage invoke(const QString &interface, const QString &method, const QVariantList &arguments);
 
+// Sends any call on the portal's connection and waits for its reply, serving events.
+QDBusMessage ask(const QDBusMessage &message);
+
 // A token for a session or request, unique in this process.
 QString token();
 

@@ -266,7 +266,8 @@ private:
             return replyGranted(message, connection, mapAt(message.arguments(), 1));
         if (message.interface() == kRemoteDesktop && member == u"Start"_s)
             return replyStart(message, connection);
-        if (message.interface() == kRemoteDesktop && member == u"NotifyKeyboardKeycode"_s)
+        if (message.interface() == kRemoteDesktop
+            && (member == u"NotifyKeyboardKeycode"_s || member == u"NotifyKeyboardKeysym"_s))
             return replyNotify(message, connection);
         if (answeredClipboard(message, connection))
             return true;

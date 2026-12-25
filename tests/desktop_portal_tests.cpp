@@ -31,6 +31,18 @@ public:
     mode_t previous;
 };
 
+// KDE's own service, which says which layout is typing.
+class KdeLayouts : public QObject {
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.kde.KeyboardLayouts")
+
+public:
+    uint active = 0;
+
+public slots:
+    uint getLayout() { return active; }
+};
+
 class PortalPasteTests : public QObject {
     Q_OBJECT
 
@@ -58,6 +70,10 @@ private slots:
     void pasteDoesNotOpenTheDialog();
     void sendsKeycodesInOrderAndReleasesAfterFailure();
     void keycodesFollowTheCompositorLayout();
+    void ctrlComesFromTheKeymap();
+    void layoutsThatDisagreeGoByKeysymOnGnome();
+    void layoutsThatDisagreeAskKdeWhichIsActive();
+    void typingWaitsForFocusAfterTheDialog();
 
 private:
     support::PortalRig rig;
@@ -318,6 +334,84 @@ void PortalPasteTests::keycodesFollowTheCompositorLayout() {
     QCOMPARE(rig.portal.count(u"NotifyKeyboardKeycode"_s), 0);
     qunsetenv("XDG_CURRENT_DESKTOP");
     rig.useLayout("us");
+}
+
+// The keys sent, as pressed or let go.
+QList<QPair<int, uint>> keysSent(const support::FakePortal &portal, const QString &method) {
+    QList<QPair<int, uint>> sent;
+    for (const support::FakePortal::Call &call : portal.calls) {
+        if (call.member == method)
+            sent.append({call.arguments.value(2).toInt(), call.arguments.value(3).toUInt()});
+    }
+    return sent;
+}
+
+void PortalPasteTests::ctrlComesFromTheKeymap() {
+    rig.useLayout("us", "", "ctrl:swapcaps");
+    auto backends = rig.openBackends();
+    QVERIFY(backends.keys->ready(nullptr));
+    rig.portal.calls.clear();
+    QVERIFY(backends.keys->paste(std::nullopt, false));
+    const QList<QPair<int, uint>> expected{{KEY_CAPSLOCK, 1}, {KEY_V, 1}, {KEY_V, 0}, {KEY_CAPSLOCK, 0}};
+    QCOMPARE(keysSent(rig.portal, u"NotifyKeyboardKeycode"_s), expected);
+    rig.useLayout("us");
+}
+
+void PortalPasteTests::layoutsThatDisagreeGoByKeysymOnGnome() {
+    rig.useLayout("us,us", ",dvorak");
+    qputenv("XDG_CURRENT_DESKTOP", "GNOME");
+    auto backends = rig.openBackends();
+    QVERIFY(backends.keys->ready(nullptr));
+    rig.portal.calls.clear();
+    QVERIFY(backends.keys->paste(std::nullopt, false));
+    const QList<QPair<int, uint>> expected{
+        {XKB_KEY_Control_L, 1}, {XKB_KEY_v, 1}, {XKB_KEY_v, 0}, {XKB_KEY_Control_L, 0}};
+    QCOMPARE(keysSent(rig.portal, u"NotifyKeyboardKeysym"_s), expected);
+    QCOMPARE(rig.portal.count(u"NotifyKeyboardKeycode"_s), 0);
+    rig.useLayout("us");
+}
+
+void PortalPasteTests::layoutsThatDisagreeAskKdeWhichIsActive() {
+    rig.useLayout("us,us", ",dvorak");
+    qputenv("XDG_CURRENT_DESKTOP", "KDE");
+    auto backends = rig.openBackends();
+    QVERIFY(backends.keys->ready(nullptr));
+    rig.portal.calls.clear();
+    // Nothing to ask: typing blind could type another letter.
+    QVERIFY(!backends.keys->paste(std::nullopt, false));
+    QVERIFY(keysSent(rig.portal, u"NotifyKeyboardKeycode"_s).isEmpty());
+
+    KdeLayouts layouts;
+    layouts.active = 1;
+    QDBusConnection bus = QDBusConnection::sessionBus();
+    QVERIFY(bus.registerService(u"org.kde.keyboard"_s));
+    QVERIFY(bus.registerObject(u"/Layouts"_s, &layouts, QDBusConnection::ExportAllSlots));
+    QVERIFY(backends.keys->paste(std::nullopt, false));
+    QCOMPARE(keysSent(rig.portal, u"NotifyKeyboardKeycode"_s).value(1).first, KEY_DOT);
+    bus.unregisterObject(u"/Layouts"_s);
+    bus.unregisterService(u"org.kde.keyboard"_s);
+    rig.useLayout("us");
+}
+
+void PortalPasteTests::typingWaitsForFocusAfterTheDialog() {
+    constexpr int kSettle = 700;
+    const auto open = [this] {
+        return kivi::desktop::makePortalBackends([this] { return rig.keymap; }, false,
+                                                 {support::kPortalDialogMs, support::kPortalIdleMs, 500, kSettle});
+    };
+    QFile::remove(support::tokenFile());
+    rig.portal.restoreToken = u"remembered"_s;
+    QElapsedTimer clock;
+    clock.start();
+    auto first = open();
+    QVERIFY(first.keys->ready(nullptr));
+    QVERIFY2(clock.elapsed() >= kSettle, qPrintable(QString::number(clock.elapsed())));
+    first = {};
+    // A remembered grant shows no dialog, so there is no focus to wait for.
+    clock.restart();
+    auto second = open();
+    QVERIFY(second.keys->ready(nullptr));
+    QVERIFY2(clock.elapsed() < kSettle, qPrintable(QString::number(clock.elapsed())));
 }
 
 } // namespace

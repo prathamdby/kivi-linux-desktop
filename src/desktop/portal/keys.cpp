@@ -33,54 +33,86 @@ public:
         return chord(XKB_KEY_v, KEY_V, terminal);
     }
     bool copy(const FocusedWindow &, bool terminal) override { return chord(XKB_KEY_c, KEY_C, terminal); }
-    bool pressReturn(const FocusedWindow &) override { return send({KEY_ENTER}); }
+    bool pressReturn(const FocusedWindow &) override {
+        const std::optional<int> key = keycodeFor(m_keymap(), XKB_KEY_Return, 0u);
+        return send({key.value_or(KEY_ENTER)}, Encoding::Keycode);
+    }
     void requestAccess() override {
         m_session->askAgain();
         m_session->ensure();
     }
 
 private:
+    enum class Encoding { Keycode, Keysym };
+
     static void refusal(Message *why) {
         if (why)
             why->source = QT_TRANSLATE_NOOP("Desktop", "Kivi isn't allowed to control the keyboard, so it can't paste.");
     }
 
-    // Keycodes only: KWin types a keysym's letter without the held Ctrl.
-    bool chord(uint32_t keysym, int usual, bool shift) {
-        std::optional<int> key = keycodeFor(m_keymap(), keysym);
+    // Keycodes wherever one is certain: KWin types a keysym's letter without the
+    // held Ctrl.
+    bool chord(uint32_t letter, int usual, bool shift) {
+        const QByteArray keymap = m_keymap();
+        std::optional<int> key = keycodeFor(keymap, letter);
+        if (!key && layoutsDisagree(keymap, letter)) {
+            // Mutter finds a keysym in the active layout. KWin is asked which one that is.
+            if (!currentSession().kde()) {
+                QList<int> symbols{XKB_KEY_Control_L};
+                if (shift)
+                    symbols.append(XKB_KEY_Shift_L);
+                symbols.append(int(letter));
+                return send(symbols, Encoding::Keysym);
+            }
+            const std::optional<uint32_t> active = kdeActiveLayout();
+            if (active)
+                key = keycodeFor(keymap, letter, active);
+        }
         if (!key) {
             // GNOME maps the usual key itself; KDE would type another letter.
             if (currentSession().kde())
                 return false;
             key = usual;
         }
-        QList<int> keys{KEY_LEFTCTRL};
+        // Options such as ctrl:swapcaps put Ctrl on another key.
+        QList<int> keys{keycodeFor(keymap, XKB_KEY_Control_L, 0u).value_or(KEY_LEFTCTRL)};
         if (shift)
-            keys.append(KEY_LEFTSHIFT);
+            keys.append(keycodeFor(keymap, XKB_KEY_Shift_L, 0u).value_or(KEY_LEFTSHIFT));
         keys.append(*key);
-        return send(keys);
+        return send(keys, Encoding::Keycode);
     }
 
-    bool notify(int key, bool pressed) {
-        const QDBusMessage reply = invoke(
-            QLatin1String(kRemoteDesktop), QStringLiteral("NotifyKeyboardKeycode"),
-            {QVariant::fromValue(m_session->path()), QVariantMap{}, key, pressed ? 1u : 0u});
+    static std::optional<uint32_t> kdeActiveLayout() {
+        const QDBusMessage reply = ask(QDBusMessage::createMethodCall(
+            QStringLiteral("org.kde.keyboard"), QStringLiteral("/Layouts"), QStringLiteral("org.kde.KeyboardLayouts"),
+            QStringLiteral("getLayout")));
+        if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty())
+            return std::nullopt;
+        return reply.arguments().constFirst().toUInt();
+    }
+
+    bool notify(int key, bool pressed, Encoding encoding) {
+        const QString method = encoding == Encoding::Keycode ? QStringLiteral("NotifyKeyboardKeycode")
+                                                             : QStringLiteral("NotifyKeyboardKeysym");
+        const QDBusMessage reply =
+            invoke(QLatin1String(kRemoteDesktop), method,
+                   {QVariant::fromValue(m_session->path()), QVariantMap{}, key, pressed ? 1u : 0u});
         return reply.type() == QDBusMessage::ReplyMessage;
     }
 
     // Presses in order, releases in reverse. A call that failed may still have
     // arrived, so every key tried is released. No session is started here: the
     // dialog would move the focus under the keys.
-    bool send(const QList<int> &keys) {
+    bool send(const QList<int> &keys, Encoding encoding) {
         if (!m_session->active())
             return false;
         m_session->used();
         int pressed = 0;
         bool sent = true;
         while (sent && pressed < keys.size())
-            sent = notify(keys.at(pressed++), true);
+            sent = notify(keys.at(pressed++), true, encoding);
         while (pressed > 0)
-            sent = notify(keys.at(--pressed), false) && sent;
+            sent = notify(keys.at(--pressed), false, encoding) && sent;
         return sent;
     }
 

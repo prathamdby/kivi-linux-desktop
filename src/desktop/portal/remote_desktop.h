@@ -17,6 +17,8 @@ struct PortalBackends {
 struct PortalTimings {
     int dialog = Kivi::kTimings.desktop.portalDialog; // how long the person has to answer
     int idle = Kivi::kTimings.desktop.portalIdle;     // an unused session closes after this
+    int silentStart = Kivi::kTimings.desktop.portalSilentStart;
+    int focusSettle = Kivi::kTimings.desktop.portalFocusSettle;
 };
 
 // `keymap` answers the compositor's keymap as it is at that moment.

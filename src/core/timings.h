@@ -131,6 +131,8 @@ struct Timings {
         int portalStep = 5000;
         int portalDialog = 60000; // how long the person has to answer
         int portalIdle = 15000;
+        int portalSilentStart = 500; // a session that takes longer waited in the dialog
+        int portalFocusSettle = 250; // for focus to return after the dialog, before typing
         int portalOwner = 150; // the clipboard's owner is reported shortly after a session starts
         int clipboardRead = 1000;
         int clipboardSave = 2000; // formats not read by then are left out of what is put back
