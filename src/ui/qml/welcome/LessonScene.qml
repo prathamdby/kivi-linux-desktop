@@ -27,7 +27,7 @@ Item {
         scene: scene, talk: talkKey, edit: heyKiviKey, firstName: firstName, finishing: finishing, docked: docked,
         pressed: practice.pressed, holding: practice.holding, verified: practice.verified,
         completed: practice.completed, listening: practice.listening, processing: practice.processing,
-        escapePending: practice.escapePending, notice: practice.notice,
+        escapePending: practice.escapePending, banner: practice.banner, notice: practice.notice,
     })
 
     signal next()

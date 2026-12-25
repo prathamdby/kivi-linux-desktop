@@ -26,6 +26,7 @@ QtObject {
     property bool completed: false
     property bool escapePending: false
     property string notice
+    property string banner
 
     property bool armed: false
     property double listeningSince: 0
@@ -41,7 +42,7 @@ QtObject {
         const takeActive = pressed || listening || processing;
         scene = next;
         phase = previousPhase = "idle";
-        text = hint = notice = "";
+        text = hint = notice = banner = "";
         ratable = authored = holding = false;
         clarification = null;
         pressed = verified = completed = armed = escapePending = false;

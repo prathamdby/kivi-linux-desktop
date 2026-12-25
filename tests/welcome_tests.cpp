@@ -676,6 +676,32 @@ private slots:
         QCOMPARE(string("Html", "escapeHtml", {"a & b < c > d \"e\""}),
                  QStringLiteral("a &amp; b &lt; c &gt; d &quot;e&quot;"));
     }
+    void bannerSitsBetweenTheEscapeQuestionAndTheNotice() {
+        const QString banner = QStringLiteral("connection dropped — your recording is saved");
+        const QString notice = QStringLiteral("Didn’t catch that.");
+        const auto subtitle = [this, &notice](const QString &shown, bool escapePending) {
+            return map("LessonCopy", "lessonView",
+                       {QVariantMap{{"scene", "Dictate"}, {"talk", "Right Alt"}, {"banner", shown},
+                                    {"notice", notice}, {"escapePending", escapePending}}})
+                .value(QStringLiteral("subtitle"))
+                .toString();
+        };
+        QCOMPARE(subtitle(banner, false), banner);
+        QVERIFY(subtitle(banner, true).startsWith(QStringLiteral("did you mean to cancel this take?")));
+        QCOMPARE(subtitle(QString(), false), notice);
+    }
+
+    void lessonBannerLastsUntilAnotherScene() {
+        const QString banner = QStringLiteral("connection dropped — your recording is saved");
+        Walkthrough app(QVariantMap{{"settings", QVariantMap{{"onboardingScene", "Meet"}}}});
+        QVERIFY(app.active);
+        app.go(QStringLiteral("Dictate"));
+        app.practice()->setProperty("banner", banner);
+        QCOMPARE(app.text(QStringLiteral("lessonSubtitle")), banner);
+        app.go(QStringLiteral("HeyKivi"));
+        QCOMPARE(app.practice()->property("banner").toString(), QString());
+        QCOMPARE(app.warnings, QStringList());
+    }
 };
 
 QTEST_MAIN(WelcomeTests)
