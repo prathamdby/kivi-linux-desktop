@@ -1,5 +1,7 @@
 #pragma once
 
+#include <QPointer>
+
 #include <QDateTime>
 #include <QHostAddress>
 #include <QJsonDocument>
@@ -282,9 +284,12 @@ protected:
                                    + " Status\r\nContent-Type: application/json\r\nContent-Length: "
                                    + QByteArray::number(response.body.size()) + "\r\nConnection: close\r\n\r\n"
                                    + response.body;
-            const auto send = [socket, raw] {
-                socket->write(raw);
-                socket->disconnectFromHost();
+            // A held reply may be released after the client dropped the request.
+            const auto send = [client = QPointer<QSslSocket>(socket), raw] {
+                if (!client)
+                    return;
+                client->write(raw);
+                client->disconnectFromHost();
             };
             if (response.hold)
                 held.append(send);
