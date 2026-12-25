@@ -55,7 +55,11 @@ signals:
 class KeySender {
 public:
     virtual ~KeySender() = default;
+    // Whether keys can be sent now. May ask the person for permission, so it
+    // is only called when something is about to be typed.
     virtual bool ready(Message *why) = 0;
+    // The same, without ever asking: for the status lines.
+    virtual bool available(Message *why) { return ready(why); }
     virtual bool paste(const std::optional<FocusedWindow> &window, bool terminal) = 0;
     // Copy and Return are only ever sent to a known window.
     virtual bool copy(const FocusedWindow &window, bool terminal) = 0;

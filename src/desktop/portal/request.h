@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QDBusConnection>
+#include <QDBusMessage>
 #include <QString>
 #include <QVariantList>
 #include <QVariantMap>
@@ -30,6 +31,9 @@ uint version(const QString &interface);
 // handle_token. Nothing when the call failed or timed out.
 std::optional<Response> call(const QString &interface, const QString &method, const QVariantList &arguments,
                              QVariantMap options, int timeoutMs);
+
+// A method that answers at once, on the portal object.
+QDBusMessage invoke(const QString &interface, const QString &method, const QVariantList &arguments);
 
 // A token for a session or request, unique in this process.
 QString token();

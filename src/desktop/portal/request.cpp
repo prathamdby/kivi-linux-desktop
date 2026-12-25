@@ -58,6 +58,13 @@ uint version(const QString &interface) {
     return reply.arguments().constFirst().value<QDBusVariant>().variant().toUInt();
 }
 
+QDBusMessage invoke(const QString &interface, const QString &method, const QVariantList &arguments) {
+    QDBusMessage message = QDBusMessage::createMethodCall(QLatin1String(kService), QLatin1String(kPath),
+                                                          interface, method);
+    message.setArguments(arguments);
+    return send(bus(), message);
+}
+
 QString token() {
     static int next = 0;
     return QStringLiteral("kivi_%1_%2").arg(QCoreApplication::applicationPid()).arg(++next);
