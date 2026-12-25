@@ -45,5 +45,6 @@
         <file alias="history/HistoryPager.qml">qml/history/HistoryPager.qml</file>
         <file alias="history/HistoryRow.qml">qml/history/HistoryRow.qml</file>
         <file alias="history/HistoryUndoToast.qml">qml/history/HistoryUndoToast.qml</file>
+        <file alias="dictionary/DictGlyph.qml">qml/dictionary/DictGlyph.qml</file>
     </qresource>
 </RCC>

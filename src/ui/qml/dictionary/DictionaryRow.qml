@@ -51,8 +51,8 @@ Rectangle {
     RowLayout {
         anchors.fill: parent
         anchors.leftMargin: 12
-        anchors.rightMargin: 12
-        spacing: 14
+        anchors.rightMargin: 0
+        spacing: 0
 
         Item {
             Layout.preferredWidth: 24
@@ -86,12 +86,13 @@ Rectangle {
 
         ColumnLayout {
             Layout.fillWidth: true
+            Layout.leftMargin: 14
             Layout.alignment: Qt.AlignVCenter
             spacing: 6
 
             RowLayout {
                 Layout.fillWidth: true
-                spacing: 6
+                spacing: 0
 
                 Label {
                     objectName: "dictionaryRowTerm"
@@ -103,46 +104,82 @@ Rectangle {
                     font.weight: Font.Medium
                 }
 
-                Image {
-                    objectName: "dictionaryLearnedMark"
-                    visible: !!(row && row.learned === true)
-                    source: "qrc:/brand/kivi-bird.png"
-                    sourceSize.width: 16
-                    sourceSize.height: 15
-                    Layout.preferredWidth: 16
-                    Layout.preferredHeight: 15
+                Row {
+                    spacing: 0
                     Layout.alignment: Qt.AlignVCenter
-                    fillMode: Image.PreserveAspectFit
-                    Accessible.name: "Learned by Kivi"
-                    ToolTip.text: "Learned by Kivi"
-                    ToolTip.visible: markHoverLearned.hovered
-                    HoverHandler { id: markHoverLearned }
-                }
 
-                Label {
-                    objectName: "dictionaryTeamMark"
-                    visible: !!(row && row.readOnly === true)
-                    text: "◈"
-                    color: theme.colors.inkSecondary || theme.colors.muted || theme.foreground
-                    font.pixelSize: 15
-                    Layout.alignment: Qt.AlignVCenter
-                    Accessible.name: "Team term"
-                    ToolTip.text: "Team term"
-                    ToolTip.visible: markHoverTeam.hovered
-                    HoverHandler { id: markHoverTeam }
-                }
+                    Item {
+                        visible: !!(row && row.learned === true)
+                        width: 22
+                        height: 15
+                        Image {
+                            objectName: "dictionaryLearnedMark"
+                            x: 6
+                            anchors.verticalCenter: parent.verticalCenter
+                            source: "qrc:/brand/kivi-bird.png"
+                            sourceSize.width: 16
+                            sourceSize.height: 15
+                            width: 16
+                            height: 15
+                            fillMode: Image.PreserveAspectFit
+                            Accessible.name: "Learned by Kivi"
+                            ToolTip.text: "Learned by Kivi"
+                            ToolTip.visible: markHoverLearned.hovered
+                            HoverHandler { id: markHoverLearned }
+                        }
+                    }
 
-                Label {
-                    objectName: "dictionaryImportedMark"
-                    visible: !!(row && row.imported === true)
-                    text: "⇩"
-                    color: theme.colors.inkSecondary || theme.colors.muted || theme.foreground
-                    font.pixelSize: 15
-                    Layout.alignment: Qt.AlignVCenter
-                    Accessible.name: "Imported from Wispr Flow"
-                    ToolTip.text: "Imported from Wispr Flow"
-                    ToolTip.visible: markHoverImported.hovered
-                    HoverHandler { id: markHoverImported }
+                    Item {
+                        id: teamMark
+                        objectName: "dictionaryTeamMark"
+                        visible: !!(row && row.readOnly === true)
+                        readonly property real lead: 5
+                        readonly property real glyphSize: 17
+                        readonly property real stroke: 1.8
+                        property color ink: theme.colors.inkTertiary || theme.colors.muted || theme.foreground
+                        property string pathData: "M9,5.6 A3,3 0 1 1 8.99,5.6 Z M3.4,19 C3.4,15.6 5.9,13.6 9,13.6 C12.1,13.6 14.6,15.6 14.6,19 Z M15.6,6.1 C16.9,6.4 17.9,7.5 17.9,8.8 C17.9,10.1 16.9,11.2 15.6,11.5 M17.2,13.9 C19.2,14.5 20.6,16.2 20.6,18.6"
+                        width: lead + glyphSize
+                        height: glyphSize
+                        Accessible.name: "Team term"
+                        Accessible.role: Accessible.Graphic
+                        DictGlyph {
+                            x: teamMark.lead
+                            anchors.verticalCenter: parent.verticalCenter
+                            size: teamMark.glyphSize
+                            stroke: teamMark.stroke
+                            ink: teamMark.ink
+                            pathData: teamMark.pathData
+                        }
+                        ToolTip.text: "Team term"
+                        ToolTip.visible: markHoverTeam.hovered
+                        HoverHandler { id: markHoverTeam }
+                    }
+
+                    Item {
+                        id: importedMark
+                        objectName: "dictionaryImportedMark"
+                        visible: !!(row && row.imported === true)
+                        readonly property real lead: 5
+                        readonly property real glyphSize: 17
+                        readonly property real stroke: 1.8
+                        property color ink: theme.colors.inkTertiary || theme.colors.muted || theme.foreground
+                        property string pathData: "M4,13 L4,18.3 C4,19.5 5,20.5 6.2,20.5 L17.8,20.5 C19,20.5 20,19.5 20,18.3 L20,13 L15.4,13 C15.4,14.9 13.9,16.4 12,16.4 C10.1,16.4 8.6,14.9 8.6,13 Z M12,3.5 L12,10.8 M9,7.9 L12,10.9 L15,7.9"
+                        width: lead + glyphSize
+                        height: glyphSize
+                        Accessible.name: "Imported from Wispr Flow"
+                        Accessible.role: Accessible.Graphic
+                        DictGlyph {
+                            x: importedMark.lead
+                            anchors.verticalCenter: parent.verticalCenter
+                            size: importedMark.glyphSize
+                            stroke: importedMark.stroke
+                            ink: importedMark.ink
+                            pathData: importedMark.pathData
+                        }
+                        ToolTip.text: "Imported from Wispr Flow"
+                        ToolTip.visible: markHoverImported.hovered
+                        HoverHandler { id: markHoverImported }
+                    }
                 }
             }
 
@@ -182,14 +219,31 @@ Rectangle {
             }
         }
 
-        Label {
+        Item {
+            id: rowCue
             objectName: "dictionaryRowCue"
-            text: "›"
-            color: rowRoot.categoryColor(rowRoot.leadCategory)
-            opacity: hover.hovered || rowRoot.selected ? 0.85 : 0.0
-            font.pixelSize: 18
+            implicitWidth: 26
+            implicitHeight: 14
+            Layout.preferredWidth: 26
+            Layout.preferredHeight: 14
             Layout.alignment: Qt.AlignVCenter
+            Layout.leftMargin: rowCue.lead
+            Layout.rightMargin: rowCue.tail
+            opacity: hover.hovered || rowRoot.selected ? 0.85 : 0.0
+            activeFocusOnTab: false
             Accessible.ignored: true
+            readonly property real glyphSize: 14
+            readonly property real dotRadius: 1.6
+            readonly property real lead: 6
+            readonly property real tail: 12
+            property color ink: rowRoot.categoryColor(rowRoot.leadCategory)
+
+            DictGlyph {
+                size: rowCue.glyphSize
+                dots: true
+                dotRadius: rowCue.dotRadius
+                ink: rowCue.ink
+            }
         }
     }
 }

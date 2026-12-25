@@ -7,6 +7,7 @@
 #include <QAccessible>
 
 #include <QDir>
+#include <QFile>
 #include <QtMath>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -636,6 +637,111 @@ private slots:
         QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, QPoint(100, 37));
         QCOMPARE(clickSpy.count(), 1);
         QCOMPARE(clickSpy.at(0).at(0).toString(), QStringLiteral("w1"));
+        rowItem->setParentItem(nullptr);
+        delete rowItem;
+    }
+
+    void rowMarksUseShapes() {
+        QFile rowFile(QStringLiteral(":/dictionary/DictionaryRow.qml"));
+        QVERIFY(rowFile.open(QIODevice::ReadOnly));
+        const QString rowSource = QString::fromUtf8(rowFile.readAll());
+        QVERIFY(!rowSource.contains(QStringLiteral("◈")));
+        QVERIFY(!rowSource.contains(QStringLiteral("⇩")));
+        QVERIFY(!rowSource.contains(QStringLiteral("›")));
+
+        QTemporaryDir dir;
+        Theme theme(dir.path());
+        theme.setAppearance(QStringLiteral("dark"));
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
+        const QVariantMap row{{QStringLiteral("id"), QStringLiteral("w1")},
+                              {QStringLiteral("term"), QStringLiteral("Plover Note")},
+                              {QStringLiteral("leadCategory"), QStringLiteral("places")},
+                              {QStringLiteral("leadLabel"), QStringLiteral("Places")},
+                              {QStringLiteral("learned"), true},
+                              {QStringLiteral("readOnly"), true},
+                              {QStringLiteral("imported"), true}};
+        QQuickItem *rowItem = createItem(engine, QStringLiteral("qrc:/dictionary/DictionaryRow.qml"),
+                                         {{QStringLiteral("row"), row}, {QStringLiteral("selected"), false}},
+                                         QSize(560, 74));
+        QVERIFY(rowItem);
+        QQuickWindow window;
+        window.resize(560, 74);
+        rowItem->setParentItem(createThemedHost(engine, window.contentItem(), 560, 74));
+        window.show();
+        QTest::qWait(60);
+
+        QVERIFY(!treeHasText(rowItem, QStringLiteral("◈")));
+        QVERIFY(!treeHasText(rowItem, QStringLiteral("⇩")));
+        QVERIFY(!treeHasText(rowItem, QStringLiteral("›")));
+
+        auto *learned = findItem(rowItem, QStringLiteral("dictionaryLearnedMark"));
+        QVERIFY(learned && learned->isVisible());
+        QCOMPARE(learned->property("source").toString(), QStringLiteral("qrc:/brand/kivi-bird.png"));
+
+        auto *team = findItem(rowItem, QStringLiteral("dictionaryTeamMark"));
+        QVERIFY(team && team->isVisible());
+        QCOMPARE(textOf(team), QString());
+        QCOMPARE(team->property("pathData").toString(),
+                 QStringLiteral("M9,5.6 A3,3 0 1 1 8.99,5.6 Z M3.4,19 C3.4,15.6 5.9,13.6 9,13.6 "
+                                "C12.1,13.6 14.6,15.6 14.6,19 Z M15.6,6.1 C16.9,6.4 17.9,7.5 17.9,8.8 "
+                                "C17.9,10.1 16.9,11.2 15.6,11.5 M17.2,13.9 C19.2,14.5 20.6,16.2 20.6,18.6"));
+        QCOMPARE(team->property("glyphSize").toDouble(), 17.0);
+        QCOMPARE(team->property("lead").toDouble(), 5.0);
+        QCOMPARE(team->property("stroke").toDouble(), 1.8);
+        QCOMPARE(team->width(), 22.0);
+        QCOMPARE(accessibleText(team, QAccessible::Name), QStringLiteral("Team term"));
+        QCOMPARE(team->property("ink").value<QColor>(),
+                 theme.colors().value(QStringLiteral("inkTertiary")).value<QColor>());
+
+        auto *imported = findItem(rowItem, QStringLiteral("dictionaryImportedMark"));
+        QVERIFY(imported && imported->isVisible());
+        QCOMPARE(textOf(imported), QString());
+        QCOMPARE(imported->property("pathData").toString(),
+                 QStringLiteral("M4,13 L4,18.3 C4,19.5 5,20.5 6.2,20.5 L17.8,20.5 C19,20.5 20,19.5 "
+                                "20,18.3 L20,13 L15.4,13 C15.4,14.9 13.9,16.4 12,16.4 C10.1,16.4 "
+                                "8.6,14.9 8.6,13 Z M12,3.5 L12,10.8 M9,7.9 L12,10.9 L15,7.9"));
+        QCOMPARE(imported->property("glyphSize").toDouble(), 17.0);
+        QCOMPARE(imported->property("lead").toDouble(), 5.0);
+        QCOMPARE(imported->property("stroke").toDouble(), 1.8);
+        QCOMPARE(accessibleText(imported, QAccessible::Name), QStringLiteral("Imported from Wispr Flow"));
+        QCOMPARE(imported->property("ink").value<QColor>(),
+                 theme.colors().value(QStringLiteral("inkTertiary")).value<QColor>());
+
+        auto *cue = findItem(rowItem, QStringLiteral("dictionaryRowCue"));
+        QVERIFY(cue);
+        QCOMPARE(textOf(cue), QString());
+        QTest::mouseMove(&window, QPoint(-20, -20));
+        QTest::qWait(30);
+        QCOMPARE(cue->opacity(), 0.0);
+        QTest::mouseMove(&window, QPoint(280, 37));
+        QTest::qWait(30);
+        QCOMPARE(cue->opacity(), 0.85);
+        QTest::mouseMove(&window, QPoint(-20, -20));
+        QTest::qWait(30);
+        QCOMPARE(cue->opacity(), 0.0);
+        QCOMPARE(cue->width(), 26.0);
+        QCOMPARE(cue->height(), 14.0);
+        QCOMPARE(cue->property("lead").toDouble(), 6.0);
+        QCOMPARE(cue->property("tail").toDouble(), 12.0);
+        QQuickItem *cueLayout = cue->parentItem();
+        QVERIFY(cueLayout);
+        QCOMPARE(cue->x() + cue->width() + cue->property("tail").toDouble(), cueLayout->width());
+        auto *term = findItem(rowItem, QStringLiteral("dictionaryRowTerm"));
+        QVERIFY(term && term->parentItem() && term->parentItem()->parentItem());
+        QQuickItem *textColumn = term->parentItem()->parentItem();
+        QCOMPARE(cue->x(), textColumn->x() + textColumn->width() + cue->property("lead").toDouble());
+        QCOMPARE(cue->property("glyphSize").toDouble(), 14.0);
+        QCOMPARE(cue->property("dotRadius").toDouble(), 1.6);
+        QVERIFY(!cue->activeFocusOnTab());
+        QCOMPARE(cue->property("ink").value<QColor>(),
+                 theme.colors().value(QStringLiteral("green")).value<QColor>());
+
+        rowItem->setProperty("selected", true);
+        QCOMPARE(cue->opacity(), 0.85);
+        rowItem->setProperty("selected", false);
+        QCOMPARE(cue->opacity(), 0.0);
+
         rowItem->setParentItem(nullptr);
         delete rowItem;
     }
