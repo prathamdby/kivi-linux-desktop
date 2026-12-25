@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/endpoints.h"
+
 #include <QTcpServer>
 #include <QUrl>
 #include <functional>
@@ -13,7 +15,7 @@ public:
     // when the listener is gone.
     LoopbackListener(QObject *keeper, QObject *parent);
 
-    bool listen(quint16 port);
+    bool listen(const Kivi::Endpoints &endpoints);
     void close() { m_server.close(); }
 
     std::function<void(const QUrl &)> onCallback;
@@ -23,6 +25,7 @@ private:
 
     QTcpServer m_server;
     QObject *m_keeper;
+    QByteArray m_base;
 };
 
 } // namespace kivi::account

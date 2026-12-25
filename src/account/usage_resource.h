@@ -3,6 +3,8 @@
 #include "account/resource.h"
 #include "account/usage.h"
 
+#include <QTimer>
+
 namespace kivi::account {
 
 // The plan and how much of it is used.
@@ -10,7 +12,7 @@ class UsageResource : public Resource {
     Q_OBJECT
 
 public:
-    UsageResource(KiviApi &api, int retryMs) : Resource(api), m_retryMs(retryMs) {}
+    UsageResource(KiviApi &api, int retryMs);
 
     // With `retry`, a failed read is tried once more a moment later.
     void refresh(bool retry, Reply reply = {});
@@ -21,9 +23,9 @@ private:
     void forget() override;
 
     Kivi::PlanUsage m_usage;
-    int m_retryMs;
-    bool m_retry = false;
-    quint64 m_generation = 0;
+    // Stopped by whatever makes the retry pointless: a newer read, or forgetting.
+    QTimer m_retry;
+    bool m_retryOnFailure = false;
 };
 
 } // namespace kivi::account

@@ -30,7 +30,7 @@ GoogleSignIn::GoogleSignIn(const SignInContext &context)
 }
 
 void GoogleSignIn::start() {
-    if (!m_listener.listen(context().endpoints.loopbackPort)) {
+    if (!m_listener.listen(context().endpoints)) {
         fail({QT_TRANSLATE_NOOP("Kivi", "Could not start Kivi sign-in: port 51234 is already in use. Close any other Kivi window and try again."), {}, {}});
         return;
     }

@@ -1,17 +1,22 @@
 #include "account/usage_resource.h"
 
-#include <QTimer>
 #include <memory>
 
 namespace kivi::account {
 
+UsageResource::UsageResource(KiviApi &api, int retryMs) : Resource(api) {
+    m_retry.setSingleShot(true);
+    m_retry.setInterval(retryMs);
+    connect(&m_retry, &QTimer::timeout, this, [this] { load(); });
+}
+
 void UsageResource::refresh(bool retry, Reply reply) {
-    m_retry = retry;
+    m_retryOnFailure = retry;
     load(std::move(reply));
 }
 
 void UsageResource::forget() {
-    ++m_generation;
+    m_retry.stop();
     m_usage = {};
 }
 
@@ -25,16 +30,13 @@ void UsageResource::read(const Finish &finish) {
         Message error;
     };
     auto answers = std::make_shared<Answers>();
-    const quint64 generation = ++m_generation;
-    const auto done = [this, answers, finish, generation, retry = std::exchange(m_retry, false)] {
+    m_retry.stop();
+    const auto done = [this, answers, finish, retry = std::exchange(m_retryOnFailure, false)] {
         if (--answers->missing)
             return;
         if (!answers->usageOk) {
             if (retry)
-                QTimer::singleShot(m_retryMs, this, [this, generation] {
-                    if (generation == m_generation)
-                        load();
-                });
+                m_retry.start();
             Message error = answers->error;
             if (error.english().isEmpty())
                 error = {QT_TRANSLATE_NOOP("Kivi", "Could not load usage."), {}, {}};
