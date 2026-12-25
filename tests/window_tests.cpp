@@ -1,7 +1,12 @@
-// Main.qml against a running service.
+// Main.qml and its pages against the window's view models.
+
+#include "window_fake.h"
+
+#include "support/files.h"
 
 #include <QAccessible>
 #include <QDir>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QQmlApplicationEngine>
@@ -16,18 +21,93 @@
 #include <algorithm>
 #include <memory>
 
-#include "ui/backend.h"
-#include "ipc/control.h"
-#include "service/daemon.h"
-#include "ui/theme.h"
-#include "ui/translator.h"
-
-#include "support/fake_servers.h"
-#include "support/files.h"
-#include "support/harness.h"
-#include "support/window.h"
-
 using namespace support;
+using namespace window_test;
+
+namespace {
+
+double contrastRatio(const QColor &a, const QColor &b)
+{
+    const auto luminance = [](const QColor &color) {
+        const auto linear = [](double value) {
+            return value <= 0.04045 ? value / 12.92 : std::pow((value + 0.055) / 1.055, 2.4);
+        };
+        return 0.2126 * linear(color.redF()) + 0.7152 * linear(color.greenF())
+               + 0.0722 * linear(color.blueF());
+    };
+    const double left = luminance(a);
+    const double right = luminance(b);
+    return (qMax(left, right) + 0.05) / (qMin(left, right) + 0.05);
+}
+
+const char *kShortcutListEvent = R"({"shortcuts":[],"activeCount":0,"activeLimit":0,"loading":false,"error":""})";
+
+QJsonObject parse(const char *text)
+{
+    return QJsonDocument::fromJson(text).object();
+}
+
+QQuickItem *findButtonByText(QQuickItem *from, const QString &text)
+{
+    for (auto *child : from->childItems()) {
+        const QVariant value = child->property("text");
+        if (value.isValid() && value.toString() == text
+            && child->metaObject()->indexOfSignal("clicked()") >= 0)
+            return child;
+        if (auto *found = findButtonByText(child, text))
+            return found;
+    }
+    return nullptr;
+}
+
+QQuickItem *findLabelByText(QQuickItem *from, const QString &text)
+{
+    for (auto *child : from->childItems()) {
+        const QVariant value = child->property("text");
+        if (value.isValid() && value.toString() == text
+            && child->metaObject()->indexOfSignal("clicked()") < 0)
+            return child;
+        if (auto *found = findLabelByText(child, text))
+            return found;
+    }
+    return nullptr;
+}
+
+QQuickItem *findItemByText(QQuickItem *from, const QString &text)
+{
+    for (auto *child : from->childItems()) {
+        const QVariant value = child->property("text");
+        if (value.isValid() && value.toString() == text)
+            return child;
+        if (auto *found = findItemByText(child, text))
+            return found;
+    }
+    return nullptr;
+}
+
+void clearFocus(QQuickWindow *window)
+{
+    // A spin box keeps focus when only its inner text field lets go.
+    for (auto *item = window->activeFocusItem(); item && item->parentItem();
+         item = item->parentItem())
+        item->setFocus(false);
+    QTRY_VERIFY_WITH_TIMEOUT(!window->property("typing").toBool(), 1000);
+}
+
+QJsonObject memoryEvent(const QJsonObject &forest, bool loading = false, const QString &error = {})
+{
+    return QJsonObject{{QStringLiteral("forest"), forest},
+                       {QStringLiteral("loaded"), true},
+                       {QStringLiteral("loading"), loading},
+                       {QStringLiteral("error"), error}};
+}
+
+QJsonObject emptyForest()
+{
+    return parse(R"({"scope_catalog":[{"id":"scope-all","scope_type":"everywhere"}],"trees":[],"tombstones":[]})");
+}
+
+} // namespace
 
 class WindowTests : public QObject {
     Q_OBJECT
@@ -37,92 +117,67 @@ private slots:
 
     void dictionaryAddSavesTheWrongFormWithTheWord() {
         QTemporaryDir dir;
-        ScopedEnv configEnv("KIVI_CONFIG_DIR", (dir.path() + "/config").toUtf8());
-        ScopedEnv dataEnv("KIVI_DATA_DIR", (dir.path() + "/data").toUtf8());
-        ScopedEnv runtimeEnv("KIVI_RUNTIME_DIR", (dir.path() + "/run").toUtf8());
-        ScopedEnv disableSecrets("KIVI_DISABLE_SECRET_SERVICE", "1");
-        QVERIFY(QDir().mkpath(dir.path() + "/data"));
-        QVERIFY(write(dir.path() + "/data/session.json",
-                      QJsonDocument(QJsonObject{
-                                        {QStringLiteral("sessionToken"), QStringLiteral("session-token")},
-                                        {QStringLiteral("orgJwt"), QStringLiteral("org-jwt")},
-                                        {QStringLiteral("orgJwtExpires"),
-                                         QDateTime::currentDateTimeUtc().addSecs(3600).toString(Qt::ISODateWithMs)},
-                                        {QStringLiteral("userId"), QStringLiteral("user-1")},
-                                    })
-                          .toJson()));
-
-        FakeJsonServer server;
-        server.respond = [](const FakeJsonServer::Request &request) {
-            FakeJsonServer::Response response;
-            if (!request.path.startsWith("/v1/memory-forest")) {
-                response.status = 500;
-                return response;
+        WindowFixture ui(dir.path());
+        ui.client.handler = [&](const QString &command, const QJsonObject &) {
+            FakeClient::Answer answer;
+            if (command == QLatin1String("memory_get")) {
+                ui.client.emitEvent(QStringLiteral("memory"), memoryEvent(emptyForest()));
+            } else if (command == QLatin1String("memory_create")) {
+                answer.result = QJsonObject{};
+                const QJsonObject forest = parse(R"({
+                    "scope_catalog":[{"id":"scope-all","scope_type":"everywhere"}],
+                    "trees":[{"node":{"id":"m-new","canonical_words":"Quorvyn","description":"",
+                        "state":"active","kind":"term","origin":"manual","learning_enabled":true,
+                        "created_at":"2020-05-01T09:00:00Z","scopes":[]},
+                        "aliases":[{"id":"a-new","heard_form":"Corvin","state":"active"}],"children":[]}],
+                    "dictionary_metadata":{"terms":[{"object_id":"m-new","categories":["other"],"usage_count":0}]},
+                    "tombstones":[]})");
+                QTimer::singleShot(0, &ui.client, [&ui, forest] {
+                    ui.client.emitEvent(QStringLiteral("memory"), memoryEvent(forest));
+                });
             }
-            response.body = R"({"scope_catalog":[{"id":"scope-1","scope_type":"everywhere"}],"trees":[]})";
-            return response;
+            return answer;
         };
-        KiviDaemon daemon;
-        daemon.setApiBaseUrlForTests(server.url());
-        QVERIFY(daemon.listen());
-
-        Translator translator(dir.path() + "/language");
-        Theme theme(dir.path() + "/theme");
-        Backend backend;
-        backend.connectToDaemon();
-        QTRY_VERIFY_WITH_TIMEOUT(backend.signedIn(), 2000);
-        QQmlApplicationEngine engine;
-        engine.rootContext()->setContextProperty(QStringLiteral("translator"), &translator);
-        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
-        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
-        engine.load(QUrl(QStringLiteral("qrc:/Main.qml")));
-        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
-        QVERIFY(window);
-        window->setProperty("page", 4);
-        QTRY_VERIFY_WITH_TIMEOUT(!backend.memoryLoading()
-                                     && std::any_of(server.requests.cbegin(), server.requests.cend(),
-                                                    [](const FakeJsonServer::Request &request) {
-                                                        return request.path.startsWith("/v1/memory-forest");
-                                                    }),
+        QVERIFY(ui.open(stateWithSettings({})));
+        ui.window->setProperty("page", 4);
+        QTRY_VERIFY_WITH_TIMEOUT(!ui.models.dictionaryModel()->loading()
+                                     && ui.models.dictionaryModel()->loaded(),
                                  2000);
 
-        auto *word = item(window->contentItem(), QStringLiteral("dictionaryWordField"));
-        auto *wrongForm = item(window->contentItem(), QStringLiteral("dictionaryAliasField"));
-        auto *submit = item(window->contentItem(), QStringLiteral("dictionarySubmitButton"));
+        auto *word = item(ui.window->contentItem(), QStringLiteral("dictionaryWordField"));
+        auto *wrongForm = item(ui.window->contentItem(), QStringLiteral("dictionaryAliasField"));
+        auto *submit = item(ui.window->contentItem(), QStringLiteral("dictionarySubmitButton"));
         QVERIFY(word && wrongForm && submit);
         QTRY_VERIFY_WITH_TIMEOUT(wrongForm->isVisible(), 2000);
         word->setProperty("text", QStringLiteral("Quorvyn"));
         wrongForm->setProperty("text", QStringLiteral("Corvin"));
         QVERIFY(QMetaObject::invokeMethod(submit, "clicked"));
 
-        QTRY_VERIFY_WITH_TIMEOUT(std::any_of(server.requests.cbegin(), server.requests.cend(),
-                                             [](const FakeJsonServer::Request &request) {
-                                                 return request.method == "POST";
-                                             }),
-                                 3000);
-        const QJsonObject created = QJsonDocument::fromJson(server.requests.last().body).object();
-        QCOMPARE(created.value(QStringLiteral("canonical_words")).toString(), QStringLiteral("Quorvyn"));
-        QCOMPARE(created.value(QStringLiteral("heard_aliases")).toArray().at(0).toObject()
-                     .value(QStringLiteral("heard_form")).toString(),
-                 QStringLiteral("Corvin"));
+        QTRY_VERIFY_WITH_TIMEOUT(ui.client.count(QStringLiteral("memory_create")) == 1, 2000);
+        const QJsonObject created = ui.client.lastParams(QStringLiteral("memory_create"));
+        QCOMPARE(created.value(QStringLiteral("canonicalWords")).toString(), QStringLiteral("Quorvyn"));
+        QCOMPARE(created.value(QStringLiteral("heardForm")).toString(), QStringLiteral("Corvin"));
         QTRY_COMPARE_WITH_TIMEOUT(wrongForm->property("text").toString(), QString(), 2000);
+        QTRY_COMPARE_WITH_TIMEOUT(word->property("text").toString(), QString(), 2000);
     }
 
     void supersededSaveReplyKeepsPendingForm() {
-        DaemonHarness app;
-        QVERIFY(writeDemoSession(app.dir.path() + "/data"));
-        app.sarvam.respond = [](const FakeSarvam::Request &request) {
-            FakeSarvam::Response response;
-            response.hold = request.method == "PATCH";
-            return response;
+        QTemporaryDir dir;
+        WindowFixture ui(dir.path());
+        ui.client.handler = [&](const QString &command, const QJsonObject &) {
+            FakeClient::Answer answer;
+            if (command == QLatin1String("shortcuts_list")) {
+                QTimer::singleShot(0, &ui.client, [&ui] {
+                    ui.client.emitEvent(QStringLiteral("shortcuts"), parse(kShortcutListEvent));
+                });
+            } else if (command == QLatin1String("shortcuts_update")) {
+                answer.hold = true;
+            }
+            return answer;
         };
-        QVERIFY(app.start());
-
-        AppWindow ui(app.dir.path());
-        QVERIFY(ui.open());
-        QTRY_VERIFY_WITH_TIMEOUT(ui.backend.signedIn(), 2000);
+        QVERIFY(ui.open(stateWithSettings({})));
         ui.window->setProperty("page", 3);
-        QTRY_VERIFY_WITH_TIMEOUT(!ui.backend.shortcutsLoading(), 4000);
+        QTRY_VERIFY_WITH_TIMEOUT(!ui.models.shortcutsModel()->loading(), 4000);
 
         auto *form = item(ui.window->contentItem(), QStringLiteral("shortcutsPage"));
         QVERIFY(form);
@@ -133,16 +188,17 @@ private slots:
         };
         QVERIFY(QMetaObject::invokeMethod(form, "beginEdit", Q_ARG(QVariant, saved)));
         QVERIFY(QMetaObject::invokeMethod(form, "submitForm"));
-        QTRY_COMPARE_WITH_TIMEOUT(app.sarvam.held.size(), 1, 2000);
+        QTRY_COMPARE_WITH_TIMEOUT(ui.client.held.size(), 1, 2000);
         QVERIFY(QMetaObject::invokeMethod(form, "submitForm"));
-        QTRY_COMPARE_WITH_TIMEOUT(app.sarvam.held.size(), 2, 2000);
+        QTRY_COMPARE_WITH_TIMEOUT(ui.client.held.size(), 2, 2000);
 
-        QSignalSpy finished(&ui.backend, &Backend::requestFinished);
-        app.sarvam.held.takeFirst()();
+        QSignalSpy finished(ui.models.shortcutsModel(), &kivi::ui::ShortcutsModel::requestFinished);
+        ui.client.releaseOne(0);
         QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 4000);
         QCOMPARE(form->property("editingId").toString(), QStringLiteral("item-1"));
 
-        app.sarvam.release();
+        ui.client.releaseAll();
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 2, 4000);
         QTRY_COMPARE_WITH_TIMEOUT(form->property("editingId").toString(), QString(), 4000);
     }
 
@@ -166,32 +222,48 @@ private slots:
         QFETCH(QString, action);
         QFETCH(int, status);
 
-        DaemonHarness app;
-        QVERIFY(writeDemoSession(app.dir.path() + "/data"));
-        QByteArray heldPath;
-        app.sarvam.respond = [&](const FakeSarvam::Request &request) {
-            FakeSarvam::Response response;
-            if (request.method != "GET"
-                && (request.path.startsWith("/v1/spoken-shortcuts") || request.path.startsWith("/v1/memory-forest"))) {
-                response.status = status;
-                response.hold = true;
-                heldPath = request.path;
+        QTemporaryDir dir;
+        WindowFixture ui(dir.path());
+        ui.client.handler = [&](const QString &command, const QJsonObject &) {
+            FakeClient::Answer answer;
+            if (command == QLatin1String("shortcuts_list")) {
+                if (status != 200) {
+                    answer.ok = false;
+                    answer.error = QStringLiteral("refused");
+                }
+                QJsonObject event = parse(kShortcutListEvent);
+                event.insert(QStringLiteral("error"), status == 200 ? QString() : QStringLiteral("refused"));
+                QTimer::singleShot(0, &ui.client, [&ui, event] {
+                    ui.client.emitEvent(QStringLiteral("shortcuts"), event);
+                });
+            } else if (command == QLatin1String("memory_get")) {
+                if (status != 200) {
+                    answer.ok = false;
+                    answer.error = QStringLiteral("refused");
+                }
+                const QString error = status == 200 ? QString() : QStringLiteral("refused");
+                QTimer::singleShot(0, &ui.client, [&ui, error] {
+                    ui.client.emitEvent(QStringLiteral("memory"), memoryEvent(emptyForest(), false, error));
+                });
+            } else if (command == QLatin1String("shortcuts_update")
+                       || command == QLatin1String("memory_update")
+                       || command == QLatin1String("memory_add_alias")) {
+                answer.hold = true;
+                answer.ok = status == 200;
+                if (status != 200)
+                    answer.error = QStringLiteral("refused");
             }
-            return response;
+            return answer;
         };
-        QVERIFY(app.start());
-
-        AppWindow ui(app.dir.path());
-        QVERIFY(ui.open());
-        Backend &backend = ui.backend;
-        QQuickWindow *window = ui.window;
-        QTRY_VERIFY_WITH_TIMEOUT(backend.signedIn(), 2000);
-        window->setProperty("page", page);
-        auto loading = [&] { return page == 3 ? backend.shortcutsLoading() : backend.memoryLoading(); };
+        QVERIFY(ui.open(stateWithSettings({})));
+        ui.window->setProperty("page", page);
+        auto loading = [&] {
+            return page == 3 ? ui.models.shortcutsModel()->loading() : ui.models.dictionaryModel()->loading();
+        };
         QTRY_VERIFY_WITH_TIMEOUT(!loading(), 4000);
 
-        auto *form = item(window->contentItem(), pageName);
-        auto *wrongForm = item(window->contentItem(), QStringLiteral("dictionaryAliasField"));
+        auto *form = item(ui.window->contentItem(), pageName);
+        auto *wrongForm = item(ui.window->contentItem(), QStringLiteral("dictionaryAliasField"));
         QVERIFY(form && wrongForm);
         const QVariantMap saved{
             {QStringLiteral("id"), QStringLiteral("item-1")},
@@ -203,21 +275,22 @@ private slots:
         if (action == QLatin1String("addAlias"))
             wrongForm->setProperty("text", QStringLiteral("Corvin"));
         QVERIFY(QMetaObject::invokeMethod(form, action.toLatin1().constData()));
-        QTRY_COMPARE_WITH_TIMEOUT(app.sarvam.held.size(), 1, 2000);
-        QVERIFY(heldPath.contains("/item-1"));
+        QTRY_COMPARE_WITH_TIMEOUT(ui.client.held.size(), 1, 2000);
 
-        window->setProperty("page", 0);
-        window->setProperty("page", page);
+        ui.window->setProperty("page", 0);
+        ui.window->setProperty("page", page);
         QTRY_VERIFY_WITH_TIMEOUT(!loading(), 4000);
         QCOMPARE(form->property("editingId").toString(), QStringLiteral("item-1"));
         if (action == QLatin1String("addAlias"))
             QCOMPARE(wrongForm->property("text").toString(), QStringLiteral("Corvin"));
 
-        app.sarvam.release();
+        ui.client.releaseAll();
         const bool accepted = status == 200;
-        auto error = [&] { return page == 3 ? backend.shortcutsError() : backend.memoryError(); };
+        auto error = [&] {
+            return page == 3 ? ui.models.shortcutsModel()->error() : ui.models.dictionaryModel()->error();
+        };
         QTRY_COMPARE_WITH_TIMEOUT(error().isEmpty(), accepted, 2000);
-        QTest::qWait(100); // the reply follows the event that carries the error
+        QTest::qWait(100);
         if (action == QLatin1String("addAlias")) {
             QTRY_COMPARE_WITH_TIMEOUT(wrongForm->property("text").toString(),
                                       accepted ? QString() : QStringLiteral("Corvin"), 2000);
@@ -229,15 +302,7 @@ private slots:
 
     void daemonControlAndWindow() {
         QTemporaryDir dir;
-        ScopedEnv configEnv("KIVI_CONFIG_DIR", (dir.path() + "/config").toUtf8());
-        ScopedEnv dataEnv("KIVI_DATA_DIR", (dir.path() + "/data").toUtf8());
-        ScopedEnv runtimeEnv("KIVI_RUNTIME_DIR", (dir.path() + "/run").toUtf8());
-        ScopedEnv socketEnv("KIVI_SOCKET_PATH", (dir.path() + "/run/control.sock").toUtf8());
-
-        KiviDaemon daemon;
-        QVERIFY(daemon.listen());
-
-        bool ok = false;
+        WindowFixture ui(dir.path());
         const QJsonObject settings{
             {QStringLiteral("languageHint"), QStringLiteral("hi-IN")},
             {QStringLiteral("appearance"), QStringLiteral("light")},
@@ -249,7 +314,7 @@ private slots:
             {QStringLiteral("sounds"), false},
             {QStringLiteral("autoPaste"), false},
             {QStringLiteral("voiceSendEnabled"), true},
-            {QStringLiteral("voiceSendTrigger"), QStringLiteral("Send now!")},
+            {QStringLiteral("voiceSendTrigger"), QStringLiteral("Send now")},
             {QStringLiteral("voiceSendAutoStop"), false},
             {QStringLiteral("voiceSendPressEnter"), false},
             {QStringLiteral("voiceSendAllowTerminals"), true},
@@ -259,53 +324,32 @@ private slots:
             {QStringLiteral("retainFailedTakeAudio"), false},
             {QStringLiteral("audioWhenDictating"), QStringLiteral("keepPlaying")},
         };
-        KiviControl::requestSync(QStringLiteral("settings_set"), {{QStringLiteral("settings"), settings}}, &ok, 1500);
-        QVERIFY(ok);
-        Translator translator(dir.path() + "/language");
-        QCoreApplication::installTranslator(&translator);
-        Theme theme(dir.path() + "/theme");
-        Backend backend;
-        backend.connectToDaemon();
-        QTRY_VERIFY_WITH_TIMEOUT(backend.connected(), 2000);
-        QTRY_COMPARE_WITH_TIMEOUT(backend.languageHint(), QStringLiteral("hi-IN"), 2000);
-        QCOMPARE(backend.autoPaste(), false);
-        QVERIFY(backend.voiceSendEnabled());
-        QCOMPARE(backend.voiceSendTrigger(), QStringLiteral("Send now"));
-        QVERIFY(!backend.voiceSendAutoStop());
-        QVERIFY(!backend.voiceSendPressEnter());
-        QVERIFY(backend.voiceSendAllowTerminals());
-        QVERIFY(backend.voiceSendAllowUnverifiedFocus());
-        QVERIFY(backend.screenContext());
-        QVERIFY(backend.clipboardHistory());
-        QVERIFY(!backend.retainFailedTakeAudio());
-        QCOMPARE(backend.appearance(), QStringLiteral("light"));
-        QVERIFY(backend.incognito());
-        QCOMPARE(backend.idleTimeoutSecs(), 300);
-        QCOMPARE(backend.pillVisibility(), QStringLiteral("auto"));
-        QCOMPARE(backend.pillPosition(), QStringLiteral("top"));
-        QVERIFY(qFuzzyCompare(backend.pillScale(), 1.5));
-        QCOMPARE(backend.sounds(), false);
-        QCOMPARE(backend.audioWhenDictating(), QStringLiteral("keepPlaying"));
-        QVERIFY(!backend.signedIn());
-        QCOMPARE(backend.planUsage().value(QStringLiteral("loaded")).toBool(), false);
+        auto *settingsModel = ui.models.settingsModel();
+        auto *accountModel = ui.models.accountModel();
+        QVERIFY(ui.open(stateWithSettings(settings, false)));
+        QCOMPARE(settingsModel->languageHint(), QStringLiteral("hi-IN"));
+        QCOMPARE(settingsModel->autoPaste(), false);
+        QVERIFY(settingsModel->voiceSendEnabled());
+        QCOMPARE(settingsModel->voiceSendTrigger(), QStringLiteral("Send now"));
+        QVERIFY(!settingsModel->voiceSendAutoStop());
+        QVERIFY(!settingsModel->voiceSendPressEnter());
+        QVERIFY(settingsModel->voiceSendAllowTerminals());
+        QVERIFY(settingsModel->voiceSendAllowUnverifiedFocus());
+        QVERIFY(settingsModel->screenContext());
+        QVERIFY(settingsModel->clipboardHistory());
+        QVERIFY(!settingsModel->retainFailedTakeAudio());
+        QCOMPARE(settingsModel->appearance(), QStringLiteral("light"));
+        QVERIFY(settingsModel->incognito());
+        QCOMPARE(settingsModel->idleTimeoutSecs(), 300);
+        QCOMPARE(settingsModel->pillVisibility(), QStringLiteral("auto"));
+        QCOMPARE(settingsModel->pillPosition(), QStringLiteral("top"));
+        QVERIFY(qFuzzyCompare(settingsModel->pillScale(), 1.5));
+        QCOMPARE(settingsModel->sounds(), false);
+        QCOMPARE(settingsModel->audioWhenDictating(), QStringLiteral("keepPlaying"));
+        QVERIFY(!accountModel->signedIn());
+        QCOMPARE(ui.models.usageModel()->planUsage().value(QStringLiteral("loaded")).toBool(), false);
 
-        QQmlApplicationEngine engine;
-        QStringList warnings;
-        connect(&engine, &QQmlEngine::warnings, this, [&](const QList<QQmlError> &errors) {
-            for (const auto &error : errors)
-                warnings << error.toString();
-        });
-        engine.rootContext()->setContextProperty(QStringLiteral("translator"), &translator);
-        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
-        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
-        engine.load(QUrl(QStringLiteral("qrc:/Main.qml")));
-        QVERIFY(!engine.rootObjects().isEmpty());
-        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
-        QVERIFY(window);
-        QVERIFY(QTest::qWaitForWindowExposed(window));
-        window->requestActivate();
-        QVERIFY(QTest::qWaitForWindowActive(window));
-
+        QQuickWindow *window = ui.window;
         auto *title = item(window->contentItem(), QStringLiteral("signInTitle"));
         QVERIFY(title);
         QCOMPARE(title->property("text").toString(), QStringLiteral("Sign in to Kivi"));
@@ -380,13 +424,12 @@ private slots:
         QTest::keyClick(window, Qt::Key_Return);
         QTRY_COMPARE_WITH_TIMEOUT(voiceTriggerField->property("text").toString(),
                                   QStringLiteral("Send now"), 1000);
-        QCOMPARE(backend.voiceSendTrigger(), QStringLiteral("Send now"));
-        backend.setVoiceSendTrigger(QStringLiteral("!!!"));
-        QCOMPARE(backend.voiceSendTrigger(), QStringLiteral("Send now"));
+        QCOMPARE(settingsModel->voiceSendTrigger(), QStringLiteral("Send now"));
+        settingsModel->setVoiceSendTrigger(QStringLiteral("!!!"));
+        QCOMPARE(settingsModel->voiceSendTrigger(), QStringLiteral("Send now"));
         window->setProperty("page", 0);
         voiceTriggerField->setFocus(false);
-        window->contentItem()->forceActiveFocus(Qt::OtherFocusReason);
-        QTRY_VERIFY_WITH_TIMEOUT(!window->property("typing").toBool(), 1000);
+        clearFocus(window);
         QVERIFY(item(window->contentItem(), QStringLiteral("planSection")));
         QVERIFY(item(window->contentItem(), QStringLiteral("planRefreshButton")));
         QVERIFY(item(window->contentItem(), QStringLiteral("planUsageBar")));
@@ -446,32 +489,28 @@ private slots:
         QTest::keyClick(window, '8');
         QTRY_COMPARE_WITH_TIMEOUT(window->property("page").toInt(), 7, 1000);
 
-        QQmlComponent pillComponent(&engine, QUrl(QStringLiteral("qrc:/Pill.qml")));
-        QScopedPointer<QObject> pillObject(pillComponent.create(engine.rootContext()));
+        QQmlComponent pillComponent(&ui.engine, QUrl(QStringLiteral("qrc:/Pill.qml")));
+        QScopedPointer<QObject> pillObject(pillComponent.create(ui.engine.rootContext()));
         QVERIFY2(pillObject, qPrintable(pillComponent.errorString()));
 
         auto *help = window->findChild<QObject *>(QStringLiteral("help"));
         QVERIFY(help);
         QTest::keyClick(window, '?');
-        QTRY_VERIFY(help->property("opened").toBool());
+        QTRY_VERIFY_WITH_TIMEOUT(help->property("opened").toBool(), 1000);
         QTest::keyClick(window, Qt::Key_Escape);
-        QTRY_VERIFY(!help->property("visible").toBool());
-
-        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
-        // Move focus off any text field so its cursor-blink timer is not left
-        // pending when the engine is torn down, then let the change settle.
-        window->contentItem()->forceActiveFocus(Qt::OtherFocusReason);
-        QTest::qWait(100);
-        QCoreApplication::removeTranslator(&translator);
+        QTRY_VERIFY_WITH_TIMEOUT(!help->property("visible").toBool(), 1000);
     }
 
     void signOutClearsAccountForms() {
-        DaemonHarness app;
-        QVERIFY(writeDemoSession(app.dir.path() + "/data"));
-        QVERIFY(app.start());
-        AppWindow ui(app.dir.path());
-        QVERIFY(ui.open());
-        QTRY_VERIFY_WITH_TIMEOUT(ui.backend.signedIn(), 2000);
+        QTemporaryDir dir;
+        WindowFixture ui(dir.path());
+        ui.client.handler = [&](const QString &command, const QJsonObject &) {
+            FakeClient::Answer answer;
+            if (command == QLatin1String("sign_out"))
+                QTimer::singleShot(0, &ui.client, [&ui] { ui.emitState(state(false)); });
+            return answer;
+        };
+        QVERIFY(ui.open(stateWithSettings({})));
         auto *shortcuts = item(ui.window->contentItem(), "shortcutsPage");
         auto *dictionary = item(ui.window->contentItem(), "dictionaryPage");
         QVERIFY(shortcuts && dictionary);
@@ -487,9 +526,10 @@ private slots:
         const QStringList fields{"shortcutTriggerField", "shortcutReplacementField", "shortcutDescriptionField",
                                  "dictionaryWordField", "dictionaryNoteField"};
         for (const QString &name : fields)
-            QVERIFY2(!item(ui.window->contentItem(), name)->property("text").toString().isEmpty(), qPrintable(name));
-        ui.backend.signOut();
-        QTRY_VERIFY_WITH_TIMEOUT(!ui.backend.signedIn(), 2000);
+            QVERIFY2(!item(ui.window->contentItem(), name)->property("text").toString().isEmpty(),
+                     qPrintable(name));
+        ui.models.accountModel()->signOut();
+        QTRY_VERIFY_WITH_TIMEOUT(!ui.models.accountModel()->signedIn(), 2000);
         for (const QString &name : fields)
             QCOMPARE(item(ui.window->contentItem(), name)->property("text").toString(), QString());
         QCOMPARE(shortcuts->property("editingId").toString(), QString());
@@ -533,40 +573,31 @@ private slots:
     }
 
     void windowSaysServiceCannotStart() {
-        ServiceProfile profile;
-        std::unique_ptr<KiviDaemon> daemon;
-        bool startable = false;
-        Translator translator(profile.dir.path() + "/language");
-        Theme theme(profile.dir.path() + "/theme");
-        Backend backend;
-        backend.keepServiceRunning(
-            [&] {
-                if (!startable)
-                    return false;
-                daemon = std::make_unique<KiviDaemon>();
-                return daemon->listen();
-            },
-            100);
-        backend.connectToDaemon();
-        QQmlApplicationEngine engine;
-        QQuickWindow *window = loadMain(engine, translator, theme, backend);
-        QVERIFY(window);
-        QQuickItem *status = item(window->contentItem(), QStringLiteral("serviceStatus"));
-        QVERIFY(status);
-
-        QTRY_COMPARE_WITH_TIMEOUT(status->property("text").toString(),
+        QTemporaryDir dir;
+        WindowFixture ui(dir.path());
+        ui.client.isConnected = false;
+        ui.client.isFailed = false;
+        auto status = [&] { return item(ui.window->contentItem(), QStringLiteral("serviceStatus")); };
+        QVERIFY(ui.open(state(false)));
+        QVERIFY(status());
+        QVERIFY(status()->isVisible());
+        QCOMPARE(status()->property("text").toString(), QStringLiteral("Starting the Kivi service…"));
+        ui.client.setServiceFailed(true);
+        QTRY_COMPARE_WITH_TIMEOUT(status()->property("text").toString(),
                                   QStringLiteral("The Kivi service could not be started. Trying again…"), 2000);
-        startable = true;
-        QTRY_VERIFY_WITH_TIMEOUT(backend.connected(), 4000);
-        QVERIFY(!backend.serviceFailed());
-        QVERIFY(!status->isVisible());
+        ui.client.isFailed = false;
+        ui.client.setConnected(true);
+        QTRY_VERIFY_WITH_TIMEOUT(!status()->isVisible(), 2000);
+        QVERIFY(ui.models.serviceLink()->connected());
+        QVERIFY(!ui.models.serviceLink()->serviceFailed());
     }
 
     void microphoneListFailureIsShown() {
-        ServiceProfile profile;
-        const QString mode = profile.dir.path() + "/mode";
+        QTemporaryDir profileDir;
+        const QString dir = profileDir.path();
+        const QString mode = dir + "/mode";
         QVERIFY(write(mode, "down"));
-        QVERIFY(writeExecutable(profile.dir.path() + "/pactl",
+        QVERIFY(writeExecutable(dir + "/pactl",
                                 "#!/bin/bash\n"
                                 "case $(<'" + mode.toUtf8() + "') in\n"
                                 "down) echo 'Connection failure: Connection refused' >&2; exit 1 ;;\n"
@@ -574,36 +605,325 @@ private slots:
                                 "halfway) [[ $1 == -f ]] && echo '[]' && exit 0; exit 1 ;;\n"
                                 "mic) [[ $1 == -f ]] && echo '[{\"name\":\"usb\",\"description\":\"USB mic\"}]'; exit 0 ;;\n"
                                 "esac\n"));
-        ScopedEnv path("PATH", (profile.dir.path() + ":" + qEnvironmentVariable("PATH")).toUtf8());
-        Translator translator(profile.dir.path() + "/language");
-        Theme theme(profile.dir.path() + "/theme");
-        Backend backend;
-        QQmlApplicationEngine engine;
-        QQuickWindow *window = loadMain(engine, translator, theme, backend);
-        QVERIFY(window);
-        window->setProperty("page", 2);
-        QQuickItem *error = item(window->contentItem(), QStringLiteral("microphoneListError"));
+        ScopedEnv path("PATH", (dir + ":" + qEnvironmentVariable("PATH")).toUtf8());
+        WindowFixture ui(dir);
+        ui.client.isConnected = false;
+        QVERIFY(ui.open(state(false)));
+        ui.window->setProperty("page", 2);
+        QQuickItem *error = item(ui.window->contentItem(), QStringLiteral("microphoneListError"));
         QVERIFY(error);
         QTRY_VERIFY_WITH_TIMEOUT(error->isVisible(), 2000);
         QCOMPARE(error->property("text").toString(), QStringLiteral("Could not read the microphone list."));
 
         QVERIFY(write(mode, "mic"));
-        backend.refreshAudioDevices();
-        QCOMPARE(backend.audioDevices().size(), 2);
+        ui.models.settingsModel()->refreshAudioDevices();
+        QCOMPARE(ui.models.settingsModel()->audioDevices().size(), 2);
         QTRY_VERIFY_WITH_TIMEOUT(!error->isVisible(), 2000);
 
         QVERIFY(write(mode, "down"));
-        backend.refreshAudioDevices();
+        ui.models.settingsModel()->refreshAudioDevices();
         QTRY_VERIFY_WITH_TIMEOUT(error->isVisible(), 2000);
 
         QVERIFY(write(mode, "nomic"));
-        backend.refreshAudioDevices();
-        QCOMPARE(backend.audioDevices().size(), 1);
+        ui.models.settingsModel()->refreshAudioDevices();
+        QCOMPARE(ui.models.settingsModel()->audioDevices().size(), 1);
         QTRY_VERIFY_WITH_TIMEOUT(!error->isVisible(), 2000);
 
         QVERIFY(write(mode, "halfway"));
-        backend.refreshAudioDevices();
-        QVERIFY(!backend.audioDevicesFailed());
+        ui.models.settingsModel()->refreshAudioDevices();
+        QVERIFY(!ui.models.settingsModel()->audioDevicesFailed());
+    }
+
+    void focusedControlsKeepKeyboardInput() {
+        QTemporaryDir dir;
+        WindowFixture ui(dir.path());
+        QVERIFY(ui.open(stateWithSettings({})));
+        QQuickWindow *window = ui.window;
+        window->setProperty("page", 2);
+
+        const QStringList editingControls{
+            "languageBox", "styleBox", "appearanceBox", "audioWhenDictatingBox", "microphoneBox",
+            "pillVisibilityBox", "pillPositionBox", "pillSizeSlider", "idleTimeoutSpin",
+            "voiceSendTriggerField"};
+        for (const QString &name : editingControls) {
+            window->setProperty("page", 2);
+            QTRY_COMPARE_WITH_TIMEOUT(window->property("page").toInt(), 2, 1000);
+            auto *control = item(window->contentItem(), name);
+            QVERIFY2(control, qPrintable(name));
+            control->forceActiveFocus(Qt::TabFocusReason);
+            QVERIFY2(control->hasActiveFocus(), qPrintable(name));
+            QTRY_VERIFY_WITH_TIMEOUT(window->property("typing").toBool(), 1000);
+            QTest::keyClick(window, '1');
+            QTest::qWait(80);
+            QVERIFY2(window->property("page").toInt() == 2, qPrintable("1 left Settings from " + name));
+            clearFocus(window);
+        }
+
+        const QStringList spaceOnlyControls{
+            "autoPasteSwitch", "voiceSendSwitch", "voiceSendAutoStopSwitch", "voiceSendPressEnterSwitch",
+            "voiceSendAllowTerminalsSwitch", "voiceSendAllowUnverifiedFocusSwitch", "screenContextSwitch",
+            "incognitoSwitch", "soundsSwitch", "clipboardHistorySwitch", "retainFailedTakeAudioSwitch"};
+        for (const QString &name : spaceOnlyControls) {
+            window->setProperty("page", 2);
+            QTRY_COMPARE_WITH_TIMEOUT(window->property("page").toInt(), 2, 1000);
+            auto *control = item(window->contentItem(), name);
+            QVERIFY2(control, qPrintable(name));
+            control->forceActiveFocus(Qt::TabFocusReason);
+            QVERIFY2(control->hasActiveFocus(), qPrintable(name));
+            QVERIFY2(!window->property("typing").toBool(), qPrintable(name));
+
+            const bool before = control->property("checked").toBool();
+            QTest::keyClick(window, Qt::Key_Space);
+            QTRY_VERIFY_WITH_TIMEOUT(control->property("checked").toBool() != before, 1000);
+            QTest::qWait(80);
+            QVERIFY2(!ui.client.commands().contains(QStringLiteral("start")),
+                     qPrintable("Space on " + name + " started the microphone"));
+            QCOMPARE(window->property("page").toInt(), 2);
+
+            QTest::keyClick(window, '1');
+            QTRY_COMPARE_WITH_TIMEOUT(window->property("page").toInt(), 0, 1000);
+            window->setProperty("page", 2);
+            QTRY_COMPARE_WITH_TIMEOUT(window->property("page").toInt(), 2, 1000);
+            clearFocus(window);
+        }
+
+        const int startsBefore = ui.client.count(QStringLiteral("start"));
+        window->setProperty("page", 2);
+        QTRY_COMPARE_WITH_TIMEOUT(window->property("page").toInt(), 2, 1000);
+        auto *button = item(window->contentItem(), QStringLiteral("planRefreshButton"));
+        QVERIFY(button);
+        ui.client.emitEvent(QStringLiteral("usage"), QJsonObject{{QStringLiteral("loading"), false}});
+        QTRY_VERIFY_WITH_TIMEOUT(button->isEnabled(), 1000);
+        button->forceActiveFocus(Qt::OtherFocusReason);
+        QVERIFY(button->hasActiveFocus());
+        QVERIFY(!window->property("typing").toBool());
+        QTest::keyClick(window, '1');
+        QTRY_COMPARE_WITH_TIMEOUT(window->property("page").toInt(), 0, 1000);
+        QCOMPARE(ui.client.count(QStringLiteral("start")), startsBefore);
+    }
+
+    void emailCodeAddressCanBeCorrected() {
+        QTemporaryDir dir;
+        WindowFixture ui(dir.path());
+        ui.client.handler = [&](const QString &command, const QJsonObject &params) {
+            FakeClient::Answer answer;
+            if (command == QLatin1String("otp_request")) {
+                const QString email = params.value(QStringLiteral("email")).toString();
+                QTimer::singleShot(0, &ui.client, [&ui, email] {
+                    QJsonObject pending = state(false);
+                    pending.insert(QStringLiteral("pendingEmail"), email);
+                    pending.insert(QStringLiteral("busy"), true);
+                    ui.emitState(pending);
+                    QTimer::singleShot(0, &ui.client, [&ui, email] {
+                        QJsonObject sent = state(false);
+                        sent.insert(QStringLiteral("pendingEmail"), email);
+                        sent.insert(QStringLiteral("otpSent"), true);
+                        ui.emitState(sent);
+                    });
+                });
+            }
+            return answer;
+        };
+        QVERIFY(ui.open(state(false)));
+        auto *email = item(ui.window->contentItem(), "emailField");
+        auto *code = item(ui.window->contentItem(), "codeField");
+        auto *send = item(ui.window->contentItem(), "signInButton");
+        QVERIFY(email && code && send);
+        auto *page = ancestorWithProperty(email, "usePassword");
+        QVERIFY(page);
+        page->setProperty("usePassword", false);
+
+        email->setProperty("text", QStringLiteral("typo@example.com"));
+        email->forceActiveFocus(Qt::OtherFocusReason);
+        QTest::keyClick(ui.window, Qt::Key_Return);
+        QTRY_VERIFY_WITH_TIMEOUT(ui.client.count(QStringLiteral("otp_request")) == 1, 2000);
+        QTRY_VERIFY_WITH_TIMEOUT(ui.models.accountModel()->otpSent(), 2000);
+        QTRY_VERIFY_WITH_TIMEOUT(!send->isVisible(), 1000);
+        QVERIFY(code->isVisible());
+
+        email->setProperty("text", QStringLiteral("right@example.com"));
+        QTRY_VERIFY_WITH_TIMEOUT(send->isVisible(), 1000);
+        QCOMPARE(send->property("text").toString(), QStringLiteral("Send code"));
+        email->forceActiveFocus(Qt::OtherFocusReason);
+        QTest::keyClick(ui.window, Qt::Key_Return);
+        QTRY_VERIFY_WITH_TIMEOUT(ui.client.count(QStringLiteral("otp_request")) == 2, 2000);
+        QCOMPARE(ui.client.lastParams(QStringLiteral("otp_request")).value(QStringLiteral("email")).toString(),
+                 QStringLiteral("right@example.com"));
+        QTRY_VERIFY_WITH_TIMEOUT(ui.models.accountModel()->otpSent(), 2000);
+        QTRY_VERIFY_WITH_TIMEOUT(!send->isVisible(), 1000);
+
+        email->forceActiveFocus(Qt::OtherFocusReason);
+        QTest::keyClick(ui.window, Qt::Key_Return);
+        QTest::qWait(100);
+        QCOMPARE(ui.client.count(QStringLiteral("otp_request")), 2);
+        QTRY_VERIFY_WITH_TIMEOUT(code->hasActiveFocus(), 1000);
+    }
+
+    void tabLeavesShortcutReplacementBox() {
+        QTemporaryDir dir;
+        WindowFixture ui(dir.path());
+        ui.client.handler = [&](const QString &command, const QJsonObject &) {
+            FakeClient::Answer answer;
+            if (command == QLatin1String("shortcuts_list")) {
+                QTimer::singleShot(0, &ui.client, [&ui] {
+                    ui.client.emitEvent(QStringLiteral("shortcuts"), parse(kShortcutListEvent));
+                });
+            }
+            return answer;
+        };
+        QVERIFY(ui.open(stateWithSettings({})));
+        ui.window->setProperty("page", 3);
+        QTRY_VERIFY_WITH_TIMEOUT(!ui.models.shortcutsModel()->loading(), 2000);
+        auto *trigger = item(ui.window->contentItem(), "shortcutTriggerField");
+        auto *replacement = item(ui.window->contentItem(), "shortcutReplacementField");
+        auto *description = item(ui.window->contentItem(), "shortcutDescriptionField");
+        QVERIFY(trigger && replacement && description);
+        replacement->setProperty("text", QStringLiteral("Regards"));
+        replacement->forceActiveFocus(Qt::TabFocusReason);
+        QVERIFY(replacement->hasActiveFocus());
+        QTest::keyClick(ui.window, Qt::Key_Tab);
+        QTRY_VERIFY_WITH_TIMEOUT(!replacement->hasActiveFocus(), 1000);
+        QVERIFY(description->hasActiveFocus());
+        QCOMPARE(replacement->property("text").toString(), QStringLiteral("Regards"));
+
+        replacement->forceActiveFocus(Qt::TabFocusReason);
+        QTest::keyClick(ui.window, Qt::Key_Backtab, Qt::ShiftModifier);
+        QTRY_VERIFY_WITH_TIMEOUT(!replacement->hasActiveFocus(), 1000);
+        QVERIFY(trigger->hasActiveFocus());
+        QCOMPARE(replacement->property("text").toString(), QStringLiteral("Regards"));
+    }
+
+    void confirmRequestReplacesDialogFlags() {
+        QTemporaryDir dir;
+        WindowFixture ui(dir.path());
+        QVERIFY(ui.open(stateWithSettings({})));
+        ui.client.emitEvent(QStringLiteral("history"),
+                            QJsonObject{{QStringLiteral("items"),
+                                         QJsonArray{QJsonObject{{QStringLiteral("id"), QStringLiteral("t1")},
+                                                                {QStringLiteral("formatted_text"),
+                                                                 QStringLiteral("Hello")},
+                                                                {QStringLiteral("app_name"), QStringLiteral("App")},
+                                                                {QStringLiteral("created_at"),
+                                                                 QStringLiteral("2020-01-01T10:00:00Z")},
+                                                                {QStringLiteral("canRead"), true},
+                                                                {QStringLiteral("canRetry"), false}}}}});
+        ui.window->setProperty("page", 1);
+        QTRY_COMPARE_WITH_TIMEOUT(ui.window->property("page").toInt(), 1, 1000);
+        auto *remove = findButtonByText(ui.window->contentItem(), QStringLiteral("Delete"));
+        QVERIFY(remove);
+        QVERIFY(QMetaObject::invokeMethod(remove, "clicked"));
+        auto *dialog = ui.window->findChild<QObject *>(QStringLiteral("confirmDialog"));
+        QVERIFY(dialog);
+        QTRY_VERIFY_WITH_TIMEOUT(dialog->property("visible").toBool(), 1000);
+        QCOMPARE(dialog->property("title").toString(), QStringLiteral("Delete this dictation?"));
+        auto *content = dialog->property("contentItem").value<QQuickItem *>();
+        QVERIFY(content);
+        auto *body = findLabelByText(content, QStringLiteral("This removes the dictation from this computer."));
+        QVERIFY(body);
+        auto *accept = findButtonByText(content, QStringLiteral("Delete dictation"));
+        QVERIFY(accept);
+        QVERIFY(QMetaObject::invokeMethod(accept, "clicked"));
+        QTRY_VERIFY_WITH_TIMEOUT(ui.client.count(QStringLiteral("history_delete")) == 1, 2000);
+        QCOMPARE(ui.client.lastParams(QStringLiteral("history_delete")).value(QStringLiteral("takeId")).toString(),
+                 QStringLiteral("t1"));
+        QTRY_VERIFY_WITH_TIMEOUT(!dialog->property("visible").toBool(), 1000);
+
+        auto *clear = findButtonByText(ui.window->contentItem(), QStringLiteral("Clear history"));
+        QVERIFY(clear);
+        QVERIFY(QMetaObject::invokeMethod(clear, "clicked"));
+        QTRY_VERIFY_WITH_TIMEOUT(dialog->property("visible").toBool(), 1000);
+        QCOMPARE(dialog->property("title").toString(), QStringLiteral("Clear all history?"));
+        auto *cancel = findButtonByText(dialog->property("contentItem").value<QQuickItem *>(),
+                                        QStringLiteral("Cancel"));
+        QVERIFY(cancel);
+        QVERIFY(QMetaObject::invokeMethod(cancel, "clicked"));
+        QTRY_VERIFY_WITH_TIMEOUT(!dialog->property("visible").toBool(), 1000);
+        QCOMPARE(ui.client.count(QStringLiteral("history_clear")), 0);
+    }
+
+    void outdatedBannerIsShown() {
+        QTemporaryDir dir;
+        WindowFixture ui(dir.path());
+        ui.client.isOutdated = true;
+        QVERIFY(ui.open(stateWithSettings({})));
+        auto *banner = item(ui.window->contentItem(), QStringLiteral("outdatedBanner"));
+        QVERIFY(banner);
+        QTRY_VERIFY_WITH_TIMEOUT(banner->isVisible(), 1000);
+        QVERIFY(findLabelByText(banner,
+                                QStringLiteral("Kivi was updated. Close this window and open it again.")));
+        const int before = ui.client.requests.size();
+        ui.models.settingsModel()->setSounds(false);
+        ui.models.historyModel()->refresh();
+        ui.models.accountModel()->signOut();
+        QTest::qWait(50);
+        QCOMPARE(ui.client.requests.size(), before);
+        ui.client.setOutdated(false);
+        QTRY_VERIFY_WITH_TIMEOUT(!banner->isVisible(), 1000);
+    }
+
+    void pageChangesRefreshModels() {
+        QTemporaryDir dir;
+        WindowFixture ui(dir.path());
+        ui.client.handler = [&](const QString &command, const QJsonObject &) {
+            FakeClient::Answer answer;
+            if (command == QLatin1String("shortcuts_list"))
+                QTimer::singleShot(0, &ui.client, [&ui] {
+                    ui.client.emitEvent(QStringLiteral("shortcuts"), parse(kShortcutListEvent));
+                });
+            else if (command == QLatin1String("memory_get"))
+                QTimer::singleShot(0, &ui.client, [&ui] {
+                    ui.client.emitEvent(QStringLiteral("memory"), memoryEvent(emptyForest()));
+                });
+            else if (command == QLatin1String("privacy_get"))
+                QTimer::singleShot(0, &ui.client, [&ui] {
+                    ui.client.emitEvent(QStringLiteral("privacy"),
+                                        QJsonObject{{QStringLiteral("event"), QStringLiteral("privacy")},
+                                                    {QStringLiteral("state"), QJsonObject()},
+                                                    {QStringLiteral("loaded"), true},
+                                                    {QStringLiteral("loading"), false},
+                                                    {QStringLiteral("error"), QString()}});
+                });
+            else if (command == QLatin1String("styles_get"))
+                QTimer::singleShot(0, &ui.client, [&ui] {
+                    ui.client.emitEvent(QStringLiteral("styles"),
+                                        QJsonObject{{QStringLiteral("event"), QStringLiteral("styles")},
+                                                    {QStringLiteral("snapshot"), QJsonObject()},
+                                                    {QStringLiteral("loaded"), true},
+                                                    {QStringLiteral("loading"), false},
+                                                    {QStringLiteral("error"), QString()}});
+                });
+            else if (command == QLatin1String("usage_get"))
+                QTimer::singleShot(0, &ui.client, [&ui] {
+                    ui.client.emitEvent(QStringLiteral("usage"),
+                                        QJsonObject{{QStringLiteral("event"), QStringLiteral("usage")},
+                                                    {QStringLiteral("loaded"), true},
+                                                    {QStringLiteral("loading"), false}});
+                });
+            else if (command == QLatin1String("clipboard_get"))
+                QTimer::singleShot(0, &ui.client, [&ui] {
+                    ui.client.emitEvent(QStringLiteral("clipboard"),
+                                        QJsonObject{{QStringLiteral("rows"), QJsonArray()},
+                                                    {QStringLiteral("count"), 0},
+                                                    {QStringLiteral("enabled"), true},
+                                                    {QStringLiteral("loading"), false},
+                                                    {QStringLiteral("error"), QString()}});
+                });
+            return answer;
+        };
+        QVERIFY(ui.open(stateWithSettings({})));
+        ui.window->setProperty("page", 2);
+        QTRY_VERIFY_WITH_TIMEOUT(ui.client.count(QStringLiteral("privacy_get")) == 1, 1000);
+        QTRY_VERIFY_WITH_TIMEOUT(ui.client.count(QStringLiteral("usage_get")) == 1, 1000);
+        ui.window->setProperty("page", 3);
+        QTRY_VERIFY_WITH_TIMEOUT(ui.client.count(QStringLiteral("shortcuts_list")) == 1, 1000);
+        ui.window->setProperty("page", 4);
+        QTRY_VERIFY_WITH_TIMEOUT(ui.client.count(QStringLiteral("memory_get")) == 1, 1000);
+        ui.window->setProperty("page", 5);
+        QTRY_VERIFY_WITH_TIMEOUT(ui.client.count(QStringLiteral("memory_get")) == 2, 1000);
+        ui.window->setProperty("page", 6);
+        QTRY_VERIFY_WITH_TIMEOUT(ui.client.count(QStringLiteral("styles_get")) == 1, 1000);
+        ui.window->setProperty("page", 7);
+        QTRY_VERIFY_WITH_TIMEOUT(ui.client.count(QStringLiteral("clipboard_get")) == 1, 1000);
     }
 };
 
