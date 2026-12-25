@@ -1,5 +1,6 @@
 #include "desktop/x11/keys.h"
 
+#include "core/timings.h"
 #include "desktop/loop.h"
 
 #include <cstdlib>
@@ -12,9 +13,6 @@
 namespace kivi::desktop {
 
 namespace {
-
-// How long apps get to read a keyboard mapping changed for one key.
-constexpr int kRemapSettleMs = 30;
 
 class XtestKeys : public KeySender {
 public:
@@ -87,7 +85,7 @@ private:
             const xcb_keysym_t both[2] = {keysym, keysym};
             xcb_change_keyboard_mapping(m_x.get(), 1, key, 2, both);
             m_x.sync();
-            serveFor(kRemapSettleMs);
+            serveFor(Kivi::kTimings.desktop.x11RemapSettle);
         }
         const xcb_keycode_t controlKey = find(symbols, XK_Control_L);
         const xcb_keycode_t shiftKey = find(symbols, XK_Shift_L);
@@ -107,7 +105,7 @@ private:
             send(XCB_KEY_RELEASE, controlKey);
         m_x.sync();
         if (remapped) {
-            serveFor(kRemapSettleMs);
+            serveFor(Kivi::kTimings.desktop.x11RemapSettle);
             const xcb_keysym_t none[2] = {XCB_NO_SYMBOL, XCB_NO_SYMBOL};
             xcb_change_keyboard_mapping(m_x.get(), 1, key, 2, none);
             m_x.flush();

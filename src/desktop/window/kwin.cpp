@@ -1,5 +1,6 @@
 #include "desktop/window/compositors.h"
 
+#include "core/timings.h"
 #include "desktop/loop.h"
 
 #include <QCoreApplication>
@@ -13,8 +14,6 @@
 namespace kivi::desktop {
 
 namespace {
-
-constexpr int kBusMs = 500;
 
 // Receives what the script reports. Only KWin may report.
 class KWinReport : public QObject {
@@ -59,7 +58,7 @@ public:
     ~KWinTracker() override {
         QDBusInterface scripting(QStringLiteral("org.kde.KWin"), QStringLiteral("/Scripting"),
                                  QStringLiteral("org.kde.kwin.Scripting"));
-        scripting.setTimeout(kBusMs);
+        scripting.setTimeout(Kivi::kTimings.desktop.kwinReply);
         scripting.call(QStringLiteral("unloadScript"), m_plugin);
         QDBusConnection::sessionBus().unregisterObject(QStringLiteral("/io/github/prathamdby/kivi/Window"));
     }
@@ -79,7 +78,7 @@ public:
         m_plugin = QStringLiteral("kivi-window-%1").arg(QCoreApplication::applicationPid());
         QDBusInterface scripting(QStringLiteral("org.kde.KWin"), QStringLiteral("/Scripting"),
                                  QStringLiteral("org.kde.kwin.Scripting"));
-        scripting.setTimeout(kBusMs);
+        scripting.setTimeout(Kivi::kTimings.desktop.kwinReply);
         scripting.call(QStringLiteral("unloadScript"), m_plugin);
         const QDBusReply<int> loaded = scripting.call(QStringLiteral("loadScript"), path, m_plugin);
         if (!loaded.isValid() || loaded.value() < 0)
@@ -87,10 +86,10 @@ public:
         QDBusInterface script(QStringLiteral("org.kde.KWin"),
                               QStringLiteral("/Scripting/Script%1").arg(loaded.value()),
                               QStringLiteral("org.kde.kwin.Script"));
-        script.setTimeout(kBusMs);
+        script.setTimeout(Kivi::kTimings.desktop.kwinReply);
         script.call(QStringLiteral("run"));
         // The first report proves that KWin runs it.
-        return waitUntil([this] { return m_report.reported; }, 2000);
+        return waitUntil([this] { return m_report.reported; }, Kivi::kTimings.desktop.kwinReport);
     }
 
     std::optional<FocusedWindow> current() override {

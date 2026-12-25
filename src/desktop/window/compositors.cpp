@@ -1,5 +1,6 @@
 #include "desktop/window/compositors.h"
 
+#include "core/timings.h"
 #include "desktop/loop.h"
 #include "desktop/window/sway_ipc.h"
 
@@ -10,12 +11,11 @@ namespace kivi::desktop {
 
 namespace {
 
-constexpr int kQueryMs = 900;
-
 class HyprlandTracker : public WindowTracker {
 public:
     std::optional<FocusedWindow> current() override {
-        const auto out = run(QStringLiteral("hyprctl"), {QStringLiteral("-j"), QStringLiteral("activewindow")}, kQueryMs);
+        const auto out = run(QStringLiteral("hyprctl"), {QStringLiteral("-j"), QStringLiteral("activewindow")},
+                             Kivi::kTimings.desktop.compositorQuery);
         if (!out)
             return std::nullopt;
         return parseHyprlandWindow(QJsonDocument::fromJson(*out).object());
@@ -27,7 +27,7 @@ class SwayTracker : public WindowTracker {
 public:
     explicit SwayTracker(QString socket) : m_socket(std::move(socket)) {}
     std::optional<FocusedWindow> current() override {
-        const auto tree = sway::query(m_socket, sway::kGetTree, kQueryMs);
+        const auto tree = sway::query(m_socket, sway::kGetTree, Kivi::kTimings.desktop.compositorQuery);
         if (!tree)
             return std::nullopt;
         return focusedInSwayTree(tree->object());
@@ -41,7 +41,9 @@ private:
 class AccessibilityTracker : public WindowTracker {
 public:
     explicit AccessibilityTracker(AccessibilityReader &reader) : m_reader(reader) {}
-    std::optional<FocusedWindow> current() override { return m_reader.activeWindow(300); }
+    std::optional<FocusedWindow> current() override {
+        return m_reader.activeWindow(Kivi::kTimings.desktop.activeWindow);
+    }
     Identity identity() const override { return Identity::NameOnly; }
 
 private:
@@ -68,8 +70,10 @@ std::optional<FocusedWindow> focusedInSwayTree(const QJsonObject &tree) {
         if (node.value(QStringLiteral("focused")).toBool() && node.contains(QStringLiteral("pid"))) {
             FocusedWindow window;
             window.appId = node.value(QStringLiteral("app_id")).toString();
-            if (window.appId.isEmpty())
-                window.appId = node.value(QStringLiteral("window_properties")).toObject().value(QStringLiteral("class")).toString();
+            if (window.appId.isEmpty()) {
+                const QJsonObject properties = node.value(QStringLiteral("window_properties")).toObject();
+                window.appId = properties.value(QStringLiteral("class")).toString();
+            }
             window.title = node.value(QStringLiteral("name")).toString();
             window.id = QString::number(node.value(QStringLiteral("id")).toInteger());
             window.pid = node.value(QStringLiteral("pid")).toInteger();

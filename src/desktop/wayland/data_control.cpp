@@ -1,5 +1,6 @@
 #include "desktop/wayland/data_control.h"
 
+#include "core/timings.h"
 #include "desktop/pipe.h"
 
 #include <ext-data-control-v1-client.h>
@@ -16,8 +17,6 @@
 namespace kivi::desktop {
 
 namespace {
-
-constexpr int kReadMs = 1000;
 
 struct Ext {
     using Manager = ext_data_control_manager_v1;
@@ -185,7 +184,7 @@ private:
         P::receive(m_offer->proxy, mime.toUtf8().constData(), fds[1]);
         m_connection.flush();
         ::close(fds[1]);
-        return readAndClose(fds[0], kReadMs, limit);
+        return readAndClose(fds[0], Kivi::kTimings.desktop.clipboardRead, limit);
     }
 
     void dropSource() {
@@ -235,7 +234,9 @@ private:
             auto *self = static_cast<DataControlClipboard *>(data);
             P::destroyDevice(self->m_device);
             self->m_device = nullptr;
-            emit self->watchFailed(Message{QT_TRANSLATE_NOOP("Desktop", "Clipboard capture stopped. Turn it off and on to retry."), {}, {}});
+            const char *stopped =
+                QT_TRANSLATE_NOOP("Desktop", "Clipboard capture stopped. Turn it off and on to retry.");
+            emit self->watchFailed(Message{stopped, {}, {}});
         };
         return listener;
     }

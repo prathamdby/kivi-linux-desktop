@@ -1,6 +1,7 @@
 #include "desktop/portal/session.h"
 
 #include "core/paths.h"
+#include "core/timings.h"
 #include "desktop/loop.h"
 #include "desktop/portal/request.h"
 #include "desktop/portal/restore_token.h"
@@ -15,12 +16,6 @@ namespace {
 
 constexpr uint kKeyboard = 1;
 constexpr uint kUntilRevoked = 2;
-constexpr int kStepMs = 5000;
-// How long the person has to answer the permission dialog.
-constexpr int kDialogMs = 60000;
-constexpr int kIdleMs = 15000;
-// The desktop reports the clipboard's owner shortly after a session starts.
-constexpr int kOwnerMs = 150;
 
 QStringList stringList(const QVariant &value) {
     if (value.metaType() != QMetaType::fromType<QDBusArgument>())
@@ -47,7 +42,7 @@ QDBusMessage closeCall(const QString &path) {
 
 Session::Session(bool wantClipboard, uint version) : m_wantClipboard(wantClipboard), m_version(version) {
     m_idle.setSingleShot(true);
-    m_idle.setInterval(kIdleMs);
+    m_idle.setInterval(Kivi::kTimings.desktop.portalIdle);
     connect(&m_idle, &QTimer::timeout, this, &Session::closeIfIdle);
     bus().connect(QLatin1String(kService), QLatin1String(kPath), QLatin1String(kClipboard),
                   QStringLiteral("SelectionOwnerChanged"), this, SLOT(ownerChanged(QDBusObjectPath, QVariantMap)));
@@ -77,7 +72,7 @@ bool Session::ensure() {
 bool Session::start() {
     const QString remoteDesktop = QLatin1String(kRemoteDesktop);
     const auto created = call(remoteDesktop, QStringLiteral("CreateSession"), {},
-                              {{QStringLiteral("session_handle_token"), token()}}, kStepMs);
+                              {{QStringLiteral("session_handle_token"), token()}}, Kivi::kTimings.desktop.portalStep);
     if (!created || !created->granted)
         return false;
     const QVariant handle = created->results.value(QStringLiteral("session_handle"));
@@ -94,7 +89,8 @@ bool Session::start() {
         if (const QString saved = savedRestoreToken(); !saved.isEmpty())
             devices.insert(QStringLiteral("restore_token"), saved);
     }
-    const auto selected = call(remoteDesktop, QStringLiteral("SelectDevices"), {object}, devices, kStepMs);
+    const auto selected = call(remoteDesktop, QStringLiteral("SelectDevices"), {object}, devices,
+                               Kivi::kTimings.desktop.portalStep);
     if (!selected || !selected->granted) {
         bus().asyncCall(closeCall(path));
         return false;
@@ -105,7 +101,8 @@ bool Session::start() {
     m_path = path;
     bus().connect(QLatin1String(kService), m_path, QStringLiteral("org.freedesktop.portal.Session"),
                   QStringLiteral("Closed"), this, SLOT(closed()));
-    const auto started = call(remoteDesktop, QStringLiteral("Start"), {object, QString()}, {}, kDialogMs);
+    const auto started = call(remoteDesktop, QStringLiteral("Start"), {object, QString()}, {},
+                              Kivi::kTimings.desktop.portalDialog);
     if (!started || !started->granted
         || !(started->results.value(QStringLiteral("devices")).toUInt() & kKeyboard)) {
         m_refused = true;
@@ -115,7 +112,7 @@ bool Session::start() {
     m_clipboardEnabled = m_wantClipboard && started->results.value(QStringLiteral("clipboard_enabled")).toBool();
     m_restorable = saveRestoreToken(started->results.value(QStringLiteral("restore_token")).toString());
     if (m_clipboardEnabled)
-        serveFor(kOwnerMs);
+        serveFor(Kivi::kTimings.desktop.portalOwner);
     return active();
 }
 

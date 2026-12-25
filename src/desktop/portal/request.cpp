@@ -1,5 +1,6 @@
 #include "desktop/portal/request.h"
 
+#include "core/timings.h"
 #include "desktop/loop.h"
 #include "desktop/targets.h"
 
@@ -12,8 +13,6 @@ namespace kivi::desktop::portal {
 
 namespace {
 
-constexpr int kCallMs = 3000;
-
 class Answer : public QObject {
     Q_OBJECT
 public:
@@ -25,8 +24,9 @@ public slots:
 
 // The reply message, serving events while it is on its way.
 QDBusMessage send(QDBusConnection connection, const QDBusMessage &message) {
-    QDBusPendingCall pending = connection.asyncCall(message, kCallMs);
-    waitUntil([&] { return pending.isFinished(); }, kCallMs + 500);
+    QDBusPendingCall pending = connection.asyncCall(message, Kivi::kTimings.desktop.portalReply);
+    const int patience = Kivi::kTimings.desktop.portalReply + Kivi::kTimings.desktop.portalReplySlack;
+    waitUntil([&] { return pending.isFinished(); }, patience);
     return pending.reply();
 }
 

@@ -1,5 +1,6 @@
 #include "desktop/portal/clipboard.h"
 
+#include "core/timings.h"
 #include "desktop/loop.h"
 #include "desktop/pipe.h"
 #include "desktop/portal/request.h"
@@ -12,8 +13,6 @@
 namespace kivi::desktop::portal {
 
 namespace {
-
-constexpr int kReadMs = 1000;
 
 bool isTextMime(const QString &mime) {
     return mime.startsWith(QLatin1String("text/plain")) || mime == QLatin1String("UTF8_STRING")
@@ -151,7 +150,7 @@ private:
         const int fd = duplicate(reply);
         if (fd < 0)
             return std::nullopt;
-        return readAndClose(fd, kReadMs, limit);
+        return readAndClose(fd, Kivi::kTimings.desktop.clipboardRead, limit);
     }
 
     void ownerChanged(const QStringList &mimes, bool ours) {

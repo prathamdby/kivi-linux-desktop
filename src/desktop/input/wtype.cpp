@@ -1,5 +1,6 @@
 #include "desktop/input/wtype.h"
 
+#include "core/timings.h"
 #include "desktop/loop.h"
 
 #include <QStandardPaths>
@@ -11,14 +12,13 @@ namespace kivi::desktop {
 
 namespace {
 
-constexpr int kWtypeMs = 1200;
-
 // wtype numbers keys from evdev code 1 in order of first use, so releasing
 // never-pressed placeholders first puts the key on its usual code, which
 // XWayland needs. GTK 3 ignores the last code, so VoidSymbol follows the key.
 // Adapted from Hex; see NOTICE.
 bool send(const QStringList &modifiers, const QString &key, int evdevCode) {
-    return run(QStringLiteral("wtype"), wtypeArguments(modifiers, key, evdevCode), kWtypeMs).has_value();
+    const QStringList arguments = wtypeArguments(modifiers, key, evdevCode);
+    return run(QStringLiteral("wtype"), arguments, Kivi::kTimings.desktop.wtypeCommand).has_value();
 }
 
 QStringList chordModifiers(bool shift) {

@@ -1,5 +1,6 @@
 #include "desktop/x11/clipboard.h"
 
+#include "core/timings.h"
 #include "desktop/loop.h"
 
 #include <QElapsedTimer>
@@ -15,10 +16,6 @@
 namespace kivi::desktop {
 
 namespace {
-
-constexpr int kReadMs = 1000;
-// A transfer the requestor stops reading is dropped after this long.
-constexpr int kStalledTransferMs = 5000;
 
 bool isTextTarget(const QByteArray &name) {
     return name.startsWith("text/plain") || name == "UTF8_STRING" || name == "STRING" || name == "TEXT";
@@ -142,7 +139,7 @@ private:
                 m_x.dispatch();
                 return m_stamped;
             },
-            kReadMs);
+            Kivi::kTimings.desktop.clipboardRead);
         return m_x.lastTime();
     }
 
@@ -173,7 +170,7 @@ private:
                 m_x.dispatch();
                 return m_read.done;
             },
-            kReadMs);
+            Kivi::kTimings.desktop.clipboardRead);
         m_read.active = false;
         if (!m_read.done || m_read.failed)
             return std::nullopt;
@@ -288,7 +285,8 @@ private:
                 if (isTextTarget(name))
                     ++m_requests;
                 if (format.data.size() > chunk()) {
-                    m_transfers.remove_if([](const Transfer &t) { return t.idle.elapsed() > kStalledTransferMs; });
+                    const int stalled = Kivi::kTimings.desktop.x11StalledTransfer;
+                    m_transfers.remove_if([stalled](const Transfer &t) { return t.idle.elapsed() > stalled; });
                     m_x.select(request.requestor, XCB_EVENT_MASK_PROPERTY_CHANGE);
                     const uint32_t size = uint32_t(format.data.size());
                     xcb_change_property(m_x.get(), XCB_PROP_MODE_REPLACE, request.requestor, property,

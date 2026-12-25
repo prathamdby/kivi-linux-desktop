@@ -1,5 +1,7 @@
 #include "desktop/loop.h"
 
+#include "core/timings.h"
+
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QProcess>
@@ -19,7 +21,7 @@ bool waitUntil(const std::function<bool()> &done, int timeoutMs) {
         // The timer bounds the sleep when no event arrives.
         QTimer wake;
         wake.setSingleShot(true);
-        wake.start(int(qMin<qint64>(left, 10)));
+        wake.start(int(qMin<qint64>(left, Kivi::kTimings.desktop.loopSlice)));
         QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents);
     }
     return true;
@@ -44,7 +46,7 @@ std::optional<QByteArray> run(const QString &program, const QStringList &argumen
     process.closeWriteChannel();
     if (!process.waitForFinished(timeoutMs)) {
         process.kill();
-        process.waitForFinished(100);
+        process.waitForFinished(Kivi::kTimings.desktop.commandKill);
         return std::nullopt;
     }
     if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0)

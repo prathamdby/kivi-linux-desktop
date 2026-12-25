@@ -54,8 +54,6 @@ constexpr int kStateSelectable = 22;
 constexpr int kStateSelected = 23;
 constexpr int kStateShowing = 25;
 constexpr int kStateVisible = 30;
-// A blocking bus call returns a little after the timeout it was given.
-constexpr int kCallSlackMs = 30;
 
 const QString kAccessible = QStringLiteral("org.a11y.atspi.Accessible");
 const QString kText = QStringLiteral("org.a11y.atspi.Text");
@@ -362,9 +360,9 @@ int leftMs(const QElapsedTimer &clock, int budgetMs) {
 }
 
 int callTimeout(int remaining) {
-    if (remaining <= kCallSlackMs)
+    if (remaining <= Kivi::kTimings.desktop.accessibilityCallSlack)
         return 0;
-    return qMin(remaining - kCallSlackMs, Kivi::kTimings.desktop.accessibilityCall);
+    return qMin(remaining - Kivi::kTimings.desktop.accessibilityCallSlack, Kivi::kTimings.desktop.accessibilityCall);
 }
 
 class Bus {
@@ -390,7 +388,7 @@ public:
             link.name.clear();
             link.address.clear();
         }
-        if (!peerListening(address, qMin(remaining, 200)))
+        if (!peerListening(address, qMin(remaining, Kivi::kTimings.desktop.accessibilityPeer)))
             return false;
         static QAtomicInt serial;
         auto attempt = std::make_shared<Attempt>();
@@ -419,7 +417,8 @@ public:
         const int wait = leftMs(m_clock, budgetMs);
         if (!link.attempt)
             return false;
-        const bool done = waitUntil([attempt = link.attempt] { return attempt->done.load(); }, qMax(0, wait - kCallSlackMs));
+        const int patience = qMax(0, wait - Kivi::kTimings.desktop.accessibilityCallSlack);
+        const bool done = waitUntil([attempt = link.attempt] { return attempt->done.load(); }, patience);
         if (!done || !link.attempt->ok.load()) {
             if (link.attempt)
                 link.attempt->abandon.store(true);
@@ -675,7 +674,7 @@ public:
             if (!scope.timedOut && !text.isNull())
                 startPoint = codePointAt(text, start);
         }
-        if (scope.timedOut || scope.left() <= kCallSlackMs)
+        if (scope.timedOut || scope.left() <= Kivi::kTimings.desktop.accessibilityCallSlack)
             return false;
         if (length == 0) {
             const Reply reply = scope.call(node->ref, kText, QStringLiteral("SetCaretOffset"), {startPoint});
@@ -735,10 +734,12 @@ private:
         }
         explicit operator bool() const { return open; }
         int left() const { return leftMs(clock, budgetMs); }
-        Reply call(const Ref &ref, const QString &interface, const QString &method, const QVariantList &arguments = {}) {
+        Reply call(const Ref &ref, const QString &interface, const QString &method,
+            const QVariantList &arguments = {}) {
             if (timedOut || left() <= 0)
                 return {};
-            Reply reply = reader->m_bus.call(reader->m_a11y, ref.service, ref.path, interface, method, arguments, left());
+            Reply reply = reader->m_bus.call(reader->m_a11y, ref.service, ref.path, interface, method, arguments,
+                left());
             if (reply.timedOut)
                 timedOut = true;
             return reply;
@@ -789,7 +790,8 @@ private:
     }
 
     QList<Ref> children(Scope &scope, const Ref &ref) {
-        const Reply countReply = scope.call(ref, kProperties, QStringLiteral("Get"), {kAccessible, QStringLiteral("ChildCount")});
+        const Reply countReply = scope.call(ref, kProperties, QStringLiteral("Get"), {kAccessible,
+            QStringLiteral("ChildCount")});
         if (scope.timedOut)
             return {};
         bool countOk = false;
@@ -813,7 +815,8 @@ private:
         if (service.isEmpty() || scope.timedOut)
             return 0;
         const Reply reply = scope.call(QStringLiteral("org.freedesktop.DBus"), QStringLiteral("/org/freedesktop/DBus"),
-                                       QStringLiteral("org.freedesktop.DBus"), QStringLiteral("GetConnectionUnixProcessID"),
+                                       QStringLiteral("org.freedesktop.DBus"),
+                                           QStringLiteral("GetConnectionUnixProcessID"),
                                        {service});
         if (!reply.ok || reply.args.isEmpty())
             return 0;
@@ -905,7 +908,8 @@ private:
             qint64 pid = 0;
             if (!appMatches(scope, app, *window, &name, &pid))
                 continue;
-            Target target = fromApp(scope, app, name, window->pid > 0 ? window->pid : pid, window->title, window->appId);
+            Target target = fromApp(scope, app, name, window->pid > 0 ? window->pid : pid, window->title,
+                window->appId);
             if (target.found)
                 return target;
         }
@@ -996,7 +1000,8 @@ private:
     }
 
     QString valueNumber(Scope &scope, const Ref &ref) {
-        const Reply reply = scope.call(ref, kProperties, QStringLiteral("Get"), {kValue, QStringLiteral("CurrentValue")});
+        const Reply reply = scope.call(ref, kProperties, QStringLiteral("Get"), {kValue,
+            QStringLiteral("CurrentValue")});
         if (!reply.ok)
             return {};
         bool ok = false;
@@ -1034,7 +1039,8 @@ private:
                 const std::optional<int> caret = integer(scope.call(node.ref, kText, QStringLiteral("GetCaretOffset")));
                 if (caret && *caret >= 0)
                     field.caret = utf16At(text, *caret);
-                const std::optional<int> selections = integer(scope.call(node.ref, kText, QStringLiteral("GetNSelections")));
+                const std::optional<int> selections = integer(scope.call(node.ref, kText,
+                    QStringLiteral("GetNSelections")));
                 if (selections && *selections > 0) {
                     int start = 0;
                     int end = 0;
@@ -1042,7 +1048,8 @@ private:
                         if (end < start)
                             std::swap(start, end);
                         field.selectionStart = utf16At(text, start);
-                        const QString selected = readText(scope, node.ref, start, qMin(end, start + kMaxFieldSelectionChars + 8));
+                        const QString selected = readText(scope, node.ref, start, qMin(end,
+                            start + kMaxFieldSelectionChars + 8));
                         field.selection = cap(selected, kMaxFieldSelectionChars);
                     }
                 }
@@ -1088,7 +1095,8 @@ private:
         bool haveSelection = false;
         const std::optional<int> selections = integer(walk.scope->call(ref, kText, QStringLiteral("GetNSelections")));
         if (selections && *selections > 0)
-            haveSelection = selectionOf(walk.scope->call(ref, kText, QStringLiteral("GetSelection"), {0}), &start, &end);
+            haveSelection = selectionOf(walk.scope->call(ref, kText, QStringLiteral("GetSelection"), {0}), &start,
+                &end);
         if (!haveSelection) {
             const std::optional<int> caret = integer(walk.scope->call(ref, kText, QStringLiteral("GetCaretOffset")));
             if (!caret)
@@ -1168,7 +1176,8 @@ private:
             int textCount = -1;
             QString text;
             if (textRole(role) || focused) {
-                const std::optional<int> count = integer(walk.scope->call(ref, kText, QStringLiteral("GetCharacterCount")));
+                const std::optional<int> count = integer(walk.scope->call(ref, kText,
+                    QStringLiteral("GetCharacterCount")));
                 if (count && *count > 0) {
                     textCount = *count;
                     const int wanted = addNodes ? kMaxNodeValueChars : kMaxFocusedValueChars;

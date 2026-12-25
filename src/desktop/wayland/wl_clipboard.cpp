@@ -1,5 +1,6 @@
 #include "desktop/wayland/wl_clipboard.h"
 
+#include "core/timings.h"
 #include "desktop/loop.h"
 
 #include <QCoreApplication>
@@ -10,12 +11,6 @@
 namespace kivi::desktop {
 
 namespace {
-
-constexpr int kListMs = 700;
-constexpr int kReadMs = 900;
-constexpr int kWriteMs = 1200;
-constexpr int kPollMs = 40;
-constexpr int kStopMs = 200;
 
 bool isPlainText(const QString &mime) {
     return mime.startsWith(QLatin1String("text/plain")) || mime == QLatin1String("UTF8_STRING")
@@ -45,7 +40,7 @@ public:
     ClipboardContent save() override {
         ClipboardContent content;
         const std::optional<QByteArray> listed =
-            run(QStringLiteral("wl-paste"), {QStringLiteral("--list-types")}, kListMs);
+            run(QStringLiteral("wl-paste"), {QStringLiteral("--list-types")}, Kivi::kTimings.desktop.wlList);
         // A clipboard that could not be listed is unknown, not empty: nothing
         // may be put back over it.
         if (!listed)
@@ -57,7 +52,7 @@ public:
                 types.append(mime);
         }
         if (types.isEmpty()) {
-            if (const auto text = paste({}, kReadMs); text && !text->isEmpty())
+            if (const auto text = paste({}, Kivi::kTimings.desktop.wlRead); text && !text->isEmpty())
                 content.formats.append({QStringLiteral("text/plain;charset=utf-8"), *text});
             content.complete = true;
             return content;
@@ -65,7 +60,7 @@ public:
         content.complete = true;
         qsizetype total = 0;
         for (const QString &mime : std::as_const(types)) {
-            const auto data = paste({QStringLiteral("--type"), mime}, kReadMs);
+            const auto data = paste({QStringLiteral("--type"), mime}, Kivi::kTimings.desktop.wlRead);
             if (!data || data->size() > kMaxFormatBytes || total + data->size() > kMaxClipboardBytes) {
                 content.complete = false;
                 break;
@@ -85,12 +80,12 @@ public:
         if (!isPlainText(format.mime))
             arguments = {QStringLiteral("--type"), format.mime};
         m_owned = format;
-        return run(QStringLiteral("wl-copy"), arguments, kWriteMs, format.data).has_value();
+        return run(QStringLiteral("wl-copy"), arguments, Kivi::kTimings.desktop.wlWrite, format.data).has_value();
     }
 
     bool clear() override {
         m_owned.reset();
-        return run(QStringLiteral("wl-copy"), {QStringLiteral("--clear")}, kWriteMs).has_value();
+        return run(QStringLiteral("wl-copy"), {QStringLiteral("--clear")}, Kivi::kTimings.desktop.wlWrite).has_value();
     }
 
     // No word comes when someone else copies, so the content is compared.
@@ -100,7 +95,7 @@ public:
         QStringList type;
         if (!isPlainText(m_owned->mime))
             type = {QStringLiteral("--type"), m_owned->mime};
-        const auto current = paste(type, kReadMs);
+        const auto current = paste(type, Kivi::kTimings.desktop.wlRead);
         return current && *current == m_owned->data;
     }
 
@@ -108,7 +103,7 @@ public:
     quint64 requests() const override { return 0; }
 
     std::optional<QString> text() override {
-        const auto data = paste({}, kReadMs);
+        const auto data = paste({}, Kivi::kTimings.desktop.wlRead);
         if (!data)
             return std::nullopt;
         return QString::fromUtf8(*data);
@@ -120,7 +115,7 @@ public:
             QElapsedTimer clock;
             clock.start();
             while (clock.elapsed() < timeoutMs) {
-                serveFor(kPollMs);
+                serveFor(Kivi::kTimings.desktop.wlPoll);
                 const QString now = text().value_or(QString());
                 if (!now.isEmpty() && now != before)
                     return true;
@@ -166,9 +161,9 @@ private:
             return;
         m_watcher->disconnect(this);
         m_watcher->terminate();
-        if (!m_watcher->waitForFinished(kStopMs)) {
+        if (!m_watcher->waitForFinished(Kivi::kTimings.desktop.wlStop)) {
             m_watcher->kill();
-            m_watcher->waitForFinished(kStopMs);
+            m_watcher->waitForFinished(Kivi::kTimings.desktop.wlStop);
         }
         m_watcher.reset();
     }

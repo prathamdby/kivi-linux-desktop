@@ -113,6 +113,37 @@ struct Timings {
         int accessibilityAddressDuringProbe = 200;
         int accessibilityCall = 1000;
         int accessibilityCallMin = 20;
+        int accessibilityCallSlack = 30; // a blocking bus call returns a little after its timeout
+        int accessibilityPeer = 200;
+        int activeWindow = 300;
+        int requestLimit = 15000; // the command-line previews give up after this
+        int loopSlice = 10;
+        int readersQuiet = 60;     // no request for this long: clipboard watchers have read
+        int readersMax = 400;
+        int keyRelease = 2000;     // how long held keys may delay the paste shortcut
+        int modifierRelease = 250; // after a shortcut's release, for its other keys to come up
+        int pasteConfirm = 2500;   // how long the app has to ask for the text
+        int shortcutRepeatGap = 30; // shorter than the first repeat of a held key
+        int shortcutLostRelease = 1000;
+        int portalReply = 3000;
+        int portalReplySlack = 500;
+        int portalStep = 5000;
+        int portalDialog = 60000; // how long the person has to answer
+        int portalIdle = 15000;
+        int portalOwner = 150; // the clipboard's owner is reported shortly after a session starts
+        int clipboardRead = 1000;
+        int wlList = 700;
+        int wlRead = 900;
+        int wlWrite = 1200;
+        int wlPoll = 40;
+        int wlStop = 200;
+        int wtypeCommand = 1200;
+        int compositorQuery = 900;
+        int gnomeReply = 300;
+        int kwinReply = 500;
+        int kwinReport = 2000;
+        int x11StalledTransfer = 5000; // a transfer the requestor stops reading is dropped
+        int x11RemapSettle = 30;       // for apps to read a keymap changed for one key
     } desktop;
     struct {
         int holdToSubmit = 420;

@@ -1,5 +1,7 @@
 #include "desktop/window/compositors.h"
 
+#include "core/timings.h"
+
 #include <QDBusConnection>
 #include <QDBusMessage>
 
@@ -7,13 +9,11 @@ namespace kivi::desktop {
 
 namespace {
 
-constexpr int kBusMs = 300;
-
 QDBusMessage ask() {
     const QDBusMessage call = QDBusMessage::createMethodCall(
         QStringLiteral("org.gnome.Shell"), QStringLiteral("/io/github/prathamdby/kivi/Shell"),
         QStringLiteral("io.github.prathamdby.kivi.Shell"), QStringLiteral("GetFocusedWindow"));
-    return QDBusConnection::sessionBus().call(call, QDBus::Block, kBusMs);
+    return QDBusConnection::sessionBus().call(call, QDBus::Block, Kivi::kTimings.desktop.gnomeReply);
 }
 
 class GnomeTracker : public WindowTracker {

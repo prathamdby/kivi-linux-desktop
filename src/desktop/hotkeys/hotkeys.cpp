@@ -1,5 +1,6 @@
 #include "desktop/hotkeys/hotkeys.h"
 
+#include "core/timings.h"
 #include "desktop/portal/request.h"
 #include "desktop/session.h"
 #include "desktop/x11/connection.h"
@@ -46,12 +47,6 @@ const QDBusArgument &operator>>(const QDBusArgument &argument, ShortcutSpec &sho
 
 namespace {
 
-// Shorter than the first repeat, or a hold ends before those repeats start.
-constexpr int kRepeatGapMs = 30;
-constexpr int kLostReleaseMs = 1000;
-constexpr int kPortalReplyMs = 3000;
-constexpr int kDialogMs = 60000;
-
 const QString kInterface = u"org.freedesktop.portal.GlobalShortcuts"_s;
 const QString kShortcutId = u"dictation"_s;
 const QString kTrigger = u"CTRL+ALT+space"_s;
@@ -97,8 +92,11 @@ public:
         } else if (!session.swaySocket.isEmpty() || session.desktop.contains(u"sway"_s)) {
             m_status = line(false, QT_TRANSLATE_NOOP("Kivi", "Paste these lines into the sway config."), swayLines());
         } else {
-            m_status = line(false, QT_TRANSLATE_NOOP("Kivi",
-                                              "Kivi can't grab keys on this desktop. Bind Alt+Space to kivi --dictation toggle, Right Alt's press to kivi --dictation start and its release to kivi --dictation stop, and Super+Alt+E to kivi --edit toggle."));
+            m_status = line(false, QT_TRANSLATE_NOOP(
+                                       "Kivi", "Kivi can't grab keys on this desktop. Bind Alt+Space to kivi "
+                                               "--dictation toggle, Right Alt's press to kivi --dictation start and "
+                                               "its release to kivi --dictation stop, and Super+Alt+E to kivi --edit "
+                                               "toggle."));
         }
     }
 
@@ -172,7 +170,7 @@ private slots:
 
 private:
     void notePress() {
-        m_lost.start(kLostReleaseMs);
+        m_lost.start(Kivi::kTimings.desktop.shortcutLostRelease);
         if (m_held)
             return;
         m_held = true;
@@ -208,7 +206,9 @@ private:
             return;
         m_session.clear();
         if (portal::version(kInterface) < 1) {
-            m_status = line(false, QT_TRANSLATE_NOOP("Kivi", "This desktop has no global shortcut portal. Bind a shortcut that runs kivi --dictation toggle."));
+            m_status = line(false, QT_TRANSLATE_NOOP("Kivi",
+                                                     "This desktop has no global shortcut portal. Bind a shortcut "
+                                                     "that runs kivi --dictation toggle."));
             return;
         }
 
@@ -217,7 +217,7 @@ private:
         QVariantMap options;
         options.insert(u"session_handle_token"_s, portal::token());
         const auto created = portal::call(kInterface, u"CreateSession"_s, {},
-                                           options, kPortalReplyMs);
+                                           options, Kivi::kTimings.desktop.portalReply);
         const QString session = created && created->granted ? pathOf(created->results.value(u"session_handle"_s))
                                                              : QString();
         if (session.isEmpty() || !listen(session)) {
@@ -234,7 +234,7 @@ private:
         const auto bound = portal::call(kInterface, u"BindShortcuts"_s,
                                          {QVariant::fromValue(QDBusObjectPath(session)),
                                           QVariant::fromValue(QList<ShortcutSpec>{shortcut}), QString()},
-                                         {}, kDialogMs);
+                                         {}, Kivi::kTimings.desktop.portalDialog);
         if (!bound || !bound->granted) {
             m_status = line(false, QT_TRANSLATE_NOOP("Kivi", "Allow the dictation shortcut, or ask again."));
             return;
@@ -367,7 +367,9 @@ private:
             if (self)
                 self->onEvent(event);
         });
-        m_status = line(true, QT_TRANSLATE_NOOP("Kivi", "Hold Right Alt to dictate. Bind Alt+Space to kivi --dictation toggle and Super+Alt+E to kivi --edit toggle."));
+        m_status = line(true, QT_TRANSLATE_NOOP("Kivi",
+                                                "Hold Right Alt to dictate. Bind Alt+Space to kivi --dictation toggle "
+                                                "and Super+Alt+E to kivi --edit toggle."));
     }
 
     void onEvent(const xcb_generic_event_t *event) {
@@ -387,7 +389,7 @@ private:
             return;
         }
         if (m_down)
-            m_release.start(kRepeatGapMs);
+            m_release.start(Kivi::kTimings.desktop.shortcutRepeatGap);
     }
 
     void finishRelease() {

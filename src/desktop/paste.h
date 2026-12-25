@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/timings.h"
 #include "desktop/backends.h"
 
 #include <QMutex>
@@ -9,13 +10,13 @@
 namespace kivi::desktop {
 
 struct PasteTimings {
-    int sensitiveFocus = 300;  // budget for asking accessibility about the focused field
-    int readersQuiet = 60;     // no request for this long: clipboard watchers have read
-    int readersMax = 400;
-    int keyRelease = 2000;     // how long held keys may delay the shortcut
-    int modifierRelease = 250; // after a shortcut's release, for its other keys to come up
-    int confirm = 2500;        // how long the app has to ask for the text
-    int settle = 300;          // between the paste and Enter
+    int sensitiveFocus = Kivi::kTimings.desktop.sensitiveFocus;
+    int readersQuiet = Kivi::kTimings.desktop.readersQuiet;
+    int readersMax = Kivi::kTimings.desktop.readersMax;
+    int keyRelease = Kivi::kTimings.desktop.keyRelease;
+    int modifierRelease = Kivi::kTimings.desktop.modifierRelease;
+    int confirm = Kivi::kTimings.desktop.pasteConfirm;
+    int settle = Kivi::kTimings.desktop.pasteSettle;
 };
 
 // The one place that decides what is typed into other apps.

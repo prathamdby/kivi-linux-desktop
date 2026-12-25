@@ -425,10 +425,11 @@ private:
         }
         line.ok = true;
         line.detail = m_clipboard->reportsRequests()
-                          ? note(QT_TRANSLATE_NOOP("Desktop", "Kivi can save the clipboard and tell when an app reads it."))
+                          ? note(QT_TRANSLATE_NOOP("Desktop",
+                                                   "Kivi can save the clipboard and tell when an app reads it."))
                           : note(QT_TRANSLATE_NOOP(
-                                "Desktop",
-                                "Kivi can copy text, but cannot tell when an app reads the clipboard, so a paste stays there until you paste it."));
+                              "Desktop", "Kivi can copy text, but cannot tell when an app reads the clipboard, "
+                                         "so a paste stays there until you paste it."));
         return line;
     }
 
@@ -617,7 +618,7 @@ T waitFor(Call call) {
         value = std::move(result);
         loop.quit();
     });
-    QTimer::singleShot(15000, &loop, &QEventLoop::quit);
+    QTimer::singleShot(Kivi::kTimings.desktop.requestLimit, &loop, &QEventLoop::quit);
     loop.exec();
     return value.value_or(T{});
 }
