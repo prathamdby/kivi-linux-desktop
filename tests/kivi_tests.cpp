@@ -168,6 +168,17 @@ double contrastRatio(const QColor &a, const QColor &b) {
     return (qMax(left, right) + 0.05) / (qMin(left, right) + 0.05);
 }
 
+bool writeSignedInSession(const QString &path) {
+    return write(path, QJsonDocument(QJsonObject{
+                           {QStringLiteral("sessionToken"), QStringLiteral("session-token")},
+                           {QStringLiteral("orgJwt"), QStringLiteral("org-jwt")},
+                           {QStringLiteral("orgJwtExpires"),
+                            QDateTime::currentDateTimeUtc().addSecs(3600).toString(Qt::ISODateWithMs)},
+                           {QStringLiteral("userId"), QStringLiteral("user-1")},
+                       })
+                           .toJson());
+}
+
 QQuickItem *item(QQuickItem *from, const QString &name) {
     for (auto *child : from->childItems()) {
         if (child->objectName() == name)
@@ -189,6 +200,7 @@ public:
     struct Response {
         int status = 200;
         QByteArray body = "{}";
+        bool hold = false;
     };
 
     FakeJsonServer() {
@@ -237,10 +249,16 @@ public:
                                      + "\r\nContent-Type: application/json\r\nContent-Length: "
                                      + QByteArray::number(response.body.size()) + "\r\nConnection: close\r\n\r\n"
                                      + response.body;
-                    socket->write(raw);
-                    socket->flush();
-                    socket->disconnectFromHost();
-                    connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+                    auto send = [socket, raw] {
+                        socket->write(raw);
+                        socket->flush();
+                        socket->disconnectFromHost();
+                        connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+                    };
+                    if (response.hold)
+                        held.append(send);
+                    else
+                        send();
                 });
             }
         });
@@ -248,9 +266,15 @@ public:
 
     QUrl url() const { return QUrl(QStringLiteral("http://127.0.0.1:%1").arg(m_server.serverPort())); }
 
+    void release() {
+        for (const auto &send : std::exchange(held, {}))
+            send();
+    }
+
     QTcpServer m_server;
     QList<Request> requests;
     std::function<Response(const Request &)> respond;
+    QList<std::function<void()>> held;
 };
 
 QString fakeHyprctl(const QString &directory) {
@@ -2533,6 +2557,132 @@ private slots:
                      .value(QStringLiteral("heard_form")).toString(),
                  QStringLiteral("Corvin"));
         QTRY_COMPARE_WITH_TIMEOUT(wrongForm->property("text").toString(), QString(), 2000);
+    }
+
+    void rejectedItemEditsReportOnTheirOwnPage() {
+        QTemporaryDir dir;
+        ScopedEnv configEnv("KIVI_CONFIG_DIR", (dir.path() + "/config").toUtf8());
+        ScopedEnv dataEnv("KIVI_DATA_DIR", (dir.path() + "/data").toUtf8());
+        ScopedEnv runtimeEnv("KIVI_RUNTIME_DIR", (dir.path() + "/run").toUtf8());
+        ScopedEnv disableSecrets("KIVI_DISABLE_SECRET_SERVICE", "1");
+        QVERIFY(QDir().mkpath(dir.path() + "/data"));
+        QVERIFY(writeSignedInSession(dir.path() + "/data/session.json"));
+
+        FakeJsonServer server;
+        // A successful privacy load would go on to the hard-coded auth.sarvam.ai URL.
+        server.respond = [](const FakeJsonServer::Request &) { return FakeJsonServer::Response{500}; };
+        KiviDaemon daemon;
+        daemon.setApiBaseUrlForTests(server.url());
+        QVERIFY(daemon.listen());
+        Backend backend;
+        backend.connectToDaemon();
+        QTRY_VERIFY_WITH_TIMEOUT(backend.signedIn(), 2000);
+
+        backend.updateShortcut(QStringLiteral("s1"), QString(121, QLatin1Char('a')), QStringLiteral("x"), QString());
+        QTRY_VERIFY_WITH_TIMEOUT(!backend.shortcutsLoading(), 2000);
+        QVERIFY(!backend.shortcutsError().isEmpty());
+        QCOMPARE(backend.error(), QString());
+
+        backend.updateDictionaryTerm(QStringLiteral("obj-1"), QString(), QString(), QStringLiteral("other"));
+        QTRY_VERIFY_WITH_TIMEOUT(!backend.memoryLoading(), 2000);
+        QCOMPARE(backend.memoryError(), QStringLiteral("Add a word or name first."));
+        QCOMPARE(backend.error(), QString());
+    }
+
+    void unrelatedRefreshKeepsPendingForm_data() {
+        QTest::addColumn<int>("page");
+        QTest::addColumn<QString>("pageName");
+        QTest::addColumn<QString>("action");
+        QTest::addColumn<int>("status");
+
+        for (const int status : {200, 500}) {
+            const QByteArray end = status == 200 ? " saved" : " rejected";
+            QTest::newRow(("shortcut" + end).constData()) << 3 << "shortcutsPage" << "submitForm" << status;
+            QTest::newRow(("word" + end).constData()) << 4 << "dictionaryPage" << "submitForm" << status;
+            QTest::newRow(("wrong form" + end).constData()) << 4 << "dictionaryPage" << "addAlias" << status;
+        }
+    }
+
+    void unrelatedRefreshKeepsPendingForm() {
+        QFETCH(int, page);
+        QFETCH(QString, pageName);
+        QFETCH(QString, action);
+        QFETCH(int, status);
+
+        QTemporaryDir dir;
+        ScopedEnv configEnv("KIVI_CONFIG_DIR", (dir.path() + "/config").toUtf8());
+        ScopedEnv dataEnv("KIVI_DATA_DIR", (dir.path() + "/data").toUtf8());
+        ScopedEnv runtimeEnv("KIVI_RUNTIME_DIR", (dir.path() + "/run").toUtf8());
+        ScopedEnv disableSecrets("KIVI_DISABLE_SECRET_SERVICE", "1");
+        QVERIFY(QDir().mkpath(dir.path() + "/data"));
+        QVERIFY(writeSignedInSession(dir.path() + "/data/session.json"));
+
+        FakeJsonServer server;
+        server.respond = [status](const FakeJsonServer::Request &request) {
+            FakeJsonServer::Response response;
+            if (!request.path.startsWith("/v1/spoken-shortcuts") && !request.path.startsWith("/v1/memory-forest")) {
+                response.status = 500;
+            } else if (request.method != "GET") {
+                response.status = status;
+                response.hold = true;
+            }
+            return response;
+        };
+        KiviDaemon daemon;
+        daemon.setApiBaseUrlForTests(server.url());
+        QVERIFY(daemon.listen());
+
+        Translator translator(dir.path() + "/language");
+        Theme theme(dir.path() + "/theme");
+        Backend backend;
+        backend.connectToDaemon();
+        QTRY_VERIFY_WITH_TIMEOUT(backend.signedIn(), 2000);
+        QQmlApplicationEngine engine;
+        engine.rootContext()->setContextProperty(QStringLiteral("translator"), &translator);
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
+        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        engine.load(QUrl(QStringLiteral("qrc:/Main.qml")));
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window);
+        window->setProperty("page", page);
+        auto loading = [&] { return page == 3 ? backend.shortcutsLoading() : backend.memoryLoading(); };
+        QTRY_VERIFY_WITH_TIMEOUT(!loading(), 2000);
+
+        auto *form = item(window->contentItem(), pageName);
+        auto *wrongForm = item(window->contentItem(), QStringLiteral("dictionaryAliasField"));
+        QVERIFY(form && wrongForm);
+        const QVariantMap saved{
+            {QStringLiteral("id"), QStringLiteral("item-1")},
+            {QStringLiteral("trigger"), QStringLiteral("my sign off")},
+            {QStringLiteral("replacement"), QStringLiteral("Regards")},
+            {QStringLiteral("canonicalWords"), QStringLiteral("Quorvyn")},
+        };
+        QVERIFY(QMetaObject::invokeMethod(form, "beginEdit", Q_ARG(QVariant, saved)));
+        if (action == QLatin1String("addAlias"))
+            wrongForm->setProperty("text", QStringLiteral("Corvin"));
+        QVERIFY(QMetaObject::invokeMethod(form, action.toLatin1().constData()));
+        QTRY_COMPARE_WITH_TIMEOUT(server.held.size(), 1, 2000);
+        QVERIFY(server.requests.last().path.contains("/item-1"));
+
+        window->setProperty("page", 0);
+        window->setProperty("page", page);
+        QTRY_VERIFY_WITH_TIMEOUT(!loading(), 2000);
+        QCOMPARE(form->property("editingId").toString(), QStringLiteral("item-1"));
+        if (action == QLatin1String("addAlias"))
+            QCOMPARE(wrongForm->property("text").toString(), QStringLiteral("Corvin"));
+
+        server.release();
+        const bool accepted = status == 200;
+        auto error = [&] { return page == 3 ? backend.shortcutsError() : backend.memoryError(); };
+        QTRY_COMPARE_WITH_TIMEOUT(error().isEmpty(), accepted, 2000);
+        QTest::qWait(100); // the reply follows the event that carries the error
+        if (action == QLatin1String("addAlias")) {
+            QTRY_COMPARE_WITH_TIMEOUT(wrongForm->property("text").toString(),
+                                      accepted ? QString() : QStringLiteral("Corvin"), 2000);
+        } else {
+            QTRY_COMPARE_WITH_TIMEOUT(form->property("editingId").toString(),
+                                      accepted ? QString() : QStringLiteral("item-1"), 2000);
+        }
     }
 
     void dictationAgainstFakeServer() {

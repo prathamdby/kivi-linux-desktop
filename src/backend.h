@@ -239,18 +239,18 @@ public:
     Q_INVOKABLE void removeClipboardText(const QString &text);
     Q_INVOKABLE void clearClipboard();
     Q_INVOKABLE void refreshShortcuts();
-    Q_INVOKABLE void createShortcut(const QString &trigger, const QString &replacement, const QString &description);
-    Q_INVOKABLE void updateShortcut(const QString &id, const QString &trigger, const QString &replacement,
-                                    const QString &description);
+    Q_INVOKABLE int createShortcut(const QString &trigger, const QString &replacement, const QString &description);
+    Q_INVOKABLE int updateShortcut(const QString &id, const QString &trigger, const QString &replacement,
+                                   const QString &description);
     Q_INVOKABLE void deleteShortcut(const QString &id);
     Q_INVOKABLE void refreshMemory();
-    Q_INVOKABLE void createDictionaryTerm(const QString &word, const QString &description,
-                                          const QString &category, const QString &heardForm = QString());
-    Q_INVOKABLE void updateDictionaryTerm(const QString &id, const QString &word, const QString &description,
-                                          const QString &category);
+    Q_INVOKABLE int createDictionaryTerm(const QString &word, const QString &description,
+                                         const QString &category, const QString &heardForm = QString());
+    Q_INVOKABLE int updateDictionaryTerm(const QString &id, const QString &word, const QString &description,
+                                         const QString &category);
     Q_INVOKABLE void deleteDictionaryTerm(const QString &id);
-    Q_INVOKABLE void addDictionaryAlias(const QString &ownerId, const QString &heardForm);
-    Q_INVOKABLE void removeDictionaryAlias(const QString &id);
+    Q_INVOKABLE int addDictionaryAlias(const QString &ownerId, const QString &heardForm);
+    Q_INVOKABLE int removeDictionaryAlias(const QString &id);
     Q_INVOKABLE void setMemoryLearning(const QString &id, bool enabled);
     Q_INVOKABLE void restoreMemoryTombstone(const QString &id);
     Q_INVOKABLE void refreshPrivacy();
@@ -280,6 +280,7 @@ signals:
     void historyChanged();
     void clipboardChanged();
     void audioDevicesChanged();
+    void requestFinished(int requestId, bool ok);
     void shortcutsChanged();
     void memoryChanged();
     void micLevelChanged();

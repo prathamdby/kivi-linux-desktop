@@ -1538,7 +1538,8 @@ void KiviDaemon::reply(QLocalSocket *socket, const QJsonValue &id, bool ok, cons
 
 void KiviDaemon::handleRequest(QLocalSocket *socket, const QJsonObject &request) {
     const QString command = request.value(QStringLiteral("command")).toString();
-    const QJsonValue id = request.value(QStringLiteral("id"));
+    const QJsonValue id = request.value(request.contains(QStringLiteral("requestId")) ? QStringLiteral("requestId")
+                                                                                     : QStringLiteral("id"));
 
     if (command == QLatin1String("usage_get")) {
         loadUsage(socket, id, request.value(QStringLiteral("retry")).toBool(false));
