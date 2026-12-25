@@ -223,6 +223,9 @@ struct Desktop::Engine : QObject {
             const std::function<void()> next = std::move(m_requests.front());
             m_requests.pop_front();
             next();
+            // What a request met, a refused permission say, shows at once.
+            if (!m_subscribers.isEmpty())
+                publishStatus();
         }
         m_running = false;
     }
@@ -287,6 +290,7 @@ struct Desktop::Engine : QObject {
 
     void shutdown() {
         m_watch = nullptr;
+        m_subscribers.clear();
         if (m_clipboard)
             m_clipboard->setWatched(false);
         m_paster.reset();

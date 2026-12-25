@@ -529,6 +529,28 @@ private slots:
         QCOMPARE(shared->readyCalls, 0);
     }
 
+    // The first paste is when the desktop asks, so a refusal is first known then.
+    void aRefusedPermissionShowsInTheStatus() {
+        auto shared = std::make_shared<Shared>();
+        auto desk = desktop(shared);
+        QObject context;
+        QList<QList<DesktopStatus>> updates;
+        desk->status(&context, [&](const QList<DesktopStatus> &lines) { updates.append(lines); });
+        QTRY_COMPARE(updates.size(), 1);
+        QVERIFY(updates.at(0).at(1).ok);
+
+        shared->keysAvailable = false;
+        shared->keysWhy = Message{
+            QT_TRANSLATE_NOOP("Desktop", "Kivi isn't allowed to control the keyboard, so it can't paste."), {}, {}};
+        Delivery delivery;
+        delivery.text = QStringLiteral("there");
+        desk->deliver(delivery, [](const DeliveryResult &) {});
+        QTRY_COMPARE(updates.size(), 2);
+        QVERIFY(!updates.at(1).at(1).ok);
+        QCOMPARE(updates.at(1).at(1).detail.english(),
+                 QStringLiteral("Kivi isn't allowed to control the keyboard, so it can't paste."));
+    }
+
     void missingBackendRefusesWithoutCrashing() {
         auto desk = Desktop::create([] { return Backends{}; });
         QObject context;
