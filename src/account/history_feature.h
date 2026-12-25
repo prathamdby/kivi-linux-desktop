@@ -140,6 +140,7 @@ struct HistoryDetailSize {
 
 struct HistoryDetailView {
     QString id;
+    QString kind;
     QString appLabel;
     QString letterText;
     QString metadataLine;

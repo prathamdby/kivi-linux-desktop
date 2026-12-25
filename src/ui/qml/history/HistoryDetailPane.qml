@@ -45,6 +45,7 @@ Rectangle {
     readonly property string retryProgress: retryInFlight ? (detail.retryStatus || "Retrying · sending your recording…") : ""
     readonly property string inlineNote: detail.inlineNote || ""
     readonly property bool downloadAvailable: detail.downloadAvailable === true
+    readonly property string kind: detail.kind || "dictation"
     readonly property string downloadLabel: detail.downloadLabel || "Download audio"
     readonly property string downloadDescription: detail.downloadDescription || "Save the kept recording as a WAV file"
     readonly property bool reportAvailable: detail.reportAvailable === true
@@ -64,20 +65,81 @@ Rectangle {
     signal copyFinalRequested()
     signal copyOriginalRequested()
 
+    property bool pageKeysBlocked: false
+    readonly property bool pageKeysArmed: visible && !pageKeysBlocked && !sheetMenu.opened
+
+    function syncPageKeys() {
+        const win = root.Window.window;
+        let cursor = win ? win.activeFocusItem : null;
+        let blocked = false;
+        while (cursor) {
+            if (cursor instanceof TextInput || cursor instanceof TextEdit) {
+                blocked = true;
+                break;
+            }
+            cursor = cursor.parent;
+        }
+        pageKeysBlocked = blocked;
+    }
+
+    function handlePageKey(key) {
+        syncPageKeys();
+        if (!visible || sheetMenu.opened)
+            return false;
+        if (key === Qt.Key_Escape) {
+            closeRequested();
+            return true;
+        }
+        if (!pageKeysArmed)
+            return false;
+        if (key === Qt.Key_Left && hasText && hasOriginal && !isConversation) {
+            modeChanged(true);
+            return true;
+        }
+        if (key === Qt.Key_Right && hasText && hasOriginal && !isConversation) {
+            modeChanged(false);
+            return true;
+        }
+        if (key === Qt.Key_Up) {
+            stepPrevious();
+            return true;
+        }
+        if (key === Qt.Key_Down) {
+            stepNext();
+            return true;
+        }
+        return false;
+    }
+
+    Connections {
+        target: root.Window.window
+        function onActiveFocusItemChanged() { root.syncPageKeys(); }
+    }
+
     Shortcut {
-        enabled: root.visible
+        enabled: root.visible && !sheetMenu.opened
         sequences: ["Escape"]
-        onActivated: root.closeRequested()
+        onActivated: root.handlePageKey(Qt.Key_Escape)
     }
     Shortcut {
-        enabled: root.visible && root.hasText && root.hasOriginal && !root.isConversation
+        enabled: root.pageKeysArmed && root.hasText && root.hasOriginal && !root.isConversation
         sequences: ["Left"]
-        onActivated: root.modeChanged(true)
+        onActivated: root.handlePageKey(Qt.Key_Left)
     }
     Shortcut {
-        enabled: root.visible && root.hasText && root.hasOriginal && !root.isConversation
+        enabled: root.pageKeysArmed && root.hasText && root.hasOriginal && !root.isConversation
         sequences: ["Right"]
-        onActivated: root.modeChanged(false)
+        onActivated: root.handlePageKey(Qt.Key_Right)
+    }
+    Shortcut {
+        enabled: root.pageKeysArmed
+        sequences: ["Up"]
+        onActivated: root.handlePageKey(Qt.Key_Up)
+    }
+    Shortcut {
+        enabled: root.pageKeysArmed
+        sequences: ["Down"]
+        onActivated: root.handlePageKey(Qt.Key_Down)
     }
 
     component RoundButton_: Button {
@@ -143,7 +205,7 @@ Rectangle {
                     anchors.centerIn: parent
                     text: root.letterText.length > 0 ? root.letterText : "?"
                     color: root.secondaryColor
-                    font.pixelSize: 12
+                    font.pixelSize: 13
                 }
             }
 
@@ -156,7 +218,7 @@ Rectangle {
                     Layout.fillWidth: true
                     text: root.appLabel
                     color: theme.foreground
-                    font.pixelSize: 14
+                    font.pixelSize: 15
                     font.weight: Font.Medium
                     elide: Text.ElideRight
                 }
@@ -166,7 +228,7 @@ Rectangle {
                         objectName: "historyDetailMetadata"
                         text: root.metadataLine
                         color: root.secondaryColor
-                        font.pixelSize: 12
+                        font.pixelSize: 13
                     }
                     Rectangle {
                         objectName: "historyDetailRetriedPill"
@@ -245,7 +307,7 @@ Rectangle {
                     }
                     SheetAction {
                         objectName: "historySheetDownload"
-                        offered: !root.isConversation && root.downloadAvailable
+                        offered: !root.isConversation && root.downloadAvailable && root.kind === "dictation"
                         text: root.downloadLabel
                         onTriggered: root.downloadRequested()
                     }

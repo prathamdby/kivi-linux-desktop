@@ -5,6 +5,7 @@
 
 #include <QAccessible>
 #include <QDir>
+#include <functional>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QLocale>
@@ -366,6 +367,12 @@ private slots:
         result = historyFilterTakes(takes, filter, today);
         QCOMPARE(result.size(), 2);
         QVERIFY(filter.isActive());
+        HistoryFilter searchOnly;
+        searchOnly.query = QStringLiteral("report");
+        QVERIFY(!searchOnly.isActive());
+        HistoryFilter openRange;
+        openRange.time = HistoryTimeFilter::Custom;
+        QVERIFY(!openRange.isActive());
 
         filter = HistoryFilter{};
         filter.kinds = strings({QStringLiteral("dictation")});
@@ -560,6 +567,7 @@ private slots:
         take.hasRetainedAudio = true;
         take.canRetry = false;
         HistoryDetailView detail = historyDetailView(take, today);
+        QCOMPARE(detail.kind, QStringLiteral("dictation"));
         QCOMPARE(detail.appLabel, QStringLiteral("Slack"));
         QCOMPARE(detail.letterText, QStringLiteral("S"));
         QCOMPARE(detail.metadataLine, QStringLiteral("Today, 9:05\u202fAM"));
@@ -735,6 +743,9 @@ private slots:
         bar->setProperty("filterActive", false);
         QTest::qWait(20);
         QVERIFY(!clear->isVisible());
+        QVERIFY(match->isVisible());
+        bar->setProperty("query", QString());
+        QTest::qWait(20);
         QVERIFY(!match->isVisible());
         QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier,
                           appsPill->mapToScene(QPointF(appsPill->width() / 2, appsPill->height() / 2)).toPoint());
@@ -778,6 +789,7 @@ private slots:
         auto *time = findItem(row, QStringLiteral("historyRowTime"));
         QVERIFY(time);
         QCOMPARE(textOf(time), QStringLiteral("9:05\u202fAM"));
+        QCOMPARE(time->property("font").value<QFont>().pixelSize(), 13);
         auto *badge = findItem(row, QStringLiteral("historyRowBadge"));
         QVERIFY(badge && badge->isVisible());
         auto *retried = findItem(row, QStringLiteral("historyRowRetriedPill"));
@@ -785,6 +797,7 @@ private slots:
         auto *rowText = findItem(row, QStringLiteral("historyRowText"));
         QVERIFY(rowText);
         QCOMPARE(textOf(rowText), QStringLiteral("Hello formatted"));
+        QCOMPARE(rowText->property("font").value<QFont>().pixelSize(), 17);
         auto *copy = findItem(row, QStringLiteral("historyRowCopyButton"));
         QVERIFY(copy && copy->isVisible());
         auto *failed = findItem(row, QStringLiteral("historyRowFailedMessage"));
@@ -931,6 +944,118 @@ private slots:
         delete toast;
     }
 
+    void dateMenuUsesCalendar() {
+        QTemporaryDir dir;
+        Theme theme(dir.path());
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
+        QQuickItem *bar = createItem(engine, QStringLiteral("qrc:/history/HistoryFilterBar.qml"),
+                                     {{QStringLiteral("todayIso"), QStringLiteral("2026-12-25")}},
+                                     QSize(860, 72));
+        QVERIFY(bar);
+        QQuickWindow window;
+        window.resize(860, 420);
+        bar->setParentItem(window.contentItem());
+        window.show();
+        QTest::qWait(40);
+        auto *datePill = findItem(bar, QStringLiteral("historyDatePill"));
+        QVERIFY(datePill);
+        QObject *datesPopup = bar->findChild<QObject *>(QStringLiteral("historyDatesPopup"));
+        QVERIFY(datesPopup);
+        QVERIFY(QMetaObject::invokeMethod(datesPopup, "open"));
+        QTest::qWait(40);
+        auto *custom = bar->findChild<QQuickItem *>(QStringLiteral("historyDateCustom"));
+        QVERIFY(custom && custom->isVisible());
+        QCOMPARE(textOf(custom), QStringLiteral("Custom range"));
+        QVERIFY(!bar->findChild<QObject *>(QStringLiteral("historyCustomApply")));
+        QVERIFY(QMetaObject::invokeMethod(bar, "openCalendar"));
+        QTest::qWait(40);
+        auto *calendar = bar->findChild<QQuickItem *>(QStringLiteral("historyCalendar"));
+        QVERIFY(calendar && calendar->isVisible());
+        auto *status = bar->findChild<QQuickItem *>(QStringLiteral("historyCalendarStatus"));
+        QVERIFY(status);
+        QCOMPARE(textOf(status), QStringLiteral("Pick a start day"));
+        auto *back = bar->findChild<QQuickItem *>(QStringLiteral("historyCalendarBack"));
+        QVERIFY(back);
+        QCOMPARE(textOf(back), QStringLiteral("Presets"));
+        QVERIFY(QMetaObject::invokeMethod(back, "clicked"));
+        QTest::qWait(30);
+        QVERIFY(custom->isVisible());
+        QVERIFY(!calendar->isVisible());
+        QVERIFY(QMetaObject::invokeMethod(bar, "openCalendar"));
+        QTest::qWait(30);
+        QVERIFY(calendar->isVisible());
+        QObject *dayRepeater = nullptr;
+        const auto under = calendar->findChildren<QObject *>();
+        for (QObject *child : under) {
+            if (QString::fromLatin1(child->metaObject()->className()).contains(QStringLiteral("Repeater"))
+                && child->property("count").toInt() > 7)
+                dayRepeater = child;
+        }
+        QVERIFY(dayRepeater);
+        QQuickItem *lead = nullptr;
+        QVERIFY(QMetaObject::invokeMethod(dayRepeater, "itemAt", Q_RETURN_ARG(QQuickItem *, lead), Q_ARG(int, 0)));
+        QVERIFY(lead && lead->isVisible());
+        QCOMPARE(lead->property("dayIso").toString(), QString());
+        QQuickItem *firstOfMonth = nullptr;
+        QVERIFY(QMetaObject::invokeMethod(dayRepeater, "itemAt", Q_RETURN_ARG(QQuickItem *, firstOfMonth), Q_ARG(int, 2)));
+        QVERIFY(firstOfMonth);
+        QCOMPARE(firstOfMonth->property("dayIso").toString(), QStringLiteral("2026-12-01"));
+        QCOMPARE(firstOfMonth->property("text").toString(), QStringLiteral("1"));
+        QSignalSpy rangeSpy(bar, SIGNAL(customRangeApplied(QString,QString)));
+        const auto pickDay = [dayRepeater](const QString &iso) {
+            const int count = dayRepeater->property("count").toInt();
+            for (int i = 0; i < count; ++i) {
+                QQuickItem *day = nullptr;
+                if (!QMetaObject::invokeMethod(dayRepeater, "itemAt", Q_RETURN_ARG(QQuickItem *, day), Q_ARG(int, i))
+                    || !day)
+                    continue;
+                if (day->property("dayIso").toString() == iso && day->isVisible() && day->isEnabled())
+                    return QMetaObject::invokeMethod(day, "clicked");
+            }
+            return false;
+        };
+        QVERIFY(pickDay(QStringLiteral("2026-12-03")));
+        QCOMPARE(textOf(status), QStringLiteral("Dec 3 – pick an end day"));
+        QVERIFY(pickDay(QStringLiteral("2026-12-07")));
+        QTRY_COMPARE_WITH_TIMEOUT(rangeSpy.count(), 1, 1000);
+        QCOMPARE(rangeSpy.at(0).at(0).toString(), QStringLiteral("2026-12-03"));
+        QCOMPARE(rangeSpy.at(0).at(1).toString(), QStringLiteral("2026-12-07"));
+        bar->setProperty("customStart", QStringLiteral("2026-12-03"));
+        bar->setProperty("customEnd", QStringLiteral("2026-12-07"));
+        QVERIFY(QMetaObject::invokeMethod(bar, "openCalendar"));
+        QTest::qWait(30);
+        QCOMPARE(textOf(status), QStringLiteral("Dec 3 – 7 · pick a new start day"));
+        bar->setParentItem(nullptr);
+        delete bar;
+
+        QLocale::setDefault(QLocale(QLocale::English, QLocale::UnitedKingdom));
+        QQmlEngine ukEngine;
+        ukEngine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
+        QQuickItem *ukBar = createItem(ukEngine, QStringLiteral("qrc:/history/HistoryFilterBar.qml"),
+                                       {{QStringLiteral("todayIso"), QStringLiteral("2026-12-25")},
+                                        {QStringLiteral("customStart"), QStringLiteral("2026-12-03")},
+                                        {QStringLiteral("customEnd"), QStringLiteral("2026-12-07")}},
+                                       QSize(860, 72));
+        QString ukStatus;
+        if (ukBar) {
+            QQuickWindow ukWindow;
+            ukWindow.resize(860, 420);
+            ukBar->setParentItem(ukWindow.contentItem());
+            ukWindow.show();
+            QTest::qWait(30);
+            QMetaObject::invokeMethod(ukBar, "openCalendar");
+            QTest::qWait(30);
+            if (QQuickItem *ukLabel = ukBar->findChild<QQuickItem *>(QStringLiteral("historyCalendarStatus")))
+                ukStatus = textOf(ukLabel);
+            ukBar->setParentItem(nullptr);
+            delete ukBar;
+        }
+        QLocale::setDefault(QLocale(QLocale::English, QLocale::UnitedStates));
+        QVERIFY(ukBar);
+        QCOMPARE(ukStatus, QStringLiteral("3 – 7 Dec · pick a new start day"));
+    }
+
     void detailPaneQml() {
         QTemporaryDir dir;
         Theme theme(dir.path());
@@ -970,6 +1095,8 @@ private slots:
         auto *metadata = findItem(pane, QStringLiteral("historyDetailMetadata"));
         QVERIFY(metadata);
         QCOMPARE(textOf(metadata), QStringLiteral("Today, 9:05\u202fAM"));
+        QCOMPARE(metadata->property("font").value<QFont>().pixelSize(), 13);
+        QCOMPARE(title->property("font").value<QFont>().pixelSize(), 15);
         auto *retried = findItem(pane, QStringLiteral("historyDetailRetriedPill"));
         QVERIFY(retried && retried->isVisible());
         auto *body = findItem(pane, QStringLiteral("historyDetailText"));
@@ -1071,6 +1198,61 @@ private slots:
         QCOMPARE(textOf(quoted), QStringLiteral("“What happened?”"));
         auto *conv = findItem(pane, QStringLiteral("historyDetailConversation"));
         QVERIFY(conv && conv->isVisible());
+
+        QVariantMap editDownload = detail;
+        editDownload.insert(QStringLiteral("kind"), QStringLiteral("edit"));
+        editDownload.insert(QStringLiteral("isFailed"), false);
+        editDownload.insert(QStringLiteral("downloadAvailable"), true);
+        pane->setProperty("detail", editDownload);
+        QTest::qWait(20);
+        QObject *sheetDownload = pane->findChild<QObject *>(QStringLiteral("historySheetDownload"));
+        QVERIFY(sheetDownload);
+        QVERIFY(!sheetDownload->property("offered").toBool());
+        QVariantMap dictateDownload = editDownload;
+        dictateDownload.insert(QStringLiteral("kind"), QStringLiteral("dictation"));
+        pane->setProperty("detail", dictateDownload);
+        QTest::qWait(20);
+        QVERIFY(sheetDownload->property("offered").toBool());
+
+        pane->setProperty("detail", detail);
+        QTest::qWait(20);
+        pane->forceActiveFocus();
+        QSignalSpy keyMode(pane, SIGNAL(modeChanged(bool)));
+        QSignalSpy keyPrev(pane, SIGNAL(stepPrevious()));
+        QTest::keyClick(&window, Qt::Key_Left);
+        QCOMPARE(keyMode.count(), 1);
+        QVERIFY(keyMode.at(0).at(0).toBool());
+        QTest::keyClick(&window, Qt::Key_Up);
+        QCOMPARE(keyPrev.count(), 1);
+
+        QQmlComponent fieldComponent(&engine);
+        fieldComponent.setData("import QtQuick.Controls\nTextField { objectName: \"historyKeySteal\" }", QUrl());
+        auto *field = qobject_cast<QQuickItem *>(fieldComponent.create());
+        QVERIFY(field);
+        field->setParentItem(window.contentItem());
+        field->setWidth(120);
+        field->forceActiveFocus();
+        QTest::qWait(20);
+        QTest::keyClick(&window, Qt::Key_Left);
+        QCOMPARE(keyMode.count(), 1);
+        QTest::keyClick(&window, Qt::Key_Up);
+        QCOMPARE(keyPrev.count(), 1);
+        QSignalSpy fieldEsc(pane, SIGNAL(closeRequested()));
+        QTest::keyClick(&window, Qt::Key_Escape);
+        QCOMPARE(fieldEsc.count(), 1);
+
+        field->setParentItem(nullptr);
+        delete field;
+        pane->forceActiveFocus();
+        auto *moreButton = findItem(pane, QStringLiteral("historyDetailMore"));
+        QVERIFY(moreButton);
+        QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier,
+                          moreButton->mapToScene(QPointF(moreButton->width() / 2, moreButton->height() / 2)).toPoint());
+        QTest::qWait(40);
+        QSignalSpy escSpy(pane, SIGNAL(closeRequested()));
+        QTest::keyClick(&window, Qt::Key_Escape);
+        QCOMPARE(escSpy.count(), 0);
+
         pane->setParentItem(nullptr);
         delete pane;
     }
@@ -1087,13 +1269,16 @@ private slots:
             QQmlEngine engine;
             engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
 
-            auto grab = [&](QQuickItem *item, const QString &name, int width, int height) {
+            auto grab = [&](QQuickItem *item, const QString &name, int width, int height,
+                            const std::function<void()> &before = {}) {
                 QQuickWindow window;
                 window.resize(width, height);
                 window.setColor(theme.background());
                 QQuickItem *host = createThemedHost(engine, window.contentItem(), width, height);
                 item->setParentItem(host);
                 window.show();
+                if (before)
+                    before();
                 QTest::qWait(80);
                 const bool saved = window.grabWindow().save(QStringLiteral("%1/history/%2-%3.png").arg(dir, name, mode));
                 item->setParentItem(nullptr);
@@ -1123,6 +1308,18 @@ private slots:
                                          QSize(860, 72));
             QVERIFY(bar);
             QVERIFY(grab(bar, QStringLiteral("HistoryFilterBar"), 860, 72));
+
+            QQuickItem *calendar = createItem(engine, QStringLiteral("qrc:/history/HistoryFilterBar.qml"),
+                                              {{QStringLiteral("todayIso"), QStringLiteral("2026-12-25")},
+                                               {QStringLiteral("customStart"), QStringLiteral("2026-12-03")},
+                                               {QStringLiteral("customEnd"), QStringLiteral("2026-12-07")}},
+                                              QSize(860, 72));
+            QVERIFY(calendar);
+            QVERIFY(grab(calendar, QStringLiteral("HistoryCalendar"), 860, 420, [&] {
+                if (QObject *popup = calendar->findChild<QObject *>(QStringLiteral("historyDatesPopup")))
+                    QMetaObject::invokeMethod(popup, "open");
+                QMetaObject::invokeMethod(calendar, "openCalendar");
+            }));
 
             QQuickItem *row = createItem(engine, QStringLiteral("qrc:/history/HistoryRow.qml"),
                                          {{QStringLiteral("takeId"), QStringLiteral("t1")},

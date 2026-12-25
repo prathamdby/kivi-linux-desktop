@@ -22,6 +22,16 @@ Item {
     property string appSearch: ""
     property string customStart: ""
     property string customEnd: ""
+    property string todayIso: ""
+    property bool showingCalendar: false
+    property int calYear: 2026
+    property int calMonth: 12
+    property string anchorIso: ""
+    property string calendarStatus: "Pick a start day"
+    property bool calendarCanForward: false
+    property var calendarCells: []
+    property var weekdayLabels: []
+    readonly property string resolvedToday: todayIso.length > 0 ? todayIso : Qt.formatDate(new Date(), "yyyy-MM-dd")
 
     signal queryEdited(string text)
     signal appToggled(string key)
@@ -41,6 +51,136 @@ Item {
                 out.push(option);
         }
         return out;
+    }
+
+    function dayFirstLocale() {
+        const pattern = Qt.locale().dateFormat(Locale.ShortFormat);
+        const day = pattern.indexOf("d");
+        const month = pattern.indexOf("M");
+        return day >= 0 && month >= 0 && day < month;
+    }
+
+    function monthName(month) {
+        return Qt.formatDate(new Date(2026, month - 1, 1), "MMM");
+    }
+
+    function monthDay(iso, withYear) {
+        const year = Number(iso.substring(0, 4));
+        const month = Number(iso.substring(5, 7));
+        const day = Number(iso.substring(8, 10));
+        const name = monthName(month);
+        if (dayFirstLocale())
+            return withYear ? day + " " + name + " " + year : day + " " + name;
+        return withYear ? name + " " + day + ", " + year : name + " " + day;
+    }
+
+    function rangeTitle(start, end) {
+        const startYear = Number(start.substring(0, 4));
+        const endYear = Number(end.substring(0, 4));
+        const todayYear = Number(resolvedToday.substring(0, 4));
+        const includeYear = startYear !== todayYear || endYear !== todayYear;
+        if (start === end)
+            return monthDay(start, includeYear);
+        const startMonth = Number(start.substring(5, 7));
+        const endMonth = Number(end.substring(5, 7));
+        if (!includeYear && startYear === endYear && startMonth === endMonth) {
+            const startDay = Number(start.substring(8, 10));
+            const endDay = Number(end.substring(8, 10));
+            if (dayFirstLocale())
+                return startDay + " – " + endDay + " " + monthName(endMonth);
+            return monthName(startMonth) + " " + startDay + " – " + endDay;
+        }
+        return monthDay(start, includeYear) + " – " + monthDay(end, includeYear);
+    }
+
+    function openCalendar() {
+        const seed = customEnd.length >= 10 ? customEnd : resolvedToday;
+        calYear = Number(seed.substring(0, 4));
+        calMonth = Number(seed.substring(5, 7));
+        anchorIso = "";
+        showingCalendar = true;
+        rebuildCalendar();
+    }
+
+    function rebuildCalendar() {
+        const today = resolvedToday;
+        const todayYear = Number(today.substring(0, 4));
+        const todayMonth = Number(today.substring(5, 7));
+        calendarCanForward = calYear < todayYear || (calYear === todayYear && calMonth < todayMonth);
+        const first = new Date(calYear, calMonth - 1, 1);
+        const localeFirst = Qt.locale().firstDayOfWeek === 7 ? 0 : Qt.locale().firstDayOfWeek;
+        const lead = (first.getDay() - localeFirst + 7) % 7;
+        const labels = [];
+        for (let i = 0; i < 7; ++i) {
+            const dow = ((Qt.locale().firstDayOfWeek - 1 + i) % 7) + 1;
+            labels.push(Qt.locale().dayName(dow, Locale.NarrowFormat));
+        }
+        weekdayLabels = labels;
+        const days = new Date(calYear, calMonth, 0).getDate();
+        const cells = [];
+        for (let i = 0; i < lead; ++i)
+            cells.push({ day: 0, iso: "", future: true });
+        for (let day = 1; day <= days; ++day) {
+            const iso = Qt.formatDate(new Date(calYear, calMonth - 1, day), "yyyy-MM-dd");
+            cells.push({ day: day, iso: iso, future: iso > today });
+        }
+        calendarCells = cells;
+        refreshCalendarStatus();
+    }
+
+    function refreshCalendarStatus() {
+        if (anchorIso.length > 0)
+            calendarStatus = monthDay(anchorIso) + " – pick an end day";
+        else if (customStart.length >= 10 && customEnd.length >= 10)
+            calendarStatus = rangeTitle(customStart, customEnd) + " · pick a new start day";
+        else
+            calendarStatus = "Pick a start day";
+    }
+
+    function shiftCalendar(months) {
+        if (months > 0 && !calendarCanForward)
+            return;
+        const date = new Date(calYear, calMonth - 1 + months, 1);
+        calYear = date.getFullYear();
+        calMonth = date.getMonth() + 1;
+        rebuildCalendar();
+    }
+
+    function showCalendarToday() {
+        calYear = Number(resolvedToday.substring(0, 4));
+        calMonth = Number(resolvedToday.substring(5, 7));
+        rebuildCalendar();
+    }
+
+    function pickCalendarDay(iso) {
+        if (!iso || iso > resolvedToday || rangeCommit.running)
+            return;
+        if (anchorIso.length === 0) {
+            anchorIso = iso;
+            refreshCalendarStatus();
+            return;
+        }
+        let start = anchorIso;
+        let end = iso;
+        if (end < start) {
+            const swap = start;
+            start = end;
+            end = swap;
+        }
+        anchorIso = "";
+        calendarStatus = monthDay(start) + " – " + monthDay(end);
+        rangeCommit.startIso = start;
+        rangeCommit.endIso = end;
+        rangeCommit.restart();
+    }
+
+    function calendarEscape() {
+        if (anchorIso.length > 0) {
+            anchorIso = "";
+            refreshCalendarStatus();
+            return;
+        }
+        showingCalendar = false;
     }
 
     RowLayout {
@@ -224,9 +364,10 @@ Item {
                 id: datesPopup
                 objectName: "historyDatesPopup"
                 y: datePill.height + 4
-                width: 260
+                width: 300
                 padding: 10
-                closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+                closePolicy: root.showingCalendar ? Popup.CloseOnPressOutside
+                                                  : (Popup.CloseOnEscape | Popup.CloseOnPressOutside)
                 background: Rectangle {
                     color: theme.colors.surface1 || theme.background
                     border.width: 1
@@ -236,7 +377,7 @@ Item {
                 contentItem: ColumnLayout {
                     spacing: 4
                     Repeater {
-                        model: root.timePresetTitles
+                        model: root.showingCalendar ? [] : root.timePresetTitles
                         delegate: Button {
                             Layout.fillWidth: true
                             implicitHeight: 32
@@ -250,42 +391,157 @@ Item {
                             }
                         }
                     }
-                    Label {
-                        text: "Custom range"
-                        color: theme.colors.inkSecondary || theme.colors.muted || theme.foreground
-                        font.pixelSize: 12
-                    }
-                    RowLayout {
-                        spacing: 6
-                        TextField {
-                            objectName: "historyCustomStart"
-                            Layout.fillWidth: true
-                            implicitHeight: 34
-                            placeholderText: "yyyy-MM-dd"
-                            text: root.customStart
-                            Accessible.name: "From date"
-                            onTextEdited: root.customStart = text
-                        }
-                        TextField {
-                            objectName: "historyCustomEnd"
-                            Layout.fillWidth: true
-                            implicitHeight: 34
-                            placeholderText: "yyyy-MM-dd"
-                            text: root.customEnd
-                            Accessible.name: "To date"
-                            onTextEdited: root.customEnd = text
-                        }
+                    Rectangle {
+                        visible: !root.showingCalendar
+                        Layout.fillWidth: true
+                        implicitHeight: 1
+                        color: theme.colors.hairline || theme.colors.selection
                     }
                     Button {
-                        objectName: "historyCustomApply"
+                        objectName: "historyDateCustom"
+                        visible: !root.showingCalendar
                         Layout.fillWidth: true
                         implicitHeight: 32
-                        text: "Apply"
-                        Accessible.name: "Apply custom range"
+                        flat: true
+                        text: "Custom range"
+                        Accessible.name: "Custom range"
                         Material.roundedScale: theme.radius
-                        onClicked: {
-                            root.customRangeApplied(root.customStart, root.customEnd);
+                        onClicked: root.openCalendar()
+                    }
+                    ColumnLayout {
+                        id: calendar
+                        objectName: "historyCalendar"
+                        visible: root.showingCalendar
+                        Layout.fillWidth: true
+                        spacing: 4
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Button {
+                                objectName: "historyCalendarPrev"
+                                implicitWidth: 28
+                                implicitHeight: 28
+                                flat: true
+                                text: "‹"
+                                Accessible.name: "Previous month"
+                                onClicked: root.shiftCalendar(-1)
+                            }
+                            Label {
+                                objectName: "historyCalendarTitle"
+                                Layout.fillWidth: true
+                                horizontalAlignment: Text.AlignHCenter
+                                text: Qt.formatDate(new Date(root.calYear, root.calMonth - 1, 1), "MMMM yyyy")
+                                color: theme.foreground
+                                font.pixelSize: 15
+                            }
+                            Button {
+                                objectName: "historyCalendarNext"
+                                implicitWidth: 28
+                                implicitHeight: 28
+                                flat: true
+                                enabled: root.calendarCanForward
+                                text: "›"
+                                Accessible.name: "Next month"
+                                onClicked: root.shiftCalendar(1)
+                            }
+                        }
+                        Label {
+                            objectName: "historyCalendarStatus"
+                            Layout.fillWidth: true
+                            horizontalAlignment: Text.AlignHCenter
+                            text: root.calendarStatus
+                            color: theme.colors.inkSecondary || theme.colors.muted || theme.foreground
+                            font.pixelSize: 13
+                            elide: Text.ElideRight
+                        }
+                        Row {
+                            Layout.alignment: Qt.AlignHCenter
+                            spacing: 0
+                            Repeater {
+                                model: root.weekdayLabels
+                                delegate: Label {
+                                    width: 40
+                                    height: 24
+                                    horizontalAlignment: Text.AlignHCenter
+                                    verticalAlignment: Text.AlignVCenter
+                                    text: modelData
+                                    color: theme.colors.inkTertiary || theme.colors.muted || theme.foreground
+                                    font.pixelSize: 13
+                                }
+                            }
+                        }
+                        Grid {
+                            Layout.alignment: Qt.AlignHCenter
+                            columns: 7
+                            Repeater {
+                                model: root.calendarCells
+                                delegate: Button {
+                                    id: dayButton
+                                    objectName: modelData.day > 0 ? "historyCalendarDay" : "historyCalendarBlank"
+                                    property string dayIso: modelData.iso || ""
+                                    width: 40
+                                    height: 34
+                                    enabled: modelData.day > 0 && !modelData.future
+                                    flat: true
+                                    padding: 0
+                                    leftPadding: 0
+                                    rightPadding: 0
+                                    topPadding: 0
+                                    bottomPadding: 0
+                                    leftInset: 0
+                                    rightInset: 0
+                                    text: modelData.day > 0 ? String(modelData.day) : ""
+                                    Accessible.name: modelData.iso || ""
+                                    font.pixelSize: 15
+                                    contentItem: Text {
+                                        text: dayButton.text
+                                        font: dayButton.font
+                                        color: dayButton.enabled
+                                               ? theme.foreground
+                                               : (theme.colors.inkTertiary || theme.colors.muted || theme.foreground)
+                                        horizontalAlignment: Text.AlignHCenter
+                                        verticalAlignment: Text.AlignVCenter
+                                        elide: Text.ElideNone
+                                    }
+                                    onClicked: root.pickCalendarDay(dayIso)
+                                }
+                            }
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Button {
+                                objectName: "historyCalendarBack"
+                                flat: true
+                                text: "Presets"
+                                Accessible.name: "Back to presets"
+                                onClicked: root.showingCalendar = false
+                            }
+                            Item { Layout.fillWidth: true }
+                            Button {
+                                objectName: "historyCalendarToday"
+                                flat: true
+                                text: "Today"
+                                Accessible.name: "Today"
+                                onClicked: root.showCalendarToday()
+                            }
+                        }
+                    }
+                    Shortcut {
+                        enabled: datesPopup.opened && root.showingCalendar
+                        sequences: ["Escape"]
+                        onActivated: root.calendarEscape()
+                    }
+                    Timer {
+                        id: rangeCommit
+                        interval: 150
+                        property string startIso: ""
+                        property string endIso: ""
+                        onTriggered: {
+                            root.customStart = startIso;
+                            root.customEnd = endIso;
+                            root.customRangeApplied(startIso, endIso);
                             datesPopup.close();
+                            root.showingCalendar = false;
                         }
                     }
                 }
@@ -307,7 +563,7 @@ Item {
 
         Label {
             objectName: "historyMatchCount"
-            visible: root.matchCount >= 0 && root.filterActive
+            visible: root.matchCount >= 0 && (root.filterActive || root.query.trim().length > 0)
             text: root.matchCount + (root.matchCount === 1 ? " take" : " takes")
             color: theme.colors.inkSecondary || theme.colors.muted || theme.foreground
             font.pixelSize: 13

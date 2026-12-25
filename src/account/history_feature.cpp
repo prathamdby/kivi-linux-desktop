@@ -158,8 +158,9 @@ QVector<HistoryTake> historyTakesFromJson(const QJsonArray &array, bool conversa
 }
 
 bool HistoryFilter::isActive() const {
-    return !query.trimmed().isEmpty() || !appKeys.isEmpty() || !kinds.isEmpty()
-           || time != HistoryTimeFilter::AllTime;
+    const bool dated = time != HistoryTimeFilter::AllTime
+                       && (time != HistoryTimeFilter::Custom || customRange.isValid());
+    return !appKeys.isEmpty() || !kinds.isEmpty() || dated;
 }
 
 QString historyDayTitle(const QDate &dayLocal, const QDate &nowLocal) {
@@ -816,6 +817,7 @@ QString historyOpenFailedNote() {
 HistoryDetailView historyDetailView(const HistoryTake &take, const QDate &nowLocal, bool showOriginal) {
     HistoryDetailView view;
     view.id = take.id;
+    view.kind = historyTakeKind(take);
     view.appLabel = historyAppLabel(take);
     view.letterText = view.appLabel.left(1).toUpper();
     const QDateTime local = take.createdAt.toLocalTime();

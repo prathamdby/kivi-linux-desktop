@@ -138,7 +138,7 @@ Rectangle {
                 anchors.centerIn: parent
                 text: root.letterText.length > 0 ? root.letterText : "?"
                 color: root.secondaryColor
-                font.pixelSize: 12
+                font.pixelSize: 13
             }
 
             Rectangle {
@@ -198,7 +198,7 @@ Rectangle {
             verticalAlignment: Text.AlignVCenter
             text: root.timeLabel
             color: root.secondaryColor
-            font.pixelSize: 12
+            font.pixelSize: 13
         }
     }
 
@@ -217,7 +217,7 @@ Rectangle {
             text: root.markedText(root.showsFailedLine ? root.displayText
                                                        : (root.rowText.length > 0 ? root.rowText : root.displayText))
             color: root.muted ? root.secondaryColor : theme.foreground
-            font.pixelSize: 14
+            font.pixelSize: 17
             lineHeight: 26
             lineHeightMode: Text.FixedHeight
             wrapMode: root.showsFailedLine ? Text.NoWrap : Text.Wrap
@@ -233,7 +233,7 @@ Rectangle {
             verticalAlignment: Text.AlignVCenter
             text: root.quotedAsk
             color: root.secondaryColor
-            font.pixelSize: 14
+            font.pixelSize: 17
             elide: Text.ElideRight
         }
 
@@ -255,7 +255,7 @@ Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.failedMessage
                 color: root.secondaryColor
-                font.pixelSize: 14
+                font.pixelSize: 17
                 wrapMode: Text.Wrap
                 maximumLineCount: 2
                 elide: Text.ElideRight
