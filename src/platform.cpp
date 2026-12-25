@@ -56,7 +56,7 @@ QList<AudioInputDevice> parsePactlSourcesJson(const QByteArray &data) {
     return devices;
 }
 
-QList<AudioInputDevice> listAudioInputDevices() {
+std::optional<QList<AudioInputDevice>> listAudioInputDevices() {
     QProcess process;
     process.start(QStringLiteral("pactl"), {QStringLiteral("-f"), QStringLiteral("json"), QStringLiteral("list"),
                                            QStringLiteral("sources")});
@@ -71,7 +71,7 @@ QList<AudioInputDevice> listAudioInputDevices() {
                                             QStringLiteral("sources")});
     QList<AudioInputDevice> devices;
     if (!fallback.waitForFinished(1200) || fallback.exitStatus() != QProcess::NormalExit || fallback.exitCode() != 0)
-        return devices;
+        return std::nullopt;
     for (const QByteArray &line : fallback.readAllStandardOutput().split('\n')) {
         const QList<QByteArray> parts = line.trimmed().split('\t');
         if (parts.size() < 2)
