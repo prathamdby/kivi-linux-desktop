@@ -1593,6 +1593,9 @@ void KiviDaemon::handleRequest(QLocalSocket *socket, const QJsonObject &request)
         if (m_retainedAudio && !takeId.isEmpty())
             m_retainedAudio->remove(takeId);
         m_history->remove(takeId);
+        m_retryQueue.removeAll(takeId);
+        if (!takeId.isEmpty() && takeId == m_retryCurrentId)
+            abandonRetry();
         if (takeId == m_currentTakeId) {
             m_lastTakeRetryable = false;
             broadcastState();
@@ -1606,6 +1609,8 @@ void KiviDaemon::handleRequest(QLocalSocket *socket, const QJsonObject &request)
             m_retainedAudio->clearOwner(owner);
         }
         m_retryQueue.clear();
+        if (!m_retryCurrentId.isEmpty())
+            abandonRetry();
         m_lastTakeRetryable = false;
         reply(socket, id, true, QJsonObject());
         broadcastState();
@@ -2797,7 +2802,6 @@ void KiviDaemon::completeRetryHistory(const TakeRecord &record) {
 void KiviDaemon::handleFinal(const QString &formatted, const QString &raw, const QString &persona,
                              const QString &preset, bool outputSuspect, bool formattingDegraded) {
     Q_UNUSED(persona)
-    Q_UNUSED(preset)
     const bool isRetry = !m_retryCurrentId.isEmpty();
     const bool wasEdit = m_editMode;
     const bool unsafe = outputSuspect || formattingDegraded;
@@ -2809,6 +2813,8 @@ void KiviDaemon::handleFinal(const QString &formatted, const QString &raw, const
         const QString value = m_retryMeta.value(key).toString();
         return value.isEmpty() ? fallback : value;
     };
+    const QString stylePreset =
+        preset.isEmpty() ? metaString(QStringLiteral("stylePreset"), m_settings.stylePreset) : preset;
     auto recordForTake = [&](const QString &status) {
         TakeRecord record;
         record.id = m_currentTakeId;
@@ -2821,7 +2827,6 @@ void KiviDaemon::handleFinal(const QString &formatted, const QString &raw, const
             record.appName = metaString(QStringLiteral("appName"), m_currentAppName);
             record.appClass = metaString(QStringLiteral("appClass"), m_currentAppClass);
             record.languageHint = metaString(QStringLiteral("languageHint"), m_settings.languageHint);
-            record.stylePreset = metaString(QStringLiteral("stylePreset"), m_settings.stylePreset);
             record.durationMs = static_cast<qint64>(m_retryMeta.value(QStringLiteral("durationMs")).toDouble(0));
         } else {
             record.createdAt = QDateTime::currentDateTimeUtc();
@@ -2829,9 +2834,9 @@ void KiviDaemon::handleFinal(const QString &formatted, const QString &raw, const
             record.appName = m_currentAppName;
             record.appClass = m_currentAppClass;
             record.languageHint = m_settings.languageHint;
-            record.stylePreset = m_settings.stylePreset;
             record.durationMs = m_session ? m_session->elapsedMs() : 0;
         }
+        record.stylePreset = stylePreset;
         record.status = status;
         return record;
     };
@@ -2882,7 +2887,7 @@ void KiviDaemon::handleFinal(const QString &formatted, const QString &raw, const
                     {QStringLiteral("appName"), m_currentAppName},
                     {QStringLiteral("appClass"), m_currentAppClass},
                     {QStringLiteral("languageHint"), m_settings.languageHint},
-                    {QStringLiteral("stylePreset"), m_settings.stylePreset},
+                    {QStringLiteral("stylePreset"), stylePreset},
                     {QStringLiteral("orgId"), m_auth ? m_auth->orgId() : QString()},
                     {QStringLiteral("workspaceId"), m_auth ? m_auth->workspaceId() : QString()},
                     {QStringLiteral("createdAt"), QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs)},
@@ -3286,11 +3291,12 @@ bool KiviDaemon::beginRetryForTake(const QString &takeId, QString *error) {
 
 void KiviDaemon::retryRawText(const QString &takeId, const QString &rawText, const QJsonObject &meta) {
     const quint64 retryGeneration = m_retryGeneration;
+    QString preset = meta.value(QStringLiteral("stylePreset")).toString();
+    if (preset.isEmpty())
+        preset = m_settings.stylePreset;
     QJsonObject body{
         {QStringLiteral("raw_text"), rawText},
-        {QStringLiteral("base_preset"), meta.value(QStringLiteral("stylePreset")).toString().isEmpty()
-                                            ? QStringLiteral("casual")
-                                            : meta.value(QStringLiteral("stylePreset")).toString()},
+        {QStringLiteral("base_preset"), preset.isEmpty() ? QStringLiteral("casual") : preset},
     };
     m_api->post(QStringLiteral("v1/format-preview"), body,
                 [this, takeId, rawText, meta, retryGeneration](bool ok, int, const QJsonObject &json,

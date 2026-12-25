@@ -3833,6 +3833,150 @@ private slots:
         QCOMPARE(app.state().value("lastTakeId").toString(), QString());
     }
 
+    void deletedTakeStaysDeletedDuringRetry_data() {
+        QTest::addColumn<bool>("fromRecording");
+        QTest::addColumn<QString>("command");
+        QTest::newRow("delete, retry from text") << false << "history_delete";
+        QTest::newRow("delete, retry from recording") << true << "history_delete";
+        QTest::newRow("clear, retry from text") << false << "history_clear";
+        QTest::newRow("clear, retry from recording") << true << "history_clear";
+    }
+
+    void deletedTakeStaysDeletedDuringRetry() {
+        QFETCH(bool, fromRecording);
+        QFETCH(QString, command);
+        DaemonHarness app;
+        QVERIFY(writeDemoSession(app.dir.path() + "/data"));
+        app.sarvam.respond = [](const FakeSarvam::Request &request) {
+            if (request.path != "/v1/format-preview")
+                return FakeSarvam::Response();
+            return FakeSarvam::Response{200, compactJson({{"formatted", "Delete me"},
+                                                          {"formatting_degraded", false},
+                                                          {"output_suspect", false}}), 1000};
+        };
+        app.service.finalFor = [](const QJsonObject &) { return finalMessage("Delete me", true); };
+        QVERIFY(app.start());
+        QVERIFY(app.quietSettings(fromRecording));
+        QVERIFY(app.dictate());
+        const QString takeId = app.state().value("lastTakeId").toString();
+        const QString pasteLog = app.dir.path() + "/paste.log";
+        QVERIFY(writeExecutable(app.dir.path() + "/bin/wtype",
+                                "#!/bin/bash\necho >> '" + pasteLog.toUtf8() + "'\n"));
+        QVERIFY(app.call("settings_set", {{"settings", QJsonObject{{"autoPaste", true}}}}));
+        app.service.finalFor = nullptr;
+        app.service.sawContext = false;
+        QVERIFY(app.call("take_retry", {{"id", takeId}}));
+        if (fromRecording)
+            QTRY_VERIFY_WITH_TIMEOUT(app.service.client && app.service.sawContext, 4000);
+        else
+            QTRY_COMPARE_WITH_TIMEOUT(app.sarvam.count("/v1/format-preview"), 1, 4000);
+        QVERIFY(app.call(command, {{"id", takeId}}));
+        QVERIFY(app.history().isEmpty());
+        const QJsonObject afterDelete = app.state();
+        if (fromRecording && app.service.client)
+            app.service.client->sendTextMessage(QString::fromUtf8(compactJson(finalMessage("Delete me"))));
+        QTest::qWait(1500);
+        QVERIFY2(app.history().isEmpty(), "the finished retry put the deleted take back in history");
+        QCOMPARE(lines(pasteLog), 0);
+        QVERIFY(!afterDelete.value("retrying").toBool());
+        QCOMPARE(afterDelete.value("phase").toString(), QStringLiteral("idle"));
+    }
+
+    void deletingDuringRetryAllMovesOn_data() {
+        QTest::addColumn<bool>("deleteRunning");
+        QTest::newRow("the running take") << true;
+        QTest::newRow("a waiting take") << false;
+    }
+
+    void deletingDuringRetryAllMovesOn() {
+        QFETCH(bool, deleteRunning);
+        DaemonHarness app;
+        QVERIFY(writeDemoSession(app.dir.path() + "/data"));
+        app.sarvam.respond = [](const FakeSarvam::Request &request) {
+            if (request.path != "/v1/format-preview")
+                return FakeSarvam::Response();
+            return FakeSarvam::Response{200, compactJson({{"formatted", "Polished"},
+                                                          {"formatting_degraded", false},
+                                                          {"output_suspect", false}}), 1000};
+        };
+        app.service.finalFor = [](const QJsonObject &) { return finalMessage("Older take", true); };
+        QVERIFY(app.start());
+        QVERIFY(app.quietSettings(false));
+        QVERIFY(app.dictate());
+        const QString older = app.state().value("lastTakeId").toString();
+        app.service.finalFor = [](const QJsonObject &) { return finalMessage("Newer take", true); };
+        QVERIFY(app.dictate());
+        const QString newer = app.state().value("lastTakeId").toString();
+        QVERIFY(app.call("take_retry_all"));
+        QTRY_COMPARE_WITH_TIMEOUT(app.sarvam.count("/v1/format-preview"), 1, 4000);
+        QVERIFY(app.call("history_delete", {{"id", deleteRunning ? newer : older}}));
+        const int requests = deleteRunning ? 2 : 1;
+        QTRY_COMPARE_WITH_TIMEOUT(app.sarvam.count("/v1/format-preview"), requests, 4000);
+        QTRY_VERIFY_WITH_TIMEOUT(!app.state().value("retrying").toBool(), 4000);
+        QCOMPARE(app.history().size(), 1);
+        QCOMPARE(app.history().at(0).toObject().value("id").toString(), deleteRunning ? older : newer);
+        QCOMPARE(app.history().at(0).toObject().value("status").toString(), QStringLiteral("complete"));
+        QCOMPARE(app.state().value("error").toString(), QString());
+    }
+
+    void retryUsesResolvedStylePreset_data() {
+        QTest::addColumn<bool>("fromRecording");
+        QTest::addColumn<QString>("resolved");
+        QTest::addColumn<QString>("settingAtTake");
+        QTest::addColumn<QString>("settingAtRetry");
+        QTest::addColumn<QString>("expected");
+        for (const bool recording : {false, true}) {
+            const QByteArray from = recording ? "from recording, " : "from text, ";
+            QTest::newRow(from + "resolved by server")
+                << recording << "formal" << "casual" << "casual" << "formal";
+            QTest::newRow(from + "none sent") << recording << "" << "formal" << "formal" << "formal";
+            QTest::newRow(from + "none sent, setting chosen later")
+                << recording << "" << "" << "formal" << "formal";
+        }
+    }
+
+    void retryUsesResolvedStylePreset() {
+        QFETCH(bool, fromRecording);
+        QFETCH(QString, resolved);
+        QFETCH(QString, settingAtTake);
+        QFETCH(QString, settingAtRetry);
+        QFETCH(QString, expected);
+        DaemonHarness app;
+        QVERIFY(writeDemoSession(app.dir.path() + "/data"));
+        QByteArray previewBody;
+        app.sarvam.respond = [&](const FakeSarvam::Request &request) {
+            if (request.path != "/v1/format-preview")
+                return FakeSarvam::Response();
+            previewBody = request.body;
+            return FakeSarvam::Response{200, compactJson({{"formatted", "Hello world"},
+                                                          {"formatting_degraded", false},
+                                                          {"output_suspect", false}})};
+        };
+        app.service.finalFor = [&](const QJsonObject &) {
+            QJsonObject message = finalMessage("Hello world", true);
+            message.insert("resolved_preset", resolved);
+            return message;
+        };
+        QVERIFY(app.start());
+        QVERIFY(app.quietSettings(fromRecording));
+        QVERIFY(app.call("settings_set", {{"settings", QJsonObject{{"stylePreset", settingAtTake}}}}));
+        QVERIFY(app.dictate());
+        const QString takeId = app.state().value("lastTakeId").toString();
+        QVERIFY(app.call("settings_set", {{"settings", QJsonObject{{"stylePreset", settingAtRetry}}}}));
+        QString replayPreset;
+        app.service.finalFor = [&](const QJsonObject &endOfSpeech) {
+            replayPreset = endOfSpeech.value("general_app_style_preset").toString();
+            return finalMessage("Hello world");
+        };
+        QVERIFY(app.call("take_retry", {{"id", takeId}}));
+        if (fromRecording) {
+            QTRY_COMPARE_WITH_TIMEOUT(replayPreset, expected, 4000);
+        } else {
+            QTRY_VERIFY_WITH_TIMEOUT(!previewBody.isEmpty(), 4000);
+            QCOMPARE(QJsonDocument::fromJson(previewBody).object().value("base_preset").toString(), expected);
+        }
+    }
+
     void completedDeletionKeepsNewerDictation_data() {
         QTest::addColumn<bool>("incognito");
         QTest::newRow("saved") << false;
