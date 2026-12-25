@@ -556,14 +556,27 @@ private slots:
         QVERIFY(popover.root()->setProperty("availableHeight", 500));
         QTRY_COMPARE(popover.root()->height(), 500.0);
         QVERIFY(popover.root()->setProperty("availableHeight", 640));
-        QTRY_COMPARE(popover.item("RowsScroll")->height(), 340.0);
+        QQuickItem *scroll = popover.item("RowsScroll");
+        QCOMPARE(popover.items("TrayLedgerView.FailedTakeRow").size(), 5);
+        // Five failed rows sit under the 340 max, so the scroller sizes to them.
+        QTRY_COMPARE(scroll->height(), scroll->property("contentHeight").toDouble());
+        QVERIFY(scroll->height() < 340.0);
         QVERIFY(popover.root()->height() <= 640);
+
+        // A taller screen lets that max apply once the rest of the list is shown.
+        QVERIFY(popover.root()->setProperty("availableHeight", 800));
+        popover.click(popover.item("ShowMoreFailedTakes"));
+        QCOMPARE(popover.fake.model.failedRows().size(), 25);
+        QTRY_VERIFY(scroll->property("contentHeight").toDouble() > 340.0);
+        QTRY_COMPARE(scroll->height(), 340.0);
+        QVERIFY(scroll->property("contentHeight").toDouble() > scroll->height());
+
         popover.click(popover.item("Search"));
         popover.key(Qt::Key_S);
         QCOMPARE(popover.fake.model.searchQuery(), QString("s"));
         QTRY_VERIFY(!popover.shows("FailedPanel"));
         QVERIFY(popover.shows("ClearSearch"));
-        QVERIFY(popover.item("RowsScroll")->height() <= 320);
+        QTRY_COMPARE(scroll->height(), qMin(scroll->property("contentHeight").toDouble(), 320.0));
         popover.click(popover.item("ClearSearch"));
         QCOMPARE(popover.fake.model.searchQuery(), QString());
         QCOMPARE(popover.item("Search")->property("text").toString(), QString());
