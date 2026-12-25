@@ -577,6 +577,8 @@ private slots:
         const support::ScopedEnv path("PATH", (bin + QLatin1Char(':') + QString::fromUtf8(qgetenv("PATH"))).toUtf8());
         const ClipboardContent saved = makeWlClipboard()->save();
         QVERIFY(!saved.complete);
+        // The format that could be read is still worth putting back.
+        QCOMPARE(saved.formats, (Formats{{QStringLiteral("text/plain"), QByteArray("words")}}));
     }
 
     void oversizedFormatIsNotRestorable() {

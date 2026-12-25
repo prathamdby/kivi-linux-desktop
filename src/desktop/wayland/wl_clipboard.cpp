@@ -2,6 +2,7 @@
 
 #include "core/timings.h"
 #include "desktop/loop.h"
+#include "desktop/snapshot.h"
 
 #include <QCoreApplication>
 #include <QElapsedTimer>
@@ -57,18 +58,9 @@ public:
             content.complete = true;
             return content;
         }
-        content.complete = true;
-        qsizetype total = 0;
-        for (const QString &mime : std::as_const(types)) {
-            const auto data = paste({QStringLiteral("--type"), mime}, Kivi::kTimings.desktop.wlRead);
-            if (!data || data->size() > kMaxFormatBytes || total + data->size() > kMaxClipboardBytes) {
-                content.complete = false;
-                break;
-            }
-            total += data->size();
-            content.formats.append({mime, *data});
-        }
-        return content;
+        return readFormats(types, [this](const QString &mime) {
+            return paste({QStringLiteral("--type"), mime}, Kivi::kTimings.desktop.wlRead);
+        });
     }
 
     bool own(const Formats &formats) override {

@@ -22,7 +22,10 @@ inline constexpr qsizetype kMaxClipboardBytes = 64 * 1024 * 1024;
 
 struct ClipboardContent {
     Formats formats;       // none when the clipboard was empty
-    bool complete = false; // false: something could not be read or is over the cap, so it cannot be put back
+    bool complete = false; // false: something could not be read or is over the cap
+
+    // What could be read goes back. Nothing read is not the same as empty.
+    bool restorable() const { return complete || !formats.isEmpty(); }
 };
 
 class Clipboard : public QObject {
@@ -66,6 +69,10 @@ public:
     virtual bool pressReturn(const FocusedWindow &window) = 0;
     // Whether modifier keys are physically down, where the display server says.
     virtual std::optional<bool> modifiersHeld() { return std::nullopt; }
+    // Lets go of held modifiers, where the display server allows it.
+    virtual void releaseModifiers() {}
+    // True when a chord is not joined by keys that are held down meanwhile.
+    virtual bool replacesHeldModifiers() const { return false; }
     // Asks again for a permission the person refused.
     virtual void requestAccess() {}
 };

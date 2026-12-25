@@ -2,6 +2,7 @@
 
 #include "core/timings.h"
 #include "desktop/pipe.h"
+#include "desktop/snapshot.h"
 
 #include <ext-data-control-v1-client.h>
 #include <wlr-data-control-unstable-v1-client.h>
@@ -95,22 +96,15 @@ public:
         m_connection.roundtrip();
         if (m_source)
             return {m_owned, true};
-        ClipboardContent content;
-        content.complete = true;
         if (!m_offer)
-            return content;
+            return {{}, true};
         const QStringList mimes = m_offer->mimes;
-        qsizetype total = 0;
-        for (const QString &mime : mimes) {
-            const std::optional<QByteArray> data = read(mime, kMaxFormatBytes);
-            if (!data || total + data->size() > kMaxClipboardBytes) {
-                content.complete = false;
-                break;
-            }
-            total += data->size();
-            content.formats.append({mime, *data});
-        }
-        return content;
+        const quint64 selection = m_selections;
+        ClipboardContent content =
+            readFormats(mimes, [this](const QString &mime) { return read(mime, kMaxFormatBytes); });
+        // Formats of two different copies must not be put back as one.
+        m_connection.roundtrip();
+        return selection == m_selections ? content : ClipboardContent{};
     }
 
     bool own(const Formats &formats) override {
@@ -216,6 +210,7 @@ private:
         };
         listener.selection = [](void *data, typename P::Device *, typename P::Offer *proxy) {
             auto *self = static_cast<DataControlClipboard *>(data);
+            ++self->m_selections;
             self->dropOffer(self->m_offer);
             if (!proxy || !self->m_pending || self->m_pending->proxy != proxy)
                 return;
@@ -272,6 +267,7 @@ private:
     std::unique_ptr<Offer> m_pending;
     Formats m_owned;
     quint64 m_requests = 0;
+    quint64 m_selections = 0;
     const QString m_marker;
 };
 

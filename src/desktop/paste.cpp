@@ -250,8 +250,8 @@ DeliveryResult Paster::pressReturnOnly(const Delivery &delivery, const std::opti
 }
 
 void Paster::restore(const ClipboardContent &content) {
-    // A newer copy wins, and a snapshot with holes is never put back.
-    if (!content.complete || !m_clipboard.owns())
+    // A newer copy wins.
+    if (!content.restorable() || !m_clipboard.owns())
         return;
     if (content.formats.isEmpty()) {
         m_clipboard.clear();
@@ -286,7 +286,7 @@ CopyProbe Paster::copySelection(const FocusedWindow &window, bool allowTerminal,
         remember(*selected);
     }
     // The app owns the clipboard now, so put the old content back over it.
-    if (previous.complete) {
+    if (previous.restorable()) {
         if (previous.formats.isEmpty()) {
             m_clipboard.clear();
         } else {

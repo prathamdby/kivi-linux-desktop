@@ -679,13 +679,22 @@ private slots:
         QVERIFY(!fixture.clipboard.owner);
     }
 
-    void incompleteSnapshotIsNotRestored() {
+    void partialSnapshotPutsBackWhatWasRead() {
         Fixture fixture;
         fixture.keys.onPaste = [&] { fixture.clipboard.readByApp(); };
         fixture.clipboard.saved = {textFormats(QStringLiteral("previous")), false};
         const DeliveryResult result = fixture.paster.deliver(fixture.voice(QStringLiteral("hello"), false));
         QVERIFY(result.ok);
-        QCOMPARE(fixture.clipboard.ownCount, 1);
+        QCOMPARE(fixture.clipboard.owned, textFormats(QStringLiteral("previous")));
+    }
+
+    void unreadSnapshotIsNeitherRestoredNorCleared() {
+        Fixture fixture;
+        fixture.keys.onPaste = [&] { fixture.clipboard.readByApp(); };
+        fixture.clipboard.saved = {{}, false};
+        const DeliveryResult result = fixture.paster.deliver(fixture.voice(QStringLiteral("hello"), false));
+        QVERIFY(result.ok);
+        QCOMPARE(fixture.clipboard.clears, 0);
         QCOMPARE(fixture.clipboard.owned, textFormats(QStringLiteral("hello"), true));
     }
 
@@ -890,9 +899,9 @@ private slots:
         QCOMPARE(fixture.clipboard.clears, 0);
     }
 
-    void copySelectionLeavesAnIncompleteSnapshot() {
+    void copySelectionLeavesAnUnreadSnapshot() {
         Fixture fixture;
-        fixture.clipboard.saved = {textFormats(QStringLiteral("before")), false};
+        fixture.clipboard.saved = {{}, false};
         fixture.clipboard.currentText = QStringLiteral("selected");
         fixture.keys.onCopy = [&] { emit fixture.clipboard.copied(); };
         const CopyProbe probe = fixture.paster.copySelection(window(), false, 200);

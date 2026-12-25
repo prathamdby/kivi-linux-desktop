@@ -2,6 +2,7 @@
 
 #include "core/timings.h"
 #include "desktop/loop.h"
+#include "desktop/snapshot.h"
 
 #include <QElapsedTimer>
 #include <QStringList>
@@ -50,26 +51,19 @@ public:
     ClipboardContent save() override {
         if (owns())
             return {m_owned, true};
-        ClipboardContent content;
-        content.complete = true;
         if (ownerOfClipboard() == XCB_WINDOW_NONE)
-            return content;
+            return {{}, true};
         const std::optional<QStringList> targets = offeredTargets();
-        if (!targets) {
-            content.complete = false;
-            return content;
-        }
-        qsizetype total = 0;
-        for (const QString &target : *targets) {
-            const std::optional<QByteArray> data = convert(m_x.atom(target.toUtf8()), kMaxFormatBytes);
-            if (!data || total + data->size() > kMaxClipboardBytes) {
-                content.complete = false;
-                break;
-            }
-            total += data->size();
-            content.formats.append({target, *data});
-        }
-        return content;
+        if (!targets)
+            return {};
+        const quint64 change = m_changes;
+        const ClipboardContent content = readFormats(*targets, [this](const QString &target) {
+            return convert(m_x.atom(target.toUtf8()), kMaxFormatBytes);
+        });
+        // Formats of two different copies must not be put back as one.
+        m_x.sync();
+        m_x.dispatch();
+        return change == m_changes ? content : ClipboardContent{};
     }
 
     bool own(const Formats &formats) override {
@@ -181,6 +175,8 @@ private:
         const uint8_t type = event->response_type & 0x7f;
         if (m_selectionEvent && type == m_selectionEvent) {
             const auto *notify = reinterpret_cast<const xcb_xfixes_selection_notify_event_t *>(event);
+            if (notify->selection == m_x.atom("CLIPBOARD"))
+                ++m_changes;
             if (notify->selection == m_x.atom("CLIPBOARD") && notify->owner != m_window
                 && notify->owner != XCB_WINDOW_NONE) {
                 QTimer::singleShot(0, this, [this] {
@@ -321,6 +317,7 @@ private:
     Formats m_owned;
     xcb_timestamp_t m_since = XCB_CURRENT_TIME;
     quint64 m_requests = 0;
+    quint64 m_changes = 0;
     uint8_t m_selectionEvent = 0;
     bool m_stamped = false;
     Read m_read;

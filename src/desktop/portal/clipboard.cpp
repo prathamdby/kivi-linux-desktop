@@ -5,6 +5,7 @@
 #include "desktop/pipe.h"
 #include "desktop/portal/request.h"
 #include "desktop/portal/session.h"
+#include "desktop/snapshot.h"
 
 #include <QDBusUnixFileDescriptor>
 
@@ -54,19 +55,12 @@ public:
         // Never told what is there, so nothing may be put back over it.
         if (!m_offered)
             return content;
-        content.complete = true;
         const QStringList mimes = *m_offered;
-        qsizetype total = 0;
-        for (const QString &mime : mimes) {
-            const auto data = read(mime, kMaxFormatBytes);
-            if (!data || total + data->size() > kMaxClipboardBytes) {
-                content.complete = false;
-                break;
-            }
-            total += data->size();
-            content.formats.append({mime, *data});
-        }
-        return content;
+        const quint64 change = m_changes;
+        content = readFormats(mimes, [this](const QString &mime) { return read(mime, kMaxFormatBytes); });
+        // Formats of two different copies must not be put back as one.
+        serveNow();
+        return change == m_changes ? content : ClipboardContent{};
     }
 
     bool own(const Formats &formats) override {
@@ -156,6 +150,7 @@ private:
     void ownerChanged(const QStringList &mimes, bool ours) {
         if (ours)
             return;
+        ++m_changes;
         m_owns = false;
         m_owned.clear();
         m_offered = mimes;
@@ -190,6 +185,7 @@ private:
     Formats m_owned;
     bool m_owns = false;
     quint64 m_requests = 0;
+    quint64 m_changes = 0;
 };
 
 } // namespace
