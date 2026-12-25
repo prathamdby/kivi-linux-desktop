@@ -38,7 +38,7 @@ QString SessionStore::keyringKey() const {
     return QStringLiteral("auth-") + QString::fromLatin1(hash.toHex().left(20));
 }
 
-std::optional<Credentials> SessionStore::load() {
+SavedSignIn SessionStore::load() {
     const bool keyring = usesKeyring();
     const Kivi::SecureStore::Secret stored =
         keyring ? Kivi::SecureStore::keyringRead(keyringKey())
@@ -60,7 +60,7 @@ std::optional<Credentials> SessionStore::load() {
     }
     if (read)
         m_sessionToken = read->sessionToken;
-    return read;
+    return {read, !read && keyring && stored.state == Kivi::SecureStore::SecretState::Failed};
 }
 
 void SessionStore::save(const Credentials &credentials, QObject *context, std::function<void(bool)> kept) {
