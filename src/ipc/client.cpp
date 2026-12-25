@@ -22,22 +22,21 @@ bool idle(const QJsonObject &event) {
 
 // The service of an earlier release has no `shutdown`, so it gets SIGTERM, but
 // only once the socket's other end proves to be this user's kivi.
-void terminatePeer(const QLocalSocket &socket) {
+bool terminatePeer(const QLocalSocket &socket) {
     ucred peer{};
     socklen_t size = sizeof(peer);
     if (::getsockopt(int(socket.socketDescriptor()), SOL_SOCKET, SO_PEERCRED, &peer, &size) != 0
         || peer.uid != ::getuid() || peer.pid <= 1)
-        return;
+        return false;
     char target[4096];
     const ssize_t length = ::readlink(QByteArray("/proc/" + QByteArray::number(peer.pid) + "/exe").constData(), target,
                                       sizeof(target));
     if (length <= 0)
-        return;
+        return false;
     QString program = QString::fromLocal8Bit(target, int(length));
     if (program.endsWith(QLatin1String(" (deleted)")))
         program.chop(10);
-    if (QFileInfo(program).fileName() == QLatin1String("kivi"))
-        ::kill(peer.pid, SIGTERM);
+    return QFileInfo(program).fileName() == QLatin1String("kivi") && ::kill(peer.pid, SIGTERM) == 0;
 }
 
 QString notRunning() { return QCoreApplication::translate("Kivi", QT_TRANSLATE_NOOP("Kivi", "Kivi is not running.")); }
@@ -53,6 +52,9 @@ Client::Client(const QString &role, QObject *parent) : QObject(parent), m_role(r
                 startService();
         }
     });
+    m_settle.setSingleShot(true);
+    m_settle.setInterval(Kivi::kTimings.ipc.replaceSettle);
+    connect(&m_settle, &QTimer::timeout, this, &Client::replace);
     connect(&m_socket, &QLocalSocket::connected, this, &Client::socketConnected);
     connect(&m_socket, &QLocalSocket::disconnected, this, &Client::socketLost);
     connect(&m_socket, &QLocalSocket::errorOccurred, this, &Client::socketLost);
@@ -120,6 +122,7 @@ void Client::socketLost() {
     const bool was = m_connected;
     m_connected = false;
     m_older = Older::No;
+    m_settle.stop();
     m_buffer.clear();
     m_state = {};
     if (m_connectedFor.hasExpired(longestWaitMs())) {
@@ -147,8 +150,12 @@ void Client::startService() {
 void Client::read() {
     m_buffer.append(m_socket.readAll());
     const QList<QJsonObject> lines = takeLines(m_buffer);
-    for (const QJsonObject &line : lines)
+    const QPointer<Client> alive(this); // a reply may destroy the client
+    for (const QJsonObject &line : lines) {
+        if (!alive)
+            return;
         receive(line);
+    }
 }
 
 void Client::receive(const QJsonObject &object) {
@@ -160,7 +167,7 @@ void Client::receive(const QJsonObject &object) {
         if (m_connected || (m_older != Older::No && topic == QLatin1String("state")))
             emit event(topic, object);
         if (topic == QLatin1String("state"))
-            replaceWhenIdle();
+            watchForIdle();
         return;
     }
     const int id = object.value(QStringLiteral("id")).toInt();
@@ -193,21 +200,34 @@ void Client::greeted(const QJsonObject &reply) {
         m_older = known ? Older::Shutdown : Older::Signal;
         if (!m_state.isEmpty())
             emit event(QStringLiteral("state"), m_state);
-        replaceWhenIdle();
+        watchForIdle();
     } else {
         m_connected = protocol == kProtocol;
     }
     if (m_connected) {
         m_replaced = false;
         if (std::exchange(m_keepIncognito, false))
-            send(QStringLiteral("settings_set"), {{QStringLiteral("incognito"), true}});
+            send(QStringLiteral("settings_set"),
+                 {{QStringLiteral("settings"), QJsonObject{{QStringLiteral("incognito"), true}}}});
     }
     if (m_connected || wasOutdated != m_outdated)
         emit connectedChanged();
 }
 
-void Client::replaceWhenIdle() {
+// A service says it is idle between two retries and just before it pastes, so it
+// has to stay idle for a moment.
+void Client::watchForIdle() {
     if ((m_older != Older::Shutdown && m_older != Older::Signal) || !idle(m_state))
+        m_settle.stop();
+    else if (!m_settle.isActive())
+        m_settle.start();
+}
+
+void Client::replace() {
+    const Older how = std::exchange(m_older, Older::Leaving);
+    if (how == Older::Shutdown)
+        send(QStringLiteral("shutdown"), {});
+    else if (!terminatePeer(m_socket))
         return;
     m_keepIncognito = m_state.value(QStringLiteral("state"))
                           .toObject()
@@ -218,12 +238,6 @@ void Client::replaceWhenIdle() {
     m_replaced = true;
     m_starts = 0;
     m_nextStart = QDeadlineTimer();
-    m_connectedFor.invalidate();
-    const Older how = std::exchange(m_older, Older::Leaving);
-    if (how == Older::Shutdown)
-        send(QStringLiteral("shutdown"), {});
-    else
-        terminatePeer(m_socket);
 }
 
 } // namespace kivi::ipc
