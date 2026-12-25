@@ -8,7 +8,7 @@ QtObject {
     id: session
 
     property string scene
-    property bool windowActive: true
+    property bool canReceiveInput: true
     property bool paused: false
 
     property string phase: "idle" // idle, listening, processing or settled
@@ -52,7 +52,7 @@ QtObject {
     function edge(role, down) {
         if (paused)
             return;
-        if (!windowActive) {
+        if (!canReceiveInput) {
             if (!down)
                 cancel();
             return;
@@ -120,7 +120,7 @@ QtObject {
     onAuthoredChanged: judge()
     onClarificationChanged: judge()
     onPausedChanged: if (paused) cancel()
-    onWindowActiveChanged: if (!windowActive && (pressed || listening || processing)) cancel()
+    onCanReceiveInputChanged: if (!canReceiveInput && (pressed || listening || processing)) cancel()
 
     property Timer confirmation: Timer {
         interval: Journey.TIMINGS.escapeConfirm

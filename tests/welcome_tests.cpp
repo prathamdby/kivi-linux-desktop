@@ -511,6 +511,26 @@ private slots:
         QCOMPARE(app.warnings, QStringList());
     }
 
+    void lessonInputNeedsAVisibleWindow() {
+        const auto gate = [this](bool on, bool active, bool visible, bool minimized) {
+            return call("Journey", "canReceiveLessonInput", {on, active, visible, minimized}).toBool();
+        };
+        QVERIFY(gate(false, true, false, true));
+        QVERIFY(!gate(false, false, true, false));
+        QVERIFY(gate(true, false, true, false));
+        QVERIFY(!gate(true, true, true, true));
+        QVERIFY(!gate(true, true, false, false));
+
+        Walkthrough app(QVariantMap{{"settings", QVariantMap{{"onboardingScene", "Meet"}}}});
+        QVERIFY(app.active);
+        app.go(QStringLiteral("Dictate"));
+        QCOMPARE(app.practice()->property("canReceiveInput").toBool(), true);
+        app.practice()->setProperty("canReceiveInput", false);
+        app.press(QStringLiteral("talk"));
+        QVERIFY(!app.practice()->property("pressed").toBool());
+        QCOMPARE(app.warnings, QStringList());
+    }
+
     void resetSitsAboveTheKeyNote() {
         Walkthrough app({{"captureAvailable", true}});
         QVERIFY(app.active);
