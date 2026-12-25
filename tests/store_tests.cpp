@@ -17,6 +17,7 @@
 #include "store/history.h"
 #include "take/protocol.h"
 #include "store/retainedaudio.h"
+#include "store/sealed_file.h"
 #include "store/securestore.h"
 #include "store/settings.h"
 #include "store/settings_store.h"
@@ -385,9 +386,16 @@ private slots:
         ScopedEnv dataEnv("KIVI_DATA_DIR", (dir.path() + "/data").toUtf8());
         ScopedEnv disableSecrets("KIVI_DISABLE_SECRET_SERVICE", "1");
 
-        const QByteArray key = Kivi::SecureStore::writingKey(QStringLiteral("selftest"));
+        const QString sealedFile = dir.path() + "/selftest";
+        kivi::store::SealedFile writer(sealedFile, QStringLiteral("selftest"));
+        QVERIFY(writer.read().bytes.isEmpty());
+        QVERIFY(writer.write(QByteArrayLiteral("kept")));
+        QFile keyFile(dir.path() + "/data/keys/selftest.key");
+        QVERIFY(keyFile.open(QIODevice::ReadOnly));
+        const QByteArray key = keyFile.readAll();
         QCOMPARE(key.size(), 32);
-        QCOMPARE(Kivi::SecureStore::writingKey(QStringLiteral("selftest")), key);
+        kivi::store::SealedFile reader(sealedFile, QStringLiteral("selftest"));
+        QCOMPARE(reader.read().bytes, QByteArrayLiteral("kept"));
         const QByteArray encrypted = Kivi::SecureStore::encrypt(QByteArrayLiteral("hello secret"), key);
         QVERIFY(Kivi::SecureStore::isEncrypted(encrypted));
         QVERIFY(!encrypted.contains("hello secret"));

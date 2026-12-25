@@ -2,6 +2,7 @@
 
 #include "fake_kivi.h"
 #include "harness.h"
+#include "store/sealed_file.h"
 #include "store/securestore.h"
 #include "transport.h"
 
@@ -59,8 +60,9 @@ inline QJsonObject profileFiles(const QString &root) {
                 continue;
             }
             if (Kivi::SecureStore::isEncrypted(raw)) {
-                QByteArray plain;
-                if (!Kivi::SecureStore::decrypt(raw, Kivi::SecureStore::storedKeys(QStringLiteral("clipboard")).value(0), &plain)) {
+                kivi::store::SealedFile sealed(file.fileName(), QStringLiteral("clipboard"));
+                const QByteArray plain = sealed.read().bytes;
+                if (sealed.state() != kivi::store::SealedFile::State::Read) {
                     files.insert(name, QStringLiteral("<unreadable>"));
                     continue;
                 }

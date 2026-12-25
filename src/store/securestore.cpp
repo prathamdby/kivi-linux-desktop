@@ -1,22 +1,18 @@
 #include "store/securestore.h"
 
 #include "core/timings.h"
-#include "core/paths.h"
 
 #include <QCryptographicHash>
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDBusObjectPath>
+#include <QDBusPendingCallWatcher>
 #include <QDBusVariant>
-#include <QDir>
-#include <QFile>
-#include <QFileInfo>
 #include <QHash>
 #include <QMessageAuthenticationCode>
 #include <QPointer>
 #include <QProcess>
 #include <QRandomGenerator>
-#include <QSaveFile>
 #include <QStandardPaths>
 #include <QTimer>
 
@@ -30,7 +26,6 @@ namespace {
 const QByteArray kMagic = QByteArrayLiteral("KIVIENC1");
 constexpr int kNonceBytes = 16;
 constexpr int kTagBytes = 32;
-constexpr int kKeyBytes = 32;
 
 QByteArray randomBytes(int count) {
     QByteArray out(count, '\0');
@@ -40,10 +35,6 @@ QByteArray randomBytes(int count) {
         std::memcpy(out.data() + offset, &value, static_cast<size_t>(take));
     }
     return out;
-}
-
-QString keyFilePath(const QString &name) {
-    return KiviPaths::dataDir() + QStringLiteral("/keys/") + name + QStringLiteral(".key");
 }
 
 QStringList arguments(const QString &verb, const QString &key) {
@@ -91,6 +82,37 @@ SecretState searchSays(const Answer &answer) {
     return nothing || (answer.completed && answer.noKeyring()) ? SecretState::Absent : SecretState::Failed;
 }
 
+// A call to the secret service that never starts one.
+QDBusMessage serviceCall(const QString &path, const QString &interface, const QString &method,
+                         const QVariantList &arguments) {
+    QDBusMessage call =
+        QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.secrets"), path, interface, method);
+    call.setArguments(arguments);
+    call.setAutoStartService(false);
+    return call;
+}
+
+QDBusMessage defaultCollectionCall() {
+    return serviceCall(QStringLiteral("/org/freedesktop/secrets"), QStringLiteral("org.freedesktop.Secret.Service"),
+                       QStringLiteral("ReadAlias"), {QStringLiteral("default")});
+}
+
+// Empty when the reply names no collection.
+QString collectionIn(const QDBusMessage &reply) {
+    const QString path = reply.arguments().value(0).value<QDBusObjectPath>().path();
+    return path == QLatin1String("/") ? QString() : path;
+}
+
+QDBusMessage lockedCall(const QString &collection) {
+    return serviceCall(collection, QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("Get"),
+                       {QStringLiteral("org.freedesktop.Secret.Collection"), QStringLiteral("Locked")});
+}
+
+bool saysUnlocked(const QDBusMessage &reply) {
+    return reply.type() == QDBusMessage::ReplyMessage
+           && !reply.arguments().value(0).value<QDBusVariant>().variant().toBool();
+}
+
 // A locked collection can hide an item from a search altogether, so finding
 // nothing proves nothing unless the default one is known to be open, or there is
 // no secret service or no collection at all.
@@ -98,29 +120,16 @@ bool searchMayMissItems() {
     const QDBusConnection bus = QDBusConnection::sessionBus();
     if (!bus.isConnected())
         return false;
-    const auto ask = [&bus](const QString &path, const QString &interface, const QString &method,
-                            const QVariantList &arguments) {
-        QDBusMessage call = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.secrets"), path,
-                                                           interface, method);
-        call.setArguments(arguments);
-        call.setAutoStartService(false);
+    const auto ask = [&bus](const QDBusMessage &call) {
         return bus.call(call, QDBus::Block, Kivi::kTimings.store.secretTool);
     };
-    const QDBusMessage alias = ask(QStringLiteral("/org/freedesktop/secrets"),
-                                   QStringLiteral("org.freedesktop.Secret.Service"), QStringLiteral("ReadAlias"),
-                                   {QStringLiteral("default")});
+    const QDBusMessage alias = ask(defaultCollectionCall());
     if (alias.type() == QDBusMessage::ErrorMessage) {
         return alias.errorName() != QLatin1String("org.freedesktop.DBus.Error.ServiceUnknown")
                && alias.errorName() != QLatin1String("org.freedesktop.DBus.Error.NameHasNoOwner");
     }
-    const QString collection = alias.arguments().value(0).value<QDBusObjectPath>().path();
-    if (collection == QLatin1String("/"))
-        return false;
-    const QDBusMessage locked =
-        ask(collection, QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("Get"),
-            {QStringLiteral("org.freedesktop.Secret.Collection"), QStringLiteral("Locked")});
-    return locked.type() == QDBusMessage::ErrorMessage
-           || locked.arguments().value(0).value<QDBusVariant>().variant().toBool();
+    const QString collection = collectionIn(alias);
+    return !collection.isEmpty() && !saysUnlocked(ask(lockedCall(collection)));
 }
 
 void launch(QProcess &process, const QString &verb, const QString &key, const QByteArray &input) {
@@ -138,57 +147,6 @@ Answer run(const QString &verb, const QString &key, const QByteArray &input = {}
         process.waitForFinished();
     }
     return answerOf(process);
-}
-
-struct FileKey {
-    SecretState state = SecretState::Failed;
-    QByteArray key;
-};
-
-FileKey readFileKey(const QString &name) {
-    QFile file(keyFilePath(name));
-    if (!file.exists())
-        return {SecretState::Absent, {}};
-    if (!file.open(QIODevice::ReadOnly))
-        return {};
-    const QByteArray raw = file.readAll();
-    const QByteArray stored = raw.trimmed();
-    for (const QByteArray &key : {raw, stored, QByteArray::fromBase64(stored, QByteArray::Base64UrlEncoding),
-                                  QByteArray::fromBase64(stored)}) {
-        if (key.size() == kKeyBytes)
-            return {SecretState::Found, key};
-    }
-    return {};
-}
-
-bool writeFileKey(const QString &name, const QByteArray &key) {
-    const QString path = keyFilePath(name);
-    KiviPaths::ensureDir(QFileInfo(path).absolutePath());
-    QSaveFile file(path);
-    file.setDirectWriteFallback(false);
-    if (!file.open(QIODevice::WriteOnly))
-        return false;
-    file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
-    return file.write(key) == key.size() && file.commit();
-}
-
-struct Keys {
-    QList<QByteArray> found;
-    bool certainlyNone = false;
-};
-
-Keys readKeys(const QString &name) {
-    const Secret secret = keyringAvailable() ? keyringRead(QStringLiteral("data-key-") + name)
-                                             : Secret{SecretState::Absent, {}};
-    const FileKey file = readFileKey(name);
-    Keys keys;
-    const QByteArray decoded = QByteArray::fromBase64(secret.value.toUtf8(), QByteArray::Base64UrlEncoding);
-    if (decoded.size() == kKeyBytes)
-        keys.found << decoded;
-    if (file.state == SecretState::Found)
-        keys.found << file.key;
-    keys.certainlyNone = secret.state == SecretState::Absent && file.state == SecretState::Absent;
-    return keys;
 }
 
 QByteArray ctStream(const QByteArray &key, const QByteArray &nonce, qint64 length) {
@@ -329,22 +287,28 @@ void KeyringWrites::stepEnded() {
         start();
 }
 
-QList<QByteArray> storedKeys(const QString &name) {
-    return readKeys(name).found;
+void keyringIsOpen(QObject *context, std::function<void(bool)> done) {
+    const auto ask = [context](const QDBusMessage &call, std::function<void(const QDBusMessage &)> then) {
+        auto *watcher = new QDBusPendingCallWatcher(
+            QDBusConnection::sessionBus().asyncCall(call, Kivi::kTimings.store.secretTool), context);
+        QObject::connect(watcher, &QDBusPendingCallWatcher::finished, context,
+                         [watcher, then = std::move(then)] {
+                             watcher->deleteLater();
+                             then(watcher->reply());
+                         });
+    };
+    ask(defaultCollectionCall(), [ask, done = std::move(done)](const QDBusMessage &alias) {
+        const QString collection = collectionIn(alias);
+        if (alias.type() != QDBusMessage::ReplyMessage || collection.isEmpty()) {
+            done(false);
+            return;
+        }
+        ask(lockedCall(collection), [done](const QDBusMessage &locked) { done(saysUnlocked(locked)); });
+    });
 }
 
-QByteArray writingKey(const QString &name) {
-    const Keys keys = readKeys(name);
-    if (!keys.found.isEmpty())
-        return keys.found.first();
-    if (!keys.certainlyNone)
-        return {};
-    const QByteArray key = randomBytes(kKeyBytes);
-    if (keyringStore(QStringLiteral("data-key-") + name,
-                     QString::fromLatin1(key.toBase64(QByteArray::Base64UrlEncoding))))
-        return key;
-    // The same key, so it does not matter if the keyring took it after all.
-    return writeFileKey(name, key) ? key : QByteArray();
+QByteArray newKey() {
+    return randomBytes(kKeyBytes);
 }
 
 QByteArray encrypt(const QByteArray &plaintext, const QByteArray &key) {

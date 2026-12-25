@@ -1,5 +1,7 @@
 #pragma once
 
+#include "store/sealed_file.h"
+
 #include <QDateTime>
 #include <QList>
 #include <QObject>
@@ -20,7 +22,8 @@ public:
     static constexpr int MaxTextLength = 20000;
     static constexpr int ClubWindowSeconds = 600;
 
-    explicit ClipboardHistory(const QString &storagePath, QObject *parent = nullptr);
+    explicit ClipboardHistory(const QString &storagePath, const Timings &timings = kTimings,
+                              QObject *parent = nullptr);
 
     // Account boundary: drops in-memory rows and reloads only entries saved for
     // this owner. An empty id is a valid (signed-out) owner.
@@ -77,20 +80,21 @@ private:
 
     void load();
     bool save();
-    // The plain text of the stored file, with whichever of this installation's
-    // keys opens it.
-    bool open(const QByteArray &sealed, QByteArray *plain);
+    // Brings in what the file holds once it can be read again. False while it
+    // cannot.
+    bool catchUp();
+    // Another try at what a keyring that had failed left undone.
+    void retry();
+    // purgeOwnerBefore() without saying so.
+    bool purge(const QString &owner, bool current, const QDateTime &beforeUtc);
 
     QString m_path;
     QString m_owner;
     bool m_ownerAssigned = false;
     bool m_enabled = true;
     bool m_incognito = false;
-    // The key that opened the stored file or that it was written with.
-    QByteArray m_key;
-    // The stored file could not be opened, so what it holds is not in m_entries
-    // and it must not be replaced.
-    bool m_unread = false;
+    // While it is unreadable, what it holds is not in m_entries.
+    kivi::store::SealedFile m_file;
     QString m_persistenceError;
     QList<Entry> m_entries;
 };
