@@ -487,11 +487,12 @@ private slots:
                               | QFile::WriteOther | QFile::ExeOther)),
                  0);
 
-        auth.signOut();
+        bool removed = false;
+        auth.signOut(this, [&removed](bool gone) { removed = gone; });
         QTRY_COMPARE(sarvam.count("/identity/self-service/logout/api", "DELETE"), 1);
         QVERIFY(!auth.signedIn());
         QVERIFY(!QFile::exists(session));
-        QVERIFY(auth.secretsCleared());
+        QVERIFY(removed);
         const FakeSarvam::Request logout = sarvam.requests.last();
         QCOMPARE(logout.method, QByteArray("DELETE"));
         QCOMPARE(logout.path, QByteArray("/identity/self-service/logout/api"));
@@ -623,13 +624,14 @@ private slots:
         ReplyWait attempt;
         auth.signInWithPassword(QStringLiteral("a@b.c"), QStringLiteral("secret"), attempt.reply());
         QTRY_VERIFY(sarvam.count("/identity/self-service/login", "POST") == 1);
-        auth.signOut();
+        bool removed = false;
+        auth.signOut(this, [&removed](bool gone) { removed = gone; });
         QTRY_COMPARE(attempt.count, 1);
         QVERIFY(!attempt.ok);
         QTest::qWait(400);
         QVERIFY(!auth.signedIn());
         QVERIFY(!QFile::exists(session));
-        QVERIFY(auth.secretsCleared());
+        QVERIFY(removed);
         QCOMPARE(sarvam.count("/identity/sessions/whoami", "GET"), 0);
         QCOMPARE(sarvam.count("/identity/self-service/logout/api", "DELETE"), 0);
     }
@@ -694,7 +696,7 @@ private slots:
         QVERIFY(rig.start());
         QVERIFY(rig.account->signInState().signedIn);
         QCOMPARE(rig.account->signInState().email, QStringLiteral("demo@example.com"));
-        QVERIFY(!QFile::exists(rig.sessionFile()));
+        QTRY_VERIFY(!QFile::exists(rig.sessionFile()));
         QCOMPARE(readFile(entry), session);
         const QStringList stored = tools.lines();
         QVERIFY(stored.contains(QStringLiteral("lookup service kivi key ") + key));
@@ -709,7 +711,7 @@ private slots:
         QCOMPARE(signOut->count, 1);
         QVERIFY(!rig.account->signInState().signedIn);
         QVERIFY(!QFile::exists(rig.sessionFile()));
-        QVERIFY(!QFile::exists(entry));
+        QTRY_VERIFY(!QFile::exists(entry));
         QVERIFY(tools.lines().contains(QStringLiteral("clear service kivi key ") + key));
     }
 
@@ -727,7 +729,7 @@ private slots:
         QCOMPARE(rig.account->signInState().email, QStringLiteral("demo@example.com"));
         QCOMPARE(readFile(rig.sessionFile()), session);
         QVERIFY(tools.lines().contains(QStringLiteral("lookup service kivi key ") + authKey(rig.sessionFile())));
-        QVERIFY(tools.lines().contains(QStringLiteral("store --label Kivi service kivi key ") + authKey(rig.sessionFile())));
+        QTRY_VERIFY(tools.lines().contains(QStringLiteral("store --label Kivi service kivi key ") + authKey(rig.sessionFile())));
 
         rig.restart();
         QVERIFY(rig.account->signInState().signedIn);

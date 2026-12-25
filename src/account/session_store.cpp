@@ -7,9 +7,21 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
+#include <QPointer>
 #include <QSaveFile>
 
 namespace kivi::account {
+
+namespace {
+
+std::optional<Credentials> signInIn(const QByteArray &raw) {
+    const Credentials read = Credentials::fromJson(QJsonDocument::fromJson(raw).object());
+    if (read.sessionToken.isEmpty())
+        return std::nullopt;
+    return read;
+}
+
+} // namespace
 
 SessionStore::SessionStore(QString file)
     : m_file(file.isEmpty() ? KiviPaths::credentialsFile() : std::move(file)) {}
@@ -26,52 +38,91 @@ QString SessionStore::keyringKey() const {
     return QStringLiteral("auth-") + QString::fromLatin1(hash.toHex().left(20));
 }
 
-std::optional<Credentials> SessionStore::load() const {
+std::optional<Credentials> SessionStore::load() {
     const bool keyring = usesKeyring();
-    QByteArray raw = keyring ? Kivi::SecureStore::keyringLookup(keyringKey()).toUtf8() : QByteArray();
-    const bool fromFile = raw.isEmpty();
-    if (fromFile) {
-        QFile file(m_file);
-        if (!file.open(QIODevice::ReadOnly))
-            return std::nullopt;
-        raw = file.readAll();
+    const Kivi::SecureStore::Secret stored =
+        keyring ? Kivi::SecureStore::keyringRead(keyringKey())
+                : Kivi::SecureStore::Secret{Kivi::SecureStore::SecretState::Absent, {}};
+    m_mayBeInKeyring = stored.state != Kivi::SecureStore::SecretState::Absent;
+
+    QFile file(m_file);
+    const QByteArray raw = file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+    std::optional<Credentials> read = signInIn(raw);
+    if (read && keyring) {
+        m_keyring.store(keyringKey(), QString::fromUtf8(raw), [this](bool moved) {
+            if (moved) {
+                m_mayBeInKeyring = true;
+                QFile::remove(m_file);
+            }
+        });
+    } else if (!read) {
+        read = signInIn(stored.value.toUtf8());
     }
-    const Credentials read = Credentials::fromJson(QJsonDocument::fromJson(raw).object());
-    if (read.sessionToken.isEmpty())
-        return std::nullopt;
-    if (fromFile && keyring && Kivi::SecureStore::keyringStore(keyringKey(), QString::fromUtf8(raw)))
-        QFile::remove(m_file);
+    if (read)
+        m_sessionToken = read->sessionToken;
     return read;
 }
 
-bool SessionStore::save(const Credentials &credentials) const {
-    const QByteArray payload = credentials.toJson();
-    if (usesKeyring() && Kivi::SecureStore::keyringStore(keyringKey(), QString::fromUtf8(payload))) {
-        QFile::remove(m_file);
-        return true;
+void SessionStore::save(const Credentials &credentials, QObject *context, std::function<void(bool)> kept) {
+    const QString before = std::exchange(m_sessionToken, credentials.sessionToken);
+    write(credentials.toJson(), [this, token = credentials.sessionToken, before,
+                                 waiting = QPointer<QObject>(context), kept = std::move(kept)](bool ok) {
+        if (!ok && m_sessionToken == token)
+            m_sessionToken = before;
+        if (kept && waiting)
+            kept(ok);
+    });
+}
+
+void SessionStore::update(const Credentials &credentials) {
+    if (credentials.sessionToken == m_sessionToken)
+        write(credentials.toJson(), [](bool) {});
+}
+
+void SessionStore::write(const QByteArray &payload, std::function<void(bool)> done) {
+    if (!usesKeyring()) {
+        done(writeFile(payload));
+        return;
     }
+    m_keyring.store(keyringKey(), QString::fromUtf8(payload), [this, payload, done = std::move(done)](bool stored) {
+        if (!stored) {
+            done(writeFile(payload));
+            return;
+        }
+        m_mayBeInKeyring = true;
+        // A file left behind would be taken for the newer sign-in.
+        done(!QFile::exists(m_file) || QFile::remove(m_file) || writeFile(payload));
+    });
+}
+
+bool SessionStore::writeFile(const QByteArray &payload) const {
     KiviPaths::ensureDir(QFileInfo(m_file).absolutePath());
     QSaveFile file(m_file);
     file.setDirectWriteFallback(false);
     if (!file.open(QIODevice::WriteOnly))
         return false;
+    file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
     file.write(payload);
-    if (!file.commit())
-        return false;
-    QFile::setPermissions(m_file, QFile::ReadOwner | QFile::WriteOwner);
-    return true;
+    return file.commit();
 }
 
-void SessionStore::clear() const {
-    if (usesKeyring())
-        Kivi::SecureStore::keyringClear(keyringKey());
+void SessionStore::clear(QObject *context, std::function<void(bool)> removed) {
+    m_sessionToken.clear();
     QFile::remove(m_file);
-}
-
-bool SessionStore::isEmpty() const {
-    if (usesKeyring())
-        return Kivi::SecureStore::keyringLookup(keyringKey()).isEmpty();
-    return !QFileInfo::exists(m_file);
+    const auto report = [this, waiting = QPointer<QObject>(context), removed = std::move(removed)](bool keyringGone) {
+        // An older change may have fallen back to the file since it was removed.
+        QFile::remove(m_file);
+        if (removed && waiting)
+            removed(keyringGone && !QFile::exists(m_file));
+    };
+    if (!usesKeyring()) {
+        report(true);
+        return;
+    }
+    m_keyring.remove(keyringKey(), m_mayBeInKeyring, [this, report](bool gone) {
+        m_mayBeInKeyring = m_mayBeInKeyring && !gone;
+        report(gone);
+    });
 }
 
 } // namespace kivi::account

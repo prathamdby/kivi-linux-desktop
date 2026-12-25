@@ -18,7 +18,7 @@ class Session : public QObject {
 
 public:
     Session(Credentials credentials, IdentityHttp &http, const Kivi::Endpoints &endpoints,
-            const Kivi::Timings &timings, const SessionStore &store);
+            const Kivi::Timings &timings, SessionStore &store);
     // Whoever is still waiting for a token is told there is none.
     ~Session() override;
 
@@ -43,7 +43,7 @@ private:
     IdentityHttp &m_http;
     Kivi::Endpoints m_endpoints;
     Kivi::Timings m_timings;
-    SessionStore m_store;
+    SessionStore &m_store;
     QHash<QObject *, Waiting> m_waiting;
 };
 

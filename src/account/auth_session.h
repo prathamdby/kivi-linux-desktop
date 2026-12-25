@@ -31,7 +31,9 @@ public:
     void signInWithPassword(const QString &email, const QString &password, Reply reply);
     void signInWithGoogle(Reply reply);
     void cancelSignIn();
-    void signOut();
+    // `removed` hears, once it has been tried, whether nothing is left of the
+    // stored sign-in, unless `context` is gone.
+    void signOut(QObject *context = nullptr, std::function<void(bool)> removed = {});
 
     // Another way of signing in: build a SignInAttempt on signInContext().
     SignInContext signInContext();
@@ -42,8 +44,6 @@ public:
     void bearer(QObject *context, BearerCallback callback);
     void refreshBearer(QObject *context, BearerCallback callback);
     SignInState state() const;
-    // Signed out with nothing left in the keyring or on disk.
-    bool secretsCleared() const;
 
 signals:
     // Signed in, signed out, or moved to another organisation or workspace.
@@ -53,6 +53,8 @@ signals:
 private:
     void endAttempt();
     void attemptDone(const SignInResult &result);
+    // Ends the attempt: its answer, and the session it brought if there is one.
+    void conclude(bool ok, const Message &error, const std::optional<Credentials> &arrived);
     void adopt(const Credentials &credentials);
 
     Kivi::Endpoints m_endpoints;
@@ -62,6 +64,8 @@ private:
     std::unique_ptr<Session> m_session;
     std::unique_ptr<SignInAttempt> m_attempt;
     Reply m_reply;
+    // The attempt's sign-in is being written and is not yet the session.
+    bool m_keeping = false;
     std::optional<CodeFlow> m_codeFlow;
     QString m_pendingEmail;
     bool m_otpSent = false;
