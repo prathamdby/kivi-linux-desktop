@@ -423,5 +423,6 @@
   "Kivi stopped on the send word, but the final transcript did not end with it. Nothing was sent.": "Kivi stopped on the send word, but the final transcript did not end with it. Nothing was sent.",
   "Kivi could not press Enter.": "Kivi could not press Enter.",
   "The trigger left no text to paste, and Kivi didn't press Enter in a terminal.": "The trigger left no text to paste, and Kivi didn't press Enter in a terminal.",
-  "Kivi pasted the text without pressing Enter in a terminal. Turn on Enter in terminals in Settings to allow it.": "Kivi pasted the text without pressing Enter in a terminal. Turn on Enter in terminals in Settings to allow it."
+  "Kivi pasted the text without pressing Enter in a terminal. Turn on Enter in terminals in Settings to allow it.": "Kivi pasted the text without pressing Enter in a terminal. Turn on Enter in terminals in Settings to allow it.",
+  "finish dictating first": "finish dictating first"
 }

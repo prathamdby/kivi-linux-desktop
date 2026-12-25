@@ -423,5 +423,6 @@
   "Kivi stopped on the send word, but the final transcript did not end with it. Nothing was sent.": "Kivi stoppede på triggerordet, men den endelige transskription sluttede ikke med det. Intet blev sendt.",
   "Kivi could not press Enter.": "Kivi kunne ikke trykke på Enter.",
   "The trigger left no text to paste, and Kivi didn't press Enter in a terminal.": "Triggeren efterlod ingen tekst at indsætte, og Kivi trykkede ikke på Enter i en terminal.",
-  "Kivi pasted the text without pressing Enter in a terminal. Turn on Enter in terminals in Settings to allow it.": "Kivi indsatte teksten uden at trykke på Enter i en terminal. Slå Enter i terminaler til i Indstillinger for at tillade det."
+  "Kivi pasted the text without pressing Enter in a terminal. Turn on Enter in terminals in Settings to allow it.": "Kivi indsatte teksten uden at trykke på Enter i en terminal. Slå Enter i terminaler til i Indstillinger for at tillade det.",
+  "finish dictating first": "afslut først dikteringen"
 }
