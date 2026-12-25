@@ -1,5 +1,5 @@
-file(GLOB sources CONFIGURE_DEPENDS *.cpp *.h)
+file(GLOB sources CONFIGURE_DEPENDS *.cpp *.h tray/*.cpp tray/*.h)
 target_sources(kivi_core PRIVATE ${sources})
 file(GLOB model_sources CONFIGURE_DEPENDS models/*.cpp models/*.h)
 target_sources(kivi_core PRIVATE ${model_sources})
-target_sources(kivi_resources PRIVATE ui.qrc qml/help/help.qrc)
+target_sources(kivi_resources PRIVATE ui.qrc qml/help/help.qrc qml/tray/tray.qrc)
