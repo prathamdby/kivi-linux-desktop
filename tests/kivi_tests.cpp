@@ -150,13 +150,17 @@ bool writeExecutable(const QString &path, const QByteArray &contents) {
            && QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
 }
 
-QByteArray fakeWlPaste(const QString &clipboardFile, const QByteArray &mime = "text/plain;charset=utf-8") {
+QByteArray fakeWlPaste(const QString &clipboardFile, const QByteArray &types = "text/plain;charset=utf-8") {
     const QByteArray file = "'" + clipboardFile.toUtf8() + "'";
-    return "#!/bin/bash\nif [ \"$1\" = \"--list-types\" ]; then\n"
-           "  if [ -f " + file + " ]; then echo '" + mime + "'; fi\n"
+    return "#!/bin/bash\ntypes='" + types + "'\n"
+           "if [ \"$1\" = \"--list-types\" ]; then\n"
+           "  if [ -f " + file + " ]; then echo \"$types\"; fi\n"
            "  exit 0\nfi\n"
-           "cat " + file + " 2>/dev/null || exit 0\n"
-           "if [[ '" + mime + "' == text/* && \" $* \" != *' --no-newline '* ]]; then echo; fi\n";
+           "args=\"$*\"\n"
+           "type=$(grep -x 'text/plain;charset=utf-8' <<<\"$types\" || head -n 1 <<<\"$types\")\n"
+           "[[ $args == *'--type '* ]] && type=${args##*--type }\n"
+           "if [[ $type == text/html ]]; then printf '<b>rich</b>'; else cat " + file + " 2>/dev/null || exit 0; fi\n"
+           "if [[ $type == text/* && $args != *--no-newline* ]]; then echo; fi\n";
 }
 
 int lines(const QString &path) {
@@ -3839,6 +3843,35 @@ private slots:
         QVERIFY(write(clipboardFile, image));
         QVERIFY(restoreClipboardSnapshot(snapshotClipboard()));
         QCOMPARE(clipboard(), image);
+    }
+
+    void clipboardSelectionIgnoresUnchangedClipboard_data() {
+        QTest::addColumn<QByteArray>("types");
+        QTest::addColumn<int>("size");
+        QByteArray sixteen = "text/html\n";
+        for (int i = 0; i < 15; ++i)
+            sixteen += "application/x-" + QByteArray::number(i) + "\n";
+        QTest::newRow("plain text after the 16th type") << sixteen + "text/plain;charset=utf-8" << 6;
+        QTest::newRow("plain text over 4 MB")
+            << QByteArray("text/html\ntext/plain;charset=utf-8") << 5 * 1024 * 1024;
+        QTest::newRow("plain text past 8 MB in total")
+            << QByteArray("application/x-a\napplication/x-b\ntext/html\ntext/plain;charset=utf-8")
+            << 3 * 1024 * 1024;
+        QTest::newRow("no plain text") << QByteArray("text/html") << 6;
+        QTest::newRow("image only") << QByteArray("image/png") << 6;
+    }
+
+    void clipboardSelectionIgnoresUnchangedClipboard() {
+        QFETCH(QByteArray, types);
+        QFETCH(int, size);
+        QTemporaryDir dir;
+        const QString clipboardFile = dir.path() + "/clipboard";
+        QVERIFY(write(clipboardFile, QByteArray(size, 's')));
+        QVERIFY(writeExecutable(dir.path() + "/wl-paste", fakeWlPaste(clipboardFile, types)));
+        QVERIFY(writeExecutable(dir.path() + "/wl-copy", "#!/bin/bash\ncat >/dev/null\n"));
+        QVERIFY(writeExecutable(dir.path() + "/wtype", "#!/bin/bash\n"));
+        ScopedEnv pathEnv("PATH", (dir.path() + ":" + qEnvironmentVariable("PATH")).toUtf8());
+        QVERIFY(captureClipboardSelection(ActiveWindow{}).isEmpty());
     }
 
     void voiceSendPlatformPaste() {
