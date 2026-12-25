@@ -7,6 +7,8 @@
 #include <QTimer>
 #include <QtTest>
 
+#include <memory>
+
 using namespace Qt::Literals::StringLiterals;
 
 namespace {
@@ -157,15 +159,15 @@ private slots:
 
     void callbackDeletesTheObjectAndRecordsEachIdOnce() {
         QStringList committed;
-        kivi::ui::PendingDelete *pending = nullptr;
-        pending = new kivi::ui::PendingDelete(timingsWithUndo(60000), [&](const QString &id) {
+        std::unique_ptr<kivi::ui::PendingDelete> pending;
+        pending = std::make_unique<kivi::ui::PendingDelete>(timingsWithUndo(60000), [&](const QString &id) {
             committed.append(id);
-            delete pending;
-            pending = nullptr;
+            pending.reset();
         });
         pending->remove(u"a"_s, QVariant(u"one"_s));
         pending->remove(u"b"_s, QVariant(u"two"_s));
         pending->leave();
+        QVERIFY(!pending);
         QCOMPARE(committed, QStringList({u"a"_s, u"b"_s}));
     }
 };
