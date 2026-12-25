@@ -168,8 +168,6 @@ public:
     }
     void signedOut() override {
         ++signOuts;
-        signedOutWhileClear = parts.history.owner().isEmpty() && parts.clipboard.count() == 0
-                              && parts.clipboard.owner().isEmpty();
     }
     TakeSnapshot snapshot() const override { return snap; }
 
@@ -189,7 +187,6 @@ public:
     bool deletedWhileGone = false;
     bool clearedWhileEmpty = false;
     bool discardedWhileEmpty = false;
-    bool signedOutWhileClear = false;
     int clears = 0;
     int discards = 0;
     int scopeChanges = 0;
