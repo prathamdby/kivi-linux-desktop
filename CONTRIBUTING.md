@@ -21,6 +21,13 @@ overrides in the README instead of pointing a test run at your real
 `xorg-xwayland`, `foot`, `gtk3`, `gtk4` and `python-gobject`, and is skipped
 without them.
 
+Release tooling tests need Node.js 24, as pinned in `.node-version`.
+
+```bash
+node --test tests/release.test.mjs tests/commit-messages.test.mjs
+node scripts/check-commit-messages.mjs --base origin/main --head HEAD
+```
+
 ## Pull requests
 
 - Keep each change focused and describe the user-visible behavior.
@@ -30,12 +37,37 @@ without them.
 - Do not commit build output, local databases, recordings, `session.json`,
   clipboard history, key files, or logs.
 - Add or update tests for behavior changes.
+- Run `node --test tests/release.test.mjs tests/commit-messages.test.mjs` when
+  changing `scripts/release.mjs` or `scripts/check-commit-messages.mjs`.
 
 ## Commit style
 
-Use Conventional Commit subjects such as `fix: retry map submit` or
-`feat: add a settings toggle`. Keep subjects imperative, lowercase after the
-type, and under 50 characters.
+`scripts/check-commit-messages.mjs` validates every non-merge commit on a pull request. Follow these rules:
+
+- Format subjects as `type: description` with no scope notation. Allowed types are `feat`, `fix`, `refactor`, `docs`, `test`, `chore`, `style`, and `perf`.
+- Keep subjects at most 50 characters, imperative, lowercase after the type except for proper names and all-caps initialisms, and without a trailing period.
+- Add a body only when needed. Write 1 to 5 capitalized `- ` bullets wrapped at 72 characters with two-space continuations and no blank lines between bullets.
+- Do not add `Co-authored-by`, `Signed-off-by`, or `Made-with` trailers.
+
+Dependabot pull requests use the `chore` prefix, so their generated subjects start with `chore: bump`. The checker validates only their subject because Dependabot writes its own body and `Signed-off-by` trailer.
+
+The weekly release workflow computes version bumps and updates [CHANGELOG.md](CHANGELOG.md) from commits that touch shipped paths (`src/`, `share/`, `packaging/`, `CMakeLists.txt`, `README.md`, `LICENSE`, and `NOTICE`):
+
+- `feat:` triggers a minor release and appears under `Added`.
+- `fix:` and `perf:` trigger a patch release and appear under `Fixed` and `Performance`.
+- `refactor:`, `chore:`, and shipped `docs:` commits ride along in the next release without triggering one on their own.
+
+Add designated body bullets when users need release callouts:
+
+```text
+feat: replace audio routing options
+
+- Breaking: Remove the old audio routing setting
+- Upgrade: Reselect the audio mode after upgrading
+- Security: Redact tokens from debug logs
+```
+
+Do not edit `CHANGELOG.md` by hand in feature or bug-fix pull requests. The release workflow updates it. Read [docs/releasing.md](docs/releasing.md) for the release contract, dry runs, and recovery.
 
 ## License
 

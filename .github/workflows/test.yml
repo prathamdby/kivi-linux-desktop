@@ -21,7 +21,7 @@ jobs:
       - name: Install git for the checkout
         run: pacman -Syu --noconfirm --needed git
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Install the package's dependencies
         # packaging/PKGBUILD is the single list of what the app needs, so CI reads it
@@ -48,7 +48,7 @@ jobs:
           locale-gen
 
       - name: Cache the compiler output
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: /home/tester/.cache/ccache
           key: ccache-${{ runner.os }}-${{ github.sha }}
@@ -68,3 +68,31 @@ jobs:
 
       - name: Test
         run: su tester -c 'KIVI_REQUIRE_SWAY=1 LANG=en_US.UTF-8 dbus-run-session -- ctest --test-dir build --output-on-failure --no-tests=error'
+
+  release:
+    name: Release checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .node-version
+
+      - name: Test release scripts
+        run: node --test tests/release.test.mjs tests/commit-messages.test.mjs
+
+      - name: Fetch base branch
+        if: github.event_name == 'pull_request'
+        run: git fetch --no-tags origin "$BASE_REF"
+        env:
+          BASE_REF: ${{ github.base_ref }}
+
+      - name: Check PR commit messages
+        if: github.event_name == 'pull_request'
+        run: node scripts/check-commit-messages.mjs --base "origin/$BASE_REF" --head HEAD
+        env:
+          BASE_REF: ${{ github.base_ref }}

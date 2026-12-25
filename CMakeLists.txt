@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(kivi LANGUAGES CXX)
+project(kivi VERSION 0.1.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -25,6 +25,7 @@ target_compile_options(kivi_core PUBLIC -Wall -Wextra)
 
 add_executable(kivi src/main.cpp src/resources.qrc)
 target_link_libraries(kivi PRIVATE kivi_core)
+target_compile_definitions(kivi PRIVATE KIVI_VERSION="${PROJECT_VERSION}")
 
 # Pure C++ LADSPA effect loaded by the private PipeWire filter chain.
 add_library(kivi_muffle MODULE src/muffle_plugin.cpp)
@@ -44,6 +45,7 @@ set_tests_properties(kivi_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscree
 # Sends keys to real windows on a headless sway; skipped where that is missing.
 add_executable(keys_tests tests/keys_tests.cpp)
 target_link_libraries(keys_tests PRIVATE kivi_core Qt6::Test Qt6::Widgets)
+target_compile_definitions(keys_tests PRIVATE KIVI_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests")
 add_test(NAME keys_tests COMMAND keys_tests)
 set_tests_properties(keys_tests PROPERTIES
   ENVIRONMENT "QT_QPA_PLATFORM=offscreen"

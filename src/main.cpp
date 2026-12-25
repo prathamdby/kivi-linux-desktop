@@ -73,7 +73,7 @@ void installQuitSignalHandlers(QCoreApplication &app) {
 
 void setAppIdentity(QCoreApplication &app) {
     app.setApplicationName(QStringLiteral("kivi"));
-    app.setApplicationVersion(QStringLiteral("0.1.0"));
+    app.setApplicationVersion(QStringLiteral(KIVI_VERSION));
 }
 
 void loadBrandFonts(QGuiApplication &app) {

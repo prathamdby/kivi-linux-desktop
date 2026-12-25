@@ -75,13 +75,12 @@ The external copy in [omarchy-pkgs](https://github.com/omacom/omarchy-pkgs) belo
 ```bash
 cd packaging
 makepkg --printsrcinfo   # validates the recipe metadata
-updpkgsums               # after the upstream v0.1.0 tag exists
-makepkg -si
+makepkg -si              # builds from the tag archive once the tag exists
 ```
 
 `build()` configures with `-DCMAKE_INSTALL_PREFIX=/usr`. `package()` runs `cmake --install` under `$pkgdir`. A package and a manual `cmake --install build --prefix /usr` install the same files: `kivi`, `omarchy-dictation-kivi`, and `omarchy-install-dictation-kivi` in `/usr/bin`, `libkivi_muffle.so` in `/usr/lib/kivi`, `kivi.desktop` in `/usr/share/applications`, hicolor icons, licenses, and `README.md` under `/usr/share/doc/kivi`.
 
-> The PKGBUILD points at `https://github.com/prathamdby/kivi-linux-desktop` and assumes a `v0.1.0` tag. It uses `sha256sums=('SKIP')` as a placeholder. Update the checksum after publishing the tag.
+The CMake `project(kivi VERSION ...)` line is the single version source; `kivi --version` prints it. Releases are cut from `main` by the Release workflow, which updates `CMakeLists.txt` and `packaging/PKGBUILD` together, builds and tests the x86_64 package, and attaches it with a `.sha256` file to the GitHub Release. The first release, `v0.1.0`, starts by hand. The PKGBUILD downloads the GitHub archive for `v$pkgver`, which unpacks to `kivi-linux-desktop-$pkgver`. This repository keeps `sha256sums=('SKIP')` because a tagged commit cannot contain the checksum of its own archive. The external `omarchy-pkgs` copy gets the real checksum manually after each release. Read [docs/releasing.md](docs/releasing.md) for dry runs, the first release, recovery, and the omarchy-pkgs step.
 
 ## Usage and hotkeys
 
@@ -139,7 +138,7 @@ You can schedule deletion from Privacy & data. Server data is wiped after 7 days
 
 ## Contributing
 
-Read [CONTRIBUTING.md](CONTRIBUTING.md) for build and test steps, [SECURITY.md](SECURITY.md) for private vulnerability reporting, and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for community expectations.
+Read [CONTRIBUTING.md](CONTRIBUTING.md) for build, test, and commit rules, [docs/releasing.md](docs/releasing.md) for the release pipeline, [SECURITY.md](SECURITY.md) for private vulnerability reporting, and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for community expectations.
 
 ## Unofficial project
 

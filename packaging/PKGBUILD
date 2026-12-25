@@ -5,8 +5,10 @@
 #
 # Recipe metadata can be validated from a checkout with:
 #   cd packaging && makepkg --printsrcinfo
-# The source tarball points at the upstream v0.1.0 tag once published; until
-# then run `updpkgsums` after publishing the tag and replace sha256sums.
+# The source tarball points at the upstream v$pkgver tag. This copy keeps
+# sha256sums=('SKIP') because a tagged commit cannot contain the checksum of
+# its own GitHub archive; the external omarchy-pkgs copy carries the real hash.
+# GitHub archives of tag v$pkgver unpack to kivi-linux-desktop-$pkgver.
 
 pkgname=kivi
 pkgver=0.1.0
@@ -42,11 +44,10 @@ optdepends=(
 makedepends=('cmake' 'gcc' 'make')
 checkdepends=('dbus' 'openssl')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-# Replace with the real checksum once the upstream v0.1.0 tag exists.
 sha256sums=('SKIP')
 
 build() {
-  cd "$pkgname-$pkgver"
+  cd "kivi-linux-desktop-$pkgver"
   cmake -S . -B build \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_PREFIX=/usr
@@ -54,12 +55,12 @@ build() {
 }
 
 check() {
-  cd "$pkgname-$pkgver"
+  cd "kivi-linux-desktop-$pkgver"
   QT_QPA_PLATFORM=offscreen dbus-run-session -- \
     ctest --test-dir build --output-on-failure --no-tests=error
 }
 
 package() {
-  cd "$pkgname-$pkgver"
+  cd "kivi-linux-desktop-$pkgver"
   DESTDIR="$pkgdir" cmake --install build
 }
