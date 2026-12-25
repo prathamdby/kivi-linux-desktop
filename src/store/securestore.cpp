@@ -5,10 +5,12 @@
 #include <QCryptographicHash>
 #include <QDBusConnection>
 #include <QDBusMessage>
+#include <QDBusMetaType>
 #include <QDBusObjectPath>
 #include <QDBusPendingCallWatcher>
 #include <QDBusVariant>
 #include <QHash>
+#include <QMap>
 #include <QMessageAuthenticationCode>
 #include <QPointer>
 #include <QProcess>
@@ -111,6 +113,24 @@ QDBusMessage lockedCall(const QString &collection) {
 bool saysUnlocked(const QDBusMessage &reply) {
     return reply.type() == QDBusMessage::ReplyMessage
            && !reply.arguments().value(0).value<QDBusVariant>().variant().toBool();
+}
+
+QDBusMessage searchCall(const QString &key) {
+    qDBusRegisterMetaType<QMap<QString, QString>>();
+    const QMap<QString, QString> attributes{{QStringLiteral("service"), QStringLiteral("kivi")},
+                                            {QStringLiteral("key"), key}};
+    return serviceCall(QStringLiteral("/org/freedesktop/secrets"), QStringLiteral("org.freedesktop.Secret.Service"),
+                       QStringLiteral("SearchItems"), {QVariant::fromValue(attributes)});
+}
+
+// A lookup prompts only for an item that no unlocked collection holds.
+bool saysNoPromptNeeded(const QDBusMessage &reply) {
+    if (reply.type() != QDBusMessage::ReplyMessage)
+        return false;
+    const auto items = [&reply](int index) {
+        return qdbus_cast<QList<QDBusObjectPath>>(reply.arguments().value(index));
+    };
+    return !items(0).isEmpty() || items(1).isEmpty();
 }
 
 // A locked collection can hide an item from a search altogether, so finding
@@ -287,7 +307,7 @@ void KeyringWrites::stepEnded() {
         start();
 }
 
-void keyringIsOpen(QObject *context, std::function<void(bool)> done) {
+void keyringIsOpen(QObject *context, const QString &key, std::function<void(bool)> done) {
     const auto ask = [context](const QDBusMessage &call, std::function<void(const QDBusMessage &)> then) {
         auto *watcher = new QDBusPendingCallWatcher(
             QDBusConnection::sessionBus().asyncCall(call, Kivi::kTimings.store.secretTool), context);
@@ -297,13 +317,19 @@ void keyringIsOpen(QObject *context, std::function<void(bool)> done) {
                              then(watcher->reply());
                          });
     };
-    ask(defaultCollectionCall(), [ask, done = std::move(done)](const QDBusMessage &alias) {
+    ask(defaultCollectionCall(), [ask, key, done = std::move(done)](const QDBusMessage &alias) {
         const QString collection = collectionIn(alias);
         if (alias.type() != QDBusMessage::ReplyMessage || collection.isEmpty()) {
             done(false);
             return;
         }
-        ask(lockedCall(collection), [done](const QDBusMessage &locked) { done(saysUnlocked(locked)); });
+        ask(lockedCall(collection), [ask, key, done](const QDBusMessage &locked) {
+            if (!saysUnlocked(locked)) {
+                done(false);
+                return;
+            }
+            ask(searchCall(key), [done](const QDBusMessage &found) { done(saysNoPromptNeeded(found)); });
+        });
     });
 }
 

@@ -36,9 +36,11 @@ Secret keyringRead(const QString &key);
 QString keyringLookup(const QString &key);
 bool keyringStore(const QString &key, const QString &value);
 bool keyringClear(const QString &key);
-// Calls `done` with whether the default collection is there and unlocked, without
-// waiting and without prompting; not at all once `context` is gone.
-void keyringIsOpen(QObject *context, std::function<void(bool)> done);
+// Calls `done` with whether `key` can be read and written without a prompt: the
+// default collection is there and unlocked, and `key` is not held by locked ones
+// alone. Asks without waiting and without prompting; `done` is not called once
+// `context` is gone.
+void keyringIsOpen(QObject *context, const QString &key, std::function<void(bool)> done);
 
 // Changes to the keyring, made one at a time in the order asked, without holding
 // up the caller. What is still waiting when this is destroyed is finished then,

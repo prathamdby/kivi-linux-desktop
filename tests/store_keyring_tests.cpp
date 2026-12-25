@@ -2,9 +2,8 @@
 #include "store/securestore.h"
 
 #include "support/fake_keyring.h"
+#include "support/fake_secret_service.h"
 
-#include <QDBusConnection>
-#include <QDBusObjectPath>
 #include <QDir>
 #include <QTest>
 
@@ -50,40 +49,6 @@ QStringList stored(const Machine &machine) {
     return texts(history);
 }
 
-class SecretCollection : public QObject {
-    Q_OBJECT
-    Q_CLASSINFO("D-Bus Interface", "org.freedesktop.Secret.Collection")
-    Q_PROPERTY(bool Locked READ locked)
-
-public:
-    bool isLocked = true;
-    bool locked() const { return isLocked; }
-};
-
-class SecretService : public QObject {
-    Q_OBJECT
-    Q_CLASSINFO("D-Bus Interface", "org.freedesktop.Secret.Service")
-
-public slots:
-    QDBusObjectPath ReadAlias(const QString &) { return QDBusObjectPath(u"/org/freedesktop/secrets/collection/login"_s); }
-};
-
-// Stands in for the secret service on the session bus, locked until told not to
-// be. secret-tool itself is the fake one.
-struct Bus {
-    SecretService service;
-    SecretCollection collection;
-    QDBusConnection bus = QDBusConnection::sessionBus();
-
-    bool join() {
-        return bus.isConnected() && bus.registerService(u"org.freedesktop.secrets"_s)
-               && bus.registerObject(u"/org/freedesktop/secrets"_s, &service, QDBusConnection::ExportAllSlots)
-               && bus.registerObject(u"/org/freedesktop/secrets/collection/login"_s, &collection,
-                                     QDBusConnection::ExportAllProperties);
-    }
-    ~Bus() { bus.unregisterService(u"org.freedesktop.secrets"_s); }
-};
-
 Kivi::Timings soon() {
     Kivi::Timings timings;
     timings.store.keyringRecheck = 50;
@@ -105,14 +70,14 @@ private slots:
 
     void aKeyringThatCannotBeReadChangesNothing() {
         QFETCH(QByteArray, mode);
-        Bus bus;
-        if (!bus.join())
+        support::FakeSecretService service;
+        if (!service.join())
             QSKIP("needs a session bus without a keyring");
         Machine machine;
         QVERIFY(machine.install());
-        bus.collection.isLocked = false;
+        service.locked = false;
         record(machine, u"before"_s);
-        bus.collection.isLocked = true;
+        service.locked = true;
         const QByteArray key = machine.keyringKey();
         const QByteArray file = readAll(machine.history());
         QVERIFY(!key.isEmpty());
@@ -135,7 +100,7 @@ private slots:
         QCOMPARE(readAll(machine.history()), file);
 
         // Once it is open again, what was copied is saved without another copy.
-        bus.collection.isLocked = false;
+        service.locked = false;
         QTRY_VERIFY(history.persistenceError().isEmpty());
         QCOMPARE(stored(machine), QStringList({u"while away"_s, u"before"_s}));
         history.recordText(u"after"_s);
@@ -278,8 +243,8 @@ private slots:
     }
 
     void noKeyIsMadeWhileTheKeyringIsLocked() {
-        Bus bus;
-        if (!bus.join())
+        support::FakeSecretService service;
+        if (!service.join())
             QSKIP("needs a session bus without a keyring");
         Machine machine;
         QVERIFY(machine.install());
@@ -292,10 +257,10 @@ private slots:
     }
 
     void aPurgeKeepsWhatWasCopiedWhileTheKeyringWasAway() {
-        Bus bus;
-        if (!bus.join())
+        support::FakeSecretService service;
+        if (!service.join())
             QSKIP("needs a session bus without a keyring");
-        bus.collection.isLocked = false;
+        service.locked = false;
         Machine machine;
         QVERIFY(machine.install());
         record(machine, u"old"_s);
@@ -357,10 +322,10 @@ private slots:
     }
 
     void anOwedPurgeWaitsForTheKey() {
-        Bus bus;
-        if (!bus.join())
+        support::FakeSecretService service;
+        if (!service.join())
             QSKIP("needs a session bus without a keyring");
-        bus.collection.isLocked = false;
+        service.locked = false;
         Machine machine;
         QVERIFY(machine.install());
         record(machine, u"before"_s);

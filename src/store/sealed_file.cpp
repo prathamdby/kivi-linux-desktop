@@ -59,17 +59,9 @@ bool writeOwnerOnly(const QString &path, const QByteArray &bytes) {
 } // namespace
 
 SealedFile::SealedFile(QString path, QString keyName, const Kivi::Timings &timings, QObject *parent)
-    : QObject(parent), m_path(std::move(path)), m_keyName(std::move(keyName)) {
-    m_recheck.setInterval(timings.store.keyringRecheck);
-    connect(&m_recheck, &QTimer::timeout, this, [this] {
-        SecureStore::keyringIsOpen(this, [this](bool open) {
-            if (!open || !m_keyringFailed)
-                return;
-            m_keyringFailed = false;
-            m_recheck.stop();
-            emit keyringOpened();
-        });
-    });
+    : QObject(parent), m_path(std::move(path)), m_keyName(std::move(keyName)),
+      m_watch(keyringName(m_keyName), timings) {
+    connect(&m_watch, &KeyringWatch::opened, this, &SealedFile::keyringOpened);
 }
 
 SealedFile::Content SealedFile::read() {
@@ -128,10 +120,10 @@ bool SealedFile::remove() {
 
 SealedFile::Keys SealedFile::keys() {
     SecureStore::Secret secret;
-    if (SecureStore::keyringAvailable() && !m_keyringFailed) {
+    if (SecureStore::keyringAvailable() && !m_watch.waiting()) {
         secret = SecureStore::keyringRead(keyringName(m_keyName));
         if (secret.state == SecureStore::SecretState::Failed)
-            keyringFailed();
+            m_watch.start();
     }
     const FileKey file = readFileKey(m_keyName);
     Keys keys;
@@ -159,12 +151,6 @@ QByteArray SealedFile::writingKey() {
         return key;
     // The same key, so it does not matter if the keyring took it after all.
     return writeOwnerOnly(keyFilePath(m_keyName), key) ? key : QByteArray();
-}
-
-void SealedFile::keyringFailed() {
-    m_keyringFailed = true;
-    if (!m_recheck.isActive())
-        m_recheck.start();
 }
 
 } // namespace kivi::store

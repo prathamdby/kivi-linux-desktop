@@ -62,6 +62,9 @@ endforeach()
 set_tests_properties(account_commands_tests account_golden_tests account_module_tests account_signin_tests account_tests
   PROPERTIES RESOURCE_LOCK sign_in_port)
 
+# Each puts its own stand-in secret service on the session bus.
+set_tests_properties(account_storage_tests store_keyring_tests PROPERTIES RESOURCE_LOCK secret_service)
+
 # Sends keys to real windows on a headless sway; skipped where that is missing.
 set_tests_properties(keys_tests PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP   :")
 
