@@ -99,7 +99,7 @@ export function lessonView(state) {
     return {
         heading: heading(state),
         headingTop: headingTop(state),
-        subtitle: state.escapePending ? ESCAPE_CONFIRM : state.banner || state.notice || sceneSubtitle(state),
+        subtitle: state.escapePending ? ESCAPE_CONFIRM : (state.banner !== "new session" && state.banner) || state.notice || sceneSubtitle(state),
         showNext,
         nextEnabled: !pressed && !busy && !state.finishing && (scene !== "Helper" || docked),
         nextLabel: nextLabel(state),

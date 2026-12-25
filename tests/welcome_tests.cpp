@@ -689,6 +689,7 @@ private slots:
         QCOMPARE(subtitle(banner, false), banner);
         QVERIFY(subtitle(banner, true).startsWith(QStringLiteral("did you mean to cancel this take?")));
         QCOMPARE(subtitle(QString(), false), notice);
+        QCOMPARE(subtitle(QStringLiteral("new session"), false), notice);
     }
 
     void lessonBannerLastsUntilAnotherScene() {
