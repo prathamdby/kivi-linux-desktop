@@ -511,6 +511,28 @@ private slots:
         QCOMPARE(app.warnings, QStringList());
     }
 
+    void listsCloseOutsideAndReturnFocus() {
+        Walkthrough app(QVariantMap{{"settings", QVariantMap{{"onboardingScene", "Meet"}}},
+                                    {"micStatus", "failed"},
+                                    {"micDevices", QVariantList{QVariantMap{{"id", "usb"}, {"name", "USB"}}}}});
+        QVERIFY(app.active);
+        QVERIFY(app.click(QStringLiteral("permissionsDevices")));
+        QTRY_VERIFY(app.shown(QStringLiteral("permissionsDevicesSearch")));
+        QTest::mouseClick(&app.view, Qt::LeftButton, Qt::NoModifier, QPoint(20, 40));
+        QTRY_VERIFY(!app.shown(QStringLiteral("permissionsDevicesSearch")));
+        QVERIFY(app.click(QStringLiteral("permissionsDevices")));
+        QVERIFY(app.click(QStringLiteral("device usb")));
+        QTRY_VERIFY(app.item(QStringLiteral("permissionsDevices"))->hasActiveFocus());
+
+        Walkthrough language;
+        QTRY_COMPARE_WITH_TIMEOUT(language.screen(), QStringLiteral("language"), 4000);
+        QVERIFY(language.click(QStringLiteral("primaryLanguage")));
+        QVERIFY(language.click(QStringLiteral("language en-IN")));
+        QTRY_VERIFY(language.item(QStringLiteral("primaryLanguage"))->hasActiveFocus());
+        QCOMPARE(app.warnings, QStringList());
+        QCOMPARE(language.warnings, QStringList());
+    }
+
     void openSoundSettingsIsALink() {
         Walkthrough app(QVariantMap{{"settings", QVariantMap{{"onboardingScene", "Meet"}}},
                                     {"micStatus", "failed"}});

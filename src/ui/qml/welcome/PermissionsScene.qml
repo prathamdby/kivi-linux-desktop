@@ -136,6 +136,12 @@ Item {
         onTriggered: scene.next()
     }
 
+    MouseArea {
+        anchors.fill: parent
+        visible: scene.devicesOpen
+        onClicked: scene.devicesOpen = false
+    }
+
     Rectangle {
         x: 290
         y: 380 - height / 2

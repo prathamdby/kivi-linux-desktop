@@ -36,6 +36,11 @@ Item {
         return entries && entries.length > 0 ? entries[0].name : "";
     }
 
+    function choose(id) {
+        chosen(id);
+        field.forceActiveFocus();
+    }
+
     function matches(query) {
         const needle = query.trim().toLowerCase();
         return (entries || []).filter(entry => needle.length === 0 || entry.name.toLowerCase().includes(needle));
@@ -93,11 +98,17 @@ Item {
         color: theme.colors.surface2
         border.width: 1
         border.color: theme.colors.border1
+        property bool opened: false
         onVisibleChanged: {
-            if (!visible)
+            if (visible) {
+                opened = true;
+                search.clear();
+                search.forceActiveFocus();
                 return;
-            search.clear();
-            search.forceActiveFocus();
+            }
+            if (opened)
+                field.forceActiveFocus();
+            opened = false;
         }
         Keys.onEscapePressed: {
             picker.dismissed();
@@ -140,8 +151,8 @@ Item {
 
             Keys.onDownPressed: move(currentIndex + 1)
             Keys.onUpPressed: currentIndex > 0 ? move(currentIndex - 1) : search.forceActiveFocus()
-            Keys.onReturnPressed: picker.chosen(picker.optionId(model[currentIndex]))
-            Keys.onSpacePressed: picker.chosen(picker.optionId(model[currentIndex]))
+            Keys.onReturnPressed: picker.choose(picker.optionId(model[currentIndex]))
+            Keys.onSpacePressed: picker.choose(picker.optionId(model[currentIndex]))
             Keys.onPressed: event => {
                 if (event.key !== Qt.Key_Home && event.key !== Qt.Key_End)
                     return;
@@ -160,7 +171,7 @@ Item {
                 width: ListView.view.width
                 height: 42
                 text: picker.choosingDevices ? modelData.name : Data.optionLabel(modelData.code, picker.secondary)
-                onClicked: picker.chosen(optionId)
+                onClicked: picker.choose(optionId)
                 background: Rectangle {
                     radius: Math.min(8, theme.radius + 2)
                     color: option.current ? theme.colors.accentWash
