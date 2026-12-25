@@ -9,12 +9,12 @@
 #include <algorithm>
 #include <cmath>
 
-#include "audio.h"
-#include "cues.h"
-#include "daemon.h"
-#include "muffle_dsp.h"
-#include "playback.h"
-#include "platform.h"
+#include "audio/audio.h"
+#include "audio/cues.h"
+#include "service/daemon.h"
+#include "audio/muffle_dsp.h"
+#include "audio/playback.h"
+#include "desktop/platform.h"
 
 #include "support/fake_servers.h"
 #include "support/files.h"

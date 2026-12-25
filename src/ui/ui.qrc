@@ -1,0 +1,22 @@
+<RCC>
+    <qresource prefix="/">
+        <file alias="Main.qml">qml/Main.qml</file>
+        <file alias="Keycap.qml">qml/Keycap.qml</file>
+        <file alias="PrimaryButton.qml">qml/PrimaryButton.qml</file>
+        <file alias="RecordWave.qml">qml/RecordWave.qml</file>
+        <file alias="brand/kivi-app-icon.png">../../share/brand/kivi-app-icon-256.png</file>
+        <file alias="brand/google.png">../../share/brand/google.png</file>
+        <file alias="brand/kivi-bird.png">../../share/brand/kivi-bird.png</file>
+        <file alias="brand/kivi-wordmark-dark.svg">../../share/brand/kivi-wordmark-dark.svg</file>
+        <file alias="brand/kivi-wordmark-light.svg">../../share/brand/kivi-wordmark-light.svg</file>
+        <file alias="fonts/kivireading-500.ttf">../../share/fonts/kivireading-500.ttf</file>
+        <file alias="fonts/kivireading-600.ttf">../../share/fonts/kivireading-600.ttf</file>
+        <file alias="fonts/kivireading-700.ttf">../../share/fonts/kivireading-700.ttf</file>
+        <file alias="fonts/petrona-semibold.ttf">../../share/fonts/petrona-semibold.ttf</file>
+        <file alias="fonts/spacegrotesk-medium.ttf">../../share/fonts/spacegrotesk-medium.ttf</file>
+        <file alias="fonts/spacegrotesk-semibold.ttf">../../share/fonts/spacegrotesk-semibold.ttf</file>
+        <file alias="i18n/en.json">i18n/en.json</file>
+        <file alias="i18n/da.json">i18n/da.json</file>
+        <file alias="Pill.qml">qml/Pill.qml</file>
+    </qresource>
+</RCC>

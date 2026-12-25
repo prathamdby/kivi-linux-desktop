@@ -10,14 +10,14 @@
 #include <QThread>
 #include <QtTest>
 
-#include "cues.h"
-#include "daemon.h"
-#include "pill.h"
-#include "playback.h"
-#include "platform.h"
-#include "protocol.h"
-#include "screencontext.h"
-#include "theme.h"
+#include "audio/cues.h"
+#include "service/daemon.h"
+#include "ui/pill.h"
+#include "audio/playback.h"
+#include "desktop/platform.h"
+#include "take/protocol.h"
+#include "desktop/screencontext.h"
+#include "ui/theme.h"
 
 #include "support/atspi.h"
 #include "support/fake_desktop.h"

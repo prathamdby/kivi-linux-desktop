@@ -6,7 +6,7 @@
 
 #include <csignal>
 
-#include "history.h"
+#include "store/history.h"
 
 #include "support/golden.h"
 

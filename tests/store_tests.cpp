@@ -11,14 +11,14 @@
 #include <QTemporaryDir>
 #include <QtTest>
 
-#include "clipboard.h"
-#include "daemon.h"
-#include "deletion.h"
-#include "history.h"
-#include "protocol.h"
-#include "retainedaudio.h"
-#include "securestore.h"
-#include "settings.h"
+#include "store/clipboard.h"
+#include "service/daemon.h"
+#include "store/deletion.h"
+#include "store/history.h"
+#include "take/protocol.h"
+#include "store/retainedaudio.h"
+#include "store/securestore.h"
+#include "store/settings.h"
 
 #include "support/fake_servers.h"
 #include "support/files.h"

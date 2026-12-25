@@ -1,8 +1,8 @@
 #pragma once
 
-#include "backend.h"
-#include "theme.h"
-#include "translator.h"
+#include "ui/backend.h"
+#include "ui/theme.h"
+#include "ui/translator.h"
 
 #include <QColor>
 #include <QCoreApplication>

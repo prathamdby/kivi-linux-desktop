@@ -29,7 +29,7 @@ GitHub Actions schedules are best-effort. Runs can lag during peak load, and Git
 
 ## Version source and versioning rules
 
-CMake's `project(kivi VERSION X.Y.Z LANGUAGES CXX)` is the single version source. `src/main.cpp` reads the version through the `KIVI_VERSION` compile definition, and `kivi --version` prints it. Every release updates:
+CMake's `project(kivi VERSION X.Y.Z LANGUAGES CXX)` is the single version source. `src/app/main.cpp` reads the version through the `KIVI_VERSION` compile definition, and `kivi --version` prints it. Every release updates:
 
 - `project(kivi VERSION ...)` in `CMakeLists.txt`
 - `pkgver` in `packaging/PKGBUILD`

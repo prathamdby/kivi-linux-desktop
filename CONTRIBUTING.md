@@ -10,7 +10,7 @@ dependencies in `packaging/PKGBUILD`, then build and test from a clean checkout:
 ```bash
 bin/build
 bin/test
-/usr/lib/qt6/bin/qmllint --unqualified disable src/Main.qml src/Pill.qml src/Keycap.qml src/PrimaryButton.qml src/RecordWave.qml
+/usr/lib/qt6/bin/qmllint --unqualified disable src/ui/qml/*.qml src/ui/qml/*/*.qml
 ```
 
 Tests run offscreen and disable Secret Service access. Use the environment
@@ -32,7 +32,7 @@ node scripts/check-commit-messages.mjs --base origin/main --head HEAD
 
 - Keep each change focused and describe the user-visible behavior.
 - Run `bin/test` and the QML lint command before opening a pull request.
-- Update `src/i18n/en.json` and `src/i18n/da.json` when you add or change QML
+- Update `src/ui/i18n/en.json` and `src/ui/i18n/da.json` when you add or change QML
   `qsTr()` strings. The catalog parity test checks key coverage.
 - Do not commit build output, local databases, recordings, `session.json`,
   clipboard history, key files, or logs.

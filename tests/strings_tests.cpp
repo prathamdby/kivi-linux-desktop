@@ -10,7 +10,7 @@
 #include <QTemporaryDir>
 #include <QtTest>
 
-#include "translator.h"
+#include "ui/translator.h"
 
 #include "support/fake_servers.h"
 #include "support/files.h"
@@ -179,7 +179,7 @@ private slots:
         const QString sources = QStringLiteral(KIVI_TEST_DATA_DIR "/../src");
         QStringList problems;
         const QMap<QString, bool> used = translatables(sources, &problems);
-        const QJsonObject english = readCatalog(sources + "/i18n/en.json");
+        const QJsonObject english = readCatalog(sources + "/ui/i18n/en.json");
         for (auto it = used.begin(); it != used.end(); ++it) {
             const QJsonValue value = english.value(it.key());
             if (value.isUndefined())
@@ -197,7 +197,7 @@ private slots:
     }
 
     void catalogsMatchTheEnglishOne() {
-        const QString folder = QStringLiteral(KIVI_TEST_DATA_DIR "/../src/i18n");
+        const QString folder = QStringLiteral(KIVI_TEST_DATA_DIR "/../src/ui/i18n");
         const QJsonObject english = readCatalog(folder + "/en.json");
         QStringList problems;
         for (const QFileInfo &file : QDir(folder).entryInfoList({"*.json"}, QDir::Files)) {

@@ -2,7 +2,7 @@
 
 #include "fake_kivi.h"
 #include "harness.h"
-#include "securestore.h"
+#include "store/securestore.h"
 #include "transport.h"
 
 #include <QDateTime>

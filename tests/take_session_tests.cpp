@@ -10,11 +10,11 @@
 #include <QtEndian>
 #include <QtTest>
 
-#include "daemon.h"
-#include "dictation.h"
-#include "edit.h"
-#include "protocol.h"
-#include "voicetrigger.h"
+#include "service/daemon.h"
+#include "take/dictation.h"
+#include "take/edit.h"
+#include "take/protocol.h"
+#include "take/voicetrigger.h"
 
 #include "support/fake_servers.h"
 #include "support/harness.h"

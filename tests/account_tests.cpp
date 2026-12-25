@@ -8,17 +8,17 @@
 #include <QTemporaryDir>
 #include <QtTest>
 
-#include "api.h"
-#include "auth.h"
-#include "backend.h"
-#include "daemon.h"
-#include "history.h"
-#include "memory.h"
-#include "retainedaudio.h"
-#include "privacy.h"
-#include "protocol.h"
-#include "styles.h"
-#include "usage.h"
+#include "account/api.h"
+#include "account/auth.h"
+#include "ui/backend.h"
+#include "service/daemon.h"
+#include "store/history.h"
+#include "account/memory.h"
+#include "store/retainedaudio.h"
+#include "account/privacy.h"
+#include "take/protocol.h"
+#include "account/styles.h"
+#include "account/usage.h"
 
 #include "support/fake_servers.h"
 #include "support/files.h"

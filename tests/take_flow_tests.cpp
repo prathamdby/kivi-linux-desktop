@@ -11,10 +11,10 @@
 #include <QWebSocketServer>
 #include <QtTest>
 
-#include "control.h"
-#include "daemon.h"
-#include "dictation.h"
-#include "protocol.h"
+#include "ipc/control.h"
+#include "service/daemon.h"
+#include "take/dictation.h"
+#include "take/protocol.h"
 
 #include "support/atspi.h"
 #include "support/fake_desktop.h"

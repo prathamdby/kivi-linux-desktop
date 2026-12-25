@@ -1,6 +1,6 @@
 // Sends Kivi's real keys to real windows on a headless sway, because wtype
 // exits 0 even when an app ignores the keys.
-#include "platform.h"
+#include "desktop/platform.h"
 
 #include <QApplication>
 #include <QDir>

@@ -4,11 +4,11 @@
 #include "fake_servers.h"
 #include "files.h"
 
-#include "audio.h"
-#include "control.h"
-#include "daemon.h"
-#include "dictation.h"
-#include "protocol.h"
+#include "audio/audio.h"
+#include "ipc/control.h"
+#include "service/daemon.h"
+#include "take/dictation.h"
+#include "take/protocol.h"
 
 #include <QDateTime>
 #include <QJsonArray>

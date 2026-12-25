@@ -10,9 +10,9 @@
 #include <QtTest>
 #include <memory>
 
-#include "backend.h"
-#include "control.h"
-#include "daemon.h"
+#include "ui/backend.h"
+#include "ipc/control.h"
+#include "service/daemon.h"
 
 #include "support/fake_servers.h"
 #include "support/files.h"

@@ -16,11 +16,11 @@
 #include <algorithm>
 #include <memory>
 
-#include "backend.h"
-#include "control.h"
-#include "daemon.h"
-#include "theme.h"
-#include "translator.h"
+#include "ui/backend.h"
+#include "ipc/control.h"
+#include "service/daemon.h"
+#include "ui/theme.h"
+#include "ui/translator.h"
 
 #include "support/fake_servers.h"
 #include "support/files.h"
