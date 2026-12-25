@@ -12,11 +12,6 @@ PrivacyModel::PrivacyModel(kivi::ipc::Client &client, QObject *parent)
     });
 }
 
-void PrivacyModel::clearAccountData() {
-    setLoading(false);
-    setError(QString());
-}
-
 void PrivacyModel::refresh() {
     setError(QString());
     QString offline;

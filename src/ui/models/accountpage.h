@@ -4,8 +4,8 @@
 
 namespace kivi::ui {
 
-// Loading, error and sign-out for one account page. A page cannot be built
-// without saying what of its own data dies on sign-out.
+// Shared loading and error for an account page. Sign-out clears both.
+// A page overrides clearAccountData only for data it adds.
 class AccountPage : public Model {
     Q_OBJECT
     Q_PROPERTY(bool loading READ loading NOTIFY changed)
@@ -22,7 +22,7 @@ signals:
     void changed();
 
 protected:
-    virtual void clearAccountData() = 0;
+    virtual void clearAccountData() {}
 
     void setLoading(bool loading) { m_loading = loading; }
     void setError(const QString &error) { m_error = error; }

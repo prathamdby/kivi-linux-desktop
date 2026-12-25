@@ -833,6 +833,42 @@ private slots:
         QCOMPARE(ui.service.count(QStringLiteral("history_clear")), 0);
     }
 
+    void acceptedConfirmKeepsItsTextUntilClosed() {
+        QTemporaryDir dir;
+        WindowFixture ui(dir.path());
+        QVERIFY(ui.open(stateWithSettings({})));
+        ui.service.publish(QStringLiteral("history"),
+                           QJsonObject{{QStringLiteral("items"),
+                                        QJsonArray{QJsonObject{{QStringLiteral("id"), QStringLiteral("t1")},
+                                                               {QStringLiteral("formatted_text"),
+                                                                QStringLiteral("Hello")},
+                                                               {QStringLiteral("app_name"), QStringLiteral("App")},
+                                                               {QStringLiteral("created_at"),
+                                                                QStringLiteral("2020-01-01T10:00:00Z")},
+                                                               {QStringLiteral("canRead"), true},
+                                                               {QStringLiteral("canRetry"), false}}}}});
+        ui.window->setProperty("page", 1);
+        QQuickItem *remove = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT(
+            (remove = findButtonByText(ui.window->contentItem(), QStringLiteral("Delete"))) != nullptr, 2000);
+        QVERIFY(QMetaObject::invokeMethod(remove, "clicked"));
+        auto *dialog = ui.window->findChild<QObject *>(QStringLiteral("confirmDialog"));
+        QVERIFY(dialog);
+        QTRY_VERIFY_WITH_TIMEOUT(dialog->property("visible").toBool(), 1000);
+        const QString title = QStringLiteral("Delete this dictation?");
+        const QString body = QStringLiteral("This removes the dictation from this computer.");
+        QCOMPARE(dialog->property("title").toString(), title);
+        auto *content = dialog->property("contentItem").value<QQuickItem *>();
+        QVERIFY(findLabelByText(content, body));
+
+        QVERIFY(QMetaObject::invokeMethod(dialog, "accept"));
+        QCOMPARE(dialog->property("title").toString(), title);
+        QVERIFY(findLabelByText(content, body));
+        QVERIFY(QMetaObject::invokeMethod(dialog, "accept"));
+        QTRY_VERIFY_WITH_TIMEOUT(!dialog->property("visible").toBool(), 1000);
+        QCOMPARE(ui.service.count(QStringLiteral("history_delete")), 1);
+    }
+
     void outdatedBannerIsShown() {
         QTemporaryDir dir;
         WindowFixture ui(dir.path(), Service::Mode::Outdated);

@@ -1120,13 +1120,48 @@ private slots:
         QVERIFY(!models.stylesModel()->undoResetAvailable());
         QVERIFY(models.stylesModel()->undoResetBundleId().isEmpty());
         QVERIFY(!models.stylesModel()->personas().isEmpty());
-        QCOMPARE(models.dictionaryModel()->error(), QStringLiteral("memory error"));
-        QVERIFY(models.dictionaryModel()->loading());
-        QCOMPARE(models.memoryModel()->error(), QStringLiteral("memory error"));
-        QVERIFY(models.memoryModel()->loading());
-        QCOMPARE(models.shortcutsModel()->error(), QStringLiteral("shortcut error"));
-        QVERIFY(models.shortcutsModel()->loading());
+        QCOMPARE(models.dictionaryModel()->error(), QString());
+        QVERIFY(!models.dictionaryModel()->loading());
+        QCOMPARE(models.memoryModel()->error(), QString());
+        QVERIFY(!models.memoryModel()->loading());
+        QCOMPARE(models.shortcutsModel()->error(), QString());
+        QVERIFY(!models.shortcutsModel()->loading());
         QCOMPARE(models.shortcutsModel()->items().size(), 1);
+    }
+
+    void signOutThenSignInLeavesPagesUsable() {
+        Service service;
+        QVERIFY(service.ready);
+        kivi::ui::Models models(service.client);
+        service.publish(QStringLiteral("state"), state(true));
+        QTRY_VERIFY(models.accountModel()->signedIn());
+
+        service.handler = [&](const QString &command, const QJsonObject &, Reply reply) {
+            if (command == QLatin1String("memory_get") || command == QLatin1String("shortcuts_list")) {
+                service.hold(std::move(reply), false, {}, QStringLiteral("late"));
+                return true;
+            }
+            return false;
+        };
+        models.dictionaryModel()->refresh();
+        models.memoryModel()->refresh();
+        models.shortcutsModel()->refresh();
+        QTRY_VERIFY(models.dictionaryModel()->loading());
+        QTRY_VERIFY(models.memoryModel()->loading());
+        QTRY_VERIFY(models.shortcutsModel()->loading());
+        QTRY_COMPARE(service.held.size(), 3);
+
+        service.publish(QStringLiteral("state"), state(false));
+        QTRY_VERIFY(!models.accountModel()->signedIn());
+        service.releaseAll();
+        service.publish(QStringLiteral("state"), state(true));
+        QTRY_VERIFY(models.accountModel()->signedIn());
+        QVERIFY(!models.dictionaryModel()->loading());
+        QVERIFY(models.dictionaryModel()->error().isEmpty());
+        QVERIFY(!models.memoryModel()->loading());
+        QVERIFY(models.memoryModel()->error().isEmpty());
+        QVERIFY(!models.shortcutsModel()->loading());
+        QVERIFY(models.shortcutsModel()->error().isEmpty());
     }
 
     void signOutDropsRepliesStillInFlight() {

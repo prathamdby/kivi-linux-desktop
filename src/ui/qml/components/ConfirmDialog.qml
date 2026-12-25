@@ -9,6 +9,7 @@ Dialog {
     objectName: "confirmDialog"
     required property var shell
     property var request: null
+    property bool actionRan: false
 
     anchors.centerIn: Overlay.overlay
     modal: true
@@ -51,14 +52,14 @@ Dialog {
         }
     }
     onAccepted: {
-        const current = confirmDialog.request;
-        confirmDialog.request = null;
-        if (current && typeof current.accept === "function")
-            current.accept();
+        if (confirmDialog.actionRan)
+            return;
+        confirmDialog.actionRan = true;
+        if (confirmDialog.request && typeof confirmDialog.request.accept === "function")
+            confirmDialog.request.accept();
     }
     onClosed: {
-        if (!confirmDialog.request)
-            return;
         confirmDialog.request = null;
+        confirmDialog.actionRan = false;
     }
 }

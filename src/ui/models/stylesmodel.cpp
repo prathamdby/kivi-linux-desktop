@@ -33,8 +33,6 @@ void StylesModel::applyEvent(const QJsonObject &payload) {
 }
 
 void StylesModel::clearAccountData() {
-    setLoading(false);
-    setError(QString());
     m_undoResetBundleId.clear();
     m_undoResetAvailable = false;
 }
