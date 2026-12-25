@@ -232,6 +232,15 @@ private slots:
         QCOMPARE(rows.row(take).quotedAsk, QString());
     }
 
+    void whitespaceAskDoesNotUseTheTitle() {
+        HistoryTake take = takeAt(kToday, 10, 0);
+        take.kind = HistoryKind::HeyKivi;
+        take.conversationCopyText = u"Here is the reply"_s;
+        take.conversationAsk = u"   "_s;
+        take.conversationTitle = u"The title"_s;
+        QCOMPARE(HistoryRows(kToday).row(take).quotedAsk, QString());
+    }
+
     void audioPendingFailsEvenWithText() {
         HistoryTake take = takeAt(kToday, 9, 0);
         take.capture = HistoryCapture::AudioPending;

@@ -62,8 +62,8 @@ QString fullText(const HistoryTake &take) {
 QString quotedAsk(const HistoryTake &take, const QString &body) {
     if (take.kind != HistoryKind::HeyKivi)
         return {};
-    const QString trimmedAsk = take.conversationAsk.trimmed();
-    const QString ask = trimmedAsk.isEmpty() ? take.conversationTitle.trimmed() : trimmedAsk;
+    const QString source = take.conversationAsk.isEmpty() ? take.conversationTitle : take.conversationAsk;
+    const QString ask = source.trimmed();
     if (ask.isEmpty() || ask.simplified() == body.simplified())
         return {};
     QString line = ask;
