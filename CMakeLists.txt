@@ -9,7 +9,7 @@ if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)
 endif()
 
-find_package(Qt6 REQUIRED COMPONENTS Core Gui Network Qml Quick QuickControls2 DBus WebSockets Sql Test Multimedia)
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Network Qml Quick QuickControls2 DBus WebSockets Sql Test Multimedia Widgets)
 find_package(LayerShellQt REQUIRED)
 
 # Everything but main.cpp, shared by the app and the tests, so each source
@@ -41,6 +41,14 @@ target_compile_options(kivi_tests PRIVATE -O0)
 add_test(NAME kivi_tests COMMAND kivi_tests)
 set_tests_properties(kivi_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;KIVI_DISABLE_SECRET_SERVICE=1")
 
+# Sends keys to real windows on a headless sway; skipped where that is missing.
+add_executable(keys_tests tests/keys_tests.cpp)
+target_link_libraries(keys_tests PRIVATE kivi_core Qt6::Test Qt6::Widgets)
+add_test(NAME keys_tests COMMAND keys_tests)
+set_tests_properties(keys_tests PROPERTIES
+  ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+  SKIP_REGULAR_EXPRESSION "SKIP   :")
+
 # `cmake --install build --prefix ~/.local` puts the app in the launcher
 # before it is packaged; a package installs the same files under /usr.
 include(GNUInstallDirs)
@@ -55,7 +63,7 @@ foreach(icon_size 16 24 32 48 64 128 256)
           DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/${icon_size}x${icon_size}/apps
           RENAME kivi.png)
 endforeach()
-install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/kivi)
+install(FILES LICENSE NOTICE DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/kivi)
 install(FILES share/licenses/fonts/OFL-petrona.txt share/licenses/fonts/OFL-spacegrotesk.txt
               share/licenses/fonts/OFL-plusjakartasans.txt
         DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/kivi/fonts)

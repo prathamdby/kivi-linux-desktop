@@ -1599,6 +1599,9 @@ void KiviDaemon::handleRequest(QLocalSocket *socket, const QJsonObject &request)
         if (m_retainedAudio && !takeId.isEmpty())
             m_retainedAudio->remove(takeId);
         m_history->remove(takeId);
+        m_retryQueue.removeAll(takeId);
+        if (!takeId.isEmpty() && takeId == m_retryCurrentId)
+            abandonRetry();
         if (takeId == m_currentTakeId) {
             m_lastTakeRetryable = false;
             broadcastState();
@@ -1612,6 +1615,8 @@ void KiviDaemon::handleRequest(QLocalSocket *socket, const QJsonObject &request)
             m_retainedAudio->clearOwner(owner);
         }
         m_retryQueue.clear();
+        if (!m_retryCurrentId.isEmpty())
+            abandonRetry();
         m_lastTakeRetryable = false;
         reply(socket, id, true, QJsonObject());
         broadcastState();
@@ -2406,13 +2411,15 @@ void KiviDaemon::handleRequest(QLocalSocket *socket, const QJsonObject &request)
         else
             reply(socket, id, true, stateJson());
     } else if (command == QLatin1String("edit_toggle")) {
-        if (m_editMode || m_editPending) {
-            if (m_session && m_session->isActive())
+        const bool editing = m_editMode || m_editPending;
+        if (editing) {
+            const bool connecting = m_starting && m_retryCurrentId.isEmpty();
+            if (connecting || (m_session && m_session->isActive()))
                 stopDictation();
         } else {
             startEdit();
         }
-        if (!m_editMode && !m_editPending && m_phase == QLatin1String("idle") && !m_error.isEmpty())
+        if (!editing && !m_editMode && !m_editPending && m_phase == QLatin1String("idle") && !m_error.isEmpty())
             reply(socket, id, false, QJsonObject(), m_error);
         else
             reply(socket, id, true, stateJson());
@@ -2423,18 +2430,17 @@ void KiviDaemon::handleRequest(QLocalSocket *socket, const QJsonObject &request)
     } else if (command == QLatin1String("edit_cancel")) {
         cancelDictation();
         reply(socket, id, true, stateJson());
-    } else if (command == QLatin1String("start")) {
-        startDictation();
-        reply(socket, id, true, stateJson());
     } else if (command == QLatin1String("stop")) {
         stopDictation();
         reply(socket, id, true, stateJson());
-    } else if (command == QLatin1String("toggle")) {
-        if (m_session && m_session->isActive())
+    } else if (command == QLatin1String("start") || command == QLatin1String("toggle")) {
+        const bool connecting = m_starting && !m_editMode && m_retryCurrentId.isEmpty();
+        bool accepted = true;
+        if (command == QLatin1String("toggle") && (connecting || (m_session && m_session->isActive())))
             stopDictation();
         else
-            startDictation();
-        reply(socket, id, true, stateJson());
+            accepted = startDictation();
+        reply(socket, id, accepted, accepted ? stateJson() : QJsonObject(), m_error);
     } else if (command == QLatin1String("cancel")) {
         cancelDictation();
         reply(socket, id, true, stateJson());
@@ -2443,18 +2449,18 @@ void KiviDaemon::handleRequest(QLocalSocket *socket, const QJsonObject &request)
     }
 }
 
-void KiviDaemon::startDictation() {
+bool KiviDaemon::startDictation() {
     if (m_session && m_session->isActive())
-        return;
+        return true;
     if (m_editMode || m_editPending) {
         m_error = tr("Finish the current edit first.");
         broadcastState();
-        return;
+        return false;
     }
     if (!m_auth->signedIn()) {
         m_error = tr("Sign in with your Sarvam account first.");
         broadcastState();
-        return;
+        return false;
     }
     if (m_retryApiActive || !m_retryCurrentId.isEmpty() || m_retryAll) {
         ++m_retryGeneration;
@@ -2493,6 +2499,7 @@ void KiviDaemon::startDictation() {
         m_starting = false;
         beginSession(bearer);
     });
+    return true;
 }
 
 void KiviDaemon::startEdit() {
@@ -2804,7 +2811,6 @@ void KiviDaemon::completeRetryHistory(const TakeRecord &record) {
 void KiviDaemon::handleFinal(const QString &formatted, const QString &raw, const QString &persona,
                              const QString &preset, bool outputSuspect, bool formattingDegraded) {
     Q_UNUSED(persona)
-    Q_UNUSED(preset)
     const bool isRetry = !m_retryCurrentId.isEmpty();
     const bool wasEdit = m_editMode;
     const bool unsafe = outputSuspect || formattingDegraded;
@@ -2816,6 +2822,8 @@ void KiviDaemon::handleFinal(const QString &formatted, const QString &raw, const
         const QString value = m_retryMeta.value(key).toString();
         return value.isEmpty() ? fallback : value;
     };
+    const QString stylePreset =
+        preset.isEmpty() ? metaString(QStringLiteral("stylePreset"), m_settings.stylePreset) : preset;
     auto recordForTake = [&](const QString &status) {
         TakeRecord record;
         record.id = m_currentTakeId;
@@ -2828,7 +2836,6 @@ void KiviDaemon::handleFinal(const QString &formatted, const QString &raw, const
             record.appName = metaString(QStringLiteral("appName"), m_currentAppName);
             record.appClass = metaString(QStringLiteral("appClass"), m_currentAppClass);
             record.languageHint = metaString(QStringLiteral("languageHint"), m_settings.languageHint);
-            record.stylePreset = metaString(QStringLiteral("stylePreset"), m_settings.stylePreset);
             record.durationMs = static_cast<qint64>(m_retryMeta.value(QStringLiteral("durationMs")).toDouble(0));
         } else {
             record.createdAt = QDateTime::currentDateTimeUtc();
@@ -2836,9 +2843,9 @@ void KiviDaemon::handleFinal(const QString &formatted, const QString &raw, const
             record.appName = m_currentAppName;
             record.appClass = m_currentAppClass;
             record.languageHint = m_settings.languageHint;
-            record.stylePreset = m_settings.stylePreset;
             record.durationMs = m_session ? m_session->elapsedMs() : 0;
         }
+        record.stylePreset = stylePreset;
         record.status = status;
         return record;
     };
@@ -2889,7 +2896,7 @@ void KiviDaemon::handleFinal(const QString &formatted, const QString &raw, const
                     {QStringLiteral("appName"), m_currentAppName},
                     {QStringLiteral("appClass"), m_currentAppClass},
                     {QStringLiteral("languageHint"), m_settings.languageHint},
-                    {QStringLiteral("stylePreset"), m_settings.stylePreset},
+                    {QStringLiteral("stylePreset"), stylePreset},
                     {QStringLiteral("orgId"), m_auth ? m_auth->orgId() : QString()},
                     {QStringLiteral("workspaceId"), m_auth ? m_auth->workspaceId() : QString()},
                     {QStringLiteral("createdAt"), QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs)},
@@ -3231,8 +3238,8 @@ bool KiviDaemon::beginRetryForTake(const QString &takeId, QString *error) {
         m_phase = QStringLiteral("connecting");
         syncPlayback();
         broadcastState();
-        m_auth->currentBearer([this](bool ok, const QString &bearer, const QString &err) {
-            if (!m_starting)
+        m_auth->currentBearer([this, takeId](bool ok, const QString &bearer, const QString &err) {
+            if (!m_starting || takeId != m_retryCurrentId)
                 return;
             m_starting = false;
             if (!ok) {
@@ -3293,14 +3300,17 @@ bool KiviDaemon::beginRetryForTake(const QString &takeId, QString *error) {
 
 void KiviDaemon::retryRawText(const QString &takeId, const QString &rawText, const QJsonObject &meta) {
     const quint64 retryGeneration = m_retryGeneration;
+    QString preset = meta.value(QStringLiteral("stylePreset")).toString();
+    if (preset.isEmpty())
+        preset = m_settings.stylePreset;
+    if (preset.isEmpty())
+        preset = QStringLiteral("casual");
     QJsonObject body{
         {QStringLiteral("raw_text"), rawText},
-        {QStringLiteral("base_preset"), meta.value(QStringLiteral("stylePreset")).toString().isEmpty()
-                                            ? QStringLiteral("casual")
-                                            : meta.value(QStringLiteral("stylePreset")).toString()},
+        {QStringLiteral("base_preset"), preset},
     };
     m_api->post(QStringLiteral("v1/format-preview"), body,
-                [this, takeId, rawText, meta, retryGeneration](bool ok, int, const QJsonObject &json,
+                [this, takeId, rawText, meta, preset, retryGeneration](bool ok, int, const QJsonObject &json,
                                                               const QString &error) {
                     if (retryGeneration != m_retryGeneration)
                         return;
@@ -3331,7 +3341,7 @@ void KiviDaemon::retryRawText(const QString &takeId, const QString &rawText, con
                             record.appName = meta.value(QStringLiteral("appName")).toString();
                             record.appClass = meta.value(QStringLiteral("appClass")).toString();
                             record.languageHint = meta.value(QStringLiteral("languageHint")).toString();
-                            record.stylePreset = meta.value(QStringLiteral("stylePreset")).toString();
+                            record.stylePreset = preset;
                             record.durationMs = static_cast<qint64>(
                                 meta.value(QStringLiteral("durationMs")).toDouble(0));
                             completeRetryHistory(record);

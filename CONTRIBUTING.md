@@ -17,6 +17,10 @@ Tests run offscreen and disable Secret Service access. Use the environment
 overrides in the README instead of pointing a test run at your real
 `~/.config/kivi` or `~/.local/share/kivi`.
 
+`keys_tests` sends keys to real windows on a headless sway. It needs `sway`,
+`xorg-xwayland`, `foot`, `gtk3`, `gtk4` and `python-gobject`, and is skipped
+without them.
+
 ## Pull requests
 
 - Keep each change focused and describe the user-visible behavior.
