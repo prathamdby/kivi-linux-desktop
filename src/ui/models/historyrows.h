@@ -17,6 +17,7 @@ struct HistoryRow {
     QString timeLabel;
     QString appLabel;
     QString rowText;
+    QString quotedAsk;
     HistoryBadge badge = HistoryBadge::None;
     QString badgeHelp;
     QString failedLine;

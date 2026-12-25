@@ -47,8 +47,11 @@ QString clipped(const QString &text) {
 
 QString fullText(const HistoryTake &take) {
     if (take.kind == HistoryKind::HeyKivi) {
-        if (!take.conversationCopyText.has_value())
+        if (!take.conversationCopyText.has_value()) {
+            if (take.conversationStatusText.has_value())
+                return *take.conversationStatusText;
             return shown(QT_TRANSLATE_NOOP("Kivi", "Kivi couldn’t finish this one."));
+        }
         return *take.conversationCopyText;
     }
     if (take.formattedText.trimmed().isEmpty())
@@ -56,10 +59,23 @@ QString fullText(const HistoryTake &take) {
     return take.formattedText;
 }
 
+QString quotedAsk(const HistoryTake &take, const QString &body) {
+    if (take.kind != HistoryKind::HeyKivi)
+        return {};
+    const QString trimmedAsk = take.conversationAsk.trimmed();
+    const QString ask = trimmedAsk.isEmpty() ? take.conversationTitle.trimmed() : trimmedAsk;
+    if (ask.isEmpty() || ask.simplified() == body.simplified())
+        return {};
+    QString line = ask;
+    line.replace(u'\n', u' ');
+    line.replace(u'\r', u' ');
+    return u"\u201c%1\u201d"_s.arg(line);
+}
+
 bool failed(const HistoryTake &take) {
     if (take.kind == HistoryKind::HeyKivi)
         return false;
-    if (take.status == HistoryStatus::Failed)
+    if (take.status == HistoryStatus::Failed || take.capture == HistoryCapture::AudioPending)
         return true;
     return fullText(take).trimmed().isEmpty();
 }
@@ -150,7 +166,9 @@ HistoryRow HistoryRows::row(const HistoryTake &take, HistoryRetry retry) const {
     view.timeLabel = timeLabel(local.time());
     const QString name = take.appName.trimmed();
     view.appLabel = name.isEmpty() ? shown(QT_TRANSLATE_NOOP("Kivi", "Unknown app")) : name;
-    view.rowText = clipped(fullText(take));
+    const QString body = fullText(take);
+    view.rowText = clipped(body);
+    view.quotedAsk = quotedAsk(take, body);
     view.muted = take.kind == HistoryKind::HeyKivi && !take.conversationCopyText.has_value();
     view.badge = badgeFor(take);
     view.badgeHelp = helpFor(view.badge, view.appLabel);

@@ -195,6 +195,54 @@ private slots:
         QCOMPARE(row.failedLine, u"Kivi couldn’t finish this take, and no audio was kept to try again."_s);
     }
 
+    void mutedLineUsesStatusText() {
+        HistoryTake take = takeAt(kToday, 10, 0);
+        take.kind = HistoryKind::HeyKivi;
+        take.conversationStatusText = u"Declined"_s;
+        HistoryRows rows(kToday);
+        HistoryRow row = rows.row(take);
+        QVERIFY(row.muted);
+        QCOMPARE(row.rowText, u"Declined"_s);
+
+        take.conversationStatusText = QString();
+        row = rows.row(take);
+        QVERIFY(row.muted);
+        QCOMPARE(row.rowText, QString());
+
+        take.conversationStatusText.reset();
+        QCOMPARE(rows.row(take).rowText, u"Kivi couldn’t finish this one."_s);
+    }
+
+    void quotedAskOnTheListRow() {
+        HistoryTake take = takeAt(kToday, 10, 0);
+        take.kind = HistoryKind::HeyKivi;
+        take.conversationCopyText = u"Here is the reply"_s;
+        take.conversationAsk = u"What did I miss?"_s;
+        HistoryRows rows(kToday);
+        QCOMPARE(rows.row(take).quotedAsk, u"\u201cWhat did I miss?\u201d"_s);
+
+        take.conversationAsk = u"What\ndid I miss?"_s;
+        QCOMPARE(rows.row(take).quotedAsk, u"\u201cWhat did I miss?\u201d"_s);
+
+        take.conversationAsk.clear();
+        take.conversationTitle = u"The title"_s;
+        QCOMPARE(rows.row(take).quotedAsk, u"\u201cThe title\u201d"_s);
+
+        take.conversationAsk = u"Here   is the reply"_s;
+        QCOMPARE(rows.row(take).quotedAsk, QString());
+    }
+
+    void audioPendingFailsEvenWithText() {
+        HistoryTake take = takeAt(kToday, 9, 0);
+        take.capture = HistoryCapture::AudioPending;
+        take.status = HistoryStatus::Done;
+        take.formattedText = u"Still here"_s;
+        const HistoryRow row = HistoryRows(kToday).row(take);
+        QCOMPARE(row.rowText, u"Still here"_s);
+        QCOMPARE(row.badge, HistoryBadge::Failed);
+        QCOMPARE(row.failedLine, u"Kivi couldn’t finish this take, and no audio was kept to try again."_s);
+    }
+
     void heyKiviRowUsesTheReply() {
         HistoryTake take = takeAt(kToday, 10, 0);
         take.kind = HistoryKind::HeyKivi;
