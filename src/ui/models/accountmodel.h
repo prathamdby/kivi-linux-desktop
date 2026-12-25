@@ -17,7 +17,7 @@ class AccountModel : public Model {
 public:
     explicit AccountModel(kivi::ipc::Client &client, QObject *parent = nullptr);
 
-    bool signedIn() const { return m_signedIn; }
+    bool signedIn() const { return Model::signedIn(); }
     QString email() const { return m_email; }
     QString name() const { return m_name; }
     QString pendingEmail() const { return m_pendingEmail; }
@@ -39,7 +39,6 @@ private:
     void applyState(const QJsonObject &state);
     void command(const QString &name, const QJsonObject &params = {});
 
-    bool m_signedIn = false;
     QString m_email;
     QString m_name;
     QString m_pendingEmail;

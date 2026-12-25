@@ -1051,6 +1051,157 @@ private slots:
         QCOMPARE(models.shortcutsModel()->error(), QString());
         QCOMPARE(models.clipboardModel()->error(), QString());
     }
+
+    void signOutClearsLoadedAccountData() {
+        Service service;
+        QVERIFY(service.ready);
+        kivi::ui::Models models(service.client);
+        service.publish(QStringLiteral("state"), state(true));
+        QTRY_VERIFY(models.accountModel()->signedIn());
+
+        service.publish(QStringLiteral("usage"),
+                        QJsonObject{{QStringLiteral("loaded"), true},
+                                    {QStringLiteral("plan"), QStringLiteral("pro")},
+                                    {QStringLiteral("usageText"), QStringLiteral("12 words")}});
+        service.publish(QStringLiteral("clipboard"),
+                        QJsonObject{{QStringLiteral("rows"),
+                                     QJsonArray{QJsonObject{{QStringLiteral("text"), QStringLiteral("secret")}}}},
+                                    {QStringLiteral("count"), 1},
+                                    {QStringLiteral("enabled"), true},
+                                    {QStringLiteral("owner"), QStringLiteral("user-1")},
+                                    {QStringLiteral("error"), QStringLiteral("clip error")},
+                                    {QStringLiteral("loading"), true}});
+        service.publish(QStringLiteral("privacy"),
+                        QJsonObject{{QStringLiteral("loaded"), true},
+                                    {QStringLiteral("loading"), true},
+                                    {QStringLiteral("error"), QStringLiteral("privacy error")},
+                                    {QStringLiteral("state"),
+                                     QJsonObject{{QStringLiteral("orgName"), QStringLiteral("Northwind")}}}});
+        service.publish(QStringLiteral("styles"),
+                        QJsonObject{{QStringLiteral("loaded"), true},
+                                    {QStringLiteral("loading"), true},
+                                    {QStringLiteral("error"), QStringLiteral("styles error")},
+                                    {QStringLiteral("undoResetBundleId"), QStringLiteral("firefox")},
+                                    {QStringLiteral("undoResetAvailable"), true},
+                                    {QStringLiteral("snapshot"), sampleSnapshot()}});
+        service.publish(QStringLiteral("memory"),
+                        QJsonObject{{QStringLiteral("loading"), true},
+                                    {QStringLiteral("error"), QStringLiteral("memory error")}});
+        service.publish(QStringLiteral("shortcuts"),
+                        QJsonObject{{QStringLiteral("loading"), true},
+                                    {QStringLiteral("error"), QStringLiteral("shortcut error")},
+                                    {QStringLiteral("shortcuts"),
+                                     QJsonArray{QJsonObject{{QStringLiteral("trigger"), QStringLiteral("brb")}}}}});
+        QTRY_COMPARE(models.usageModel()->planUsage().value(QStringLiteral("plan")).toString(),
+                     QStringLiteral("pro"));
+        QTRY_COMPARE(models.clipboardModel()->owner(), QStringLiteral("user-1"));
+        QTRY_COMPARE(models.privacyModel()->orgName(), QStringLiteral("Northwind"));
+        QTRY_VERIFY(models.stylesModel()->undoResetAvailable());
+        QTRY_VERIFY(!models.stylesModel()->personas().isEmpty());
+        QTRY_COMPARE(models.dictionaryModel()->error(), QStringLiteral("memory error"));
+        QTRY_VERIFY(models.dictionaryModel()->loading());
+        QTRY_COMPARE(models.shortcutsModel()->error(), QStringLiteral("shortcut error"));
+        QTRY_VERIFY(models.shortcutsModel()->loading());
+
+        service.publish(QStringLiteral("state"), state(false));
+        QTRY_VERIFY(!models.accountModel()->signedIn());
+        QVERIFY(models.usageModel()->planUsage().isEmpty());
+        QVERIFY(models.clipboardModel()->rows().isEmpty());
+        QCOMPARE(models.clipboardModel()->count(), 0);
+        QVERIFY(!models.clipboardModel()->enabled());
+        QVERIFY(models.clipboardModel()->owner().isEmpty());
+        QVERIFY(models.clipboardModel()->error().isEmpty());
+        QVERIFY(!models.clipboardModel()->loading());
+        QVERIFY(!models.privacyModel()->loading());
+        QVERIFY(models.privacyModel()->error().isEmpty());
+        QCOMPARE(models.privacyModel()->orgName(), QStringLiteral("Northwind"));
+        QVERIFY(!models.stylesModel()->loading());
+        QVERIFY(models.stylesModel()->error().isEmpty());
+        QVERIFY(!models.stylesModel()->undoResetAvailable());
+        QVERIFY(models.stylesModel()->undoResetBundleId().isEmpty());
+        QVERIFY(!models.stylesModel()->personas().isEmpty());
+        QCOMPARE(models.dictionaryModel()->error(), QStringLiteral("memory error"));
+        QVERIFY(models.dictionaryModel()->loading());
+        QCOMPARE(models.memoryModel()->error(), QStringLiteral("memory error"));
+        QVERIFY(models.memoryModel()->loading());
+        QCOMPARE(models.shortcutsModel()->error(), QStringLiteral("shortcut error"));
+        QVERIFY(models.shortcutsModel()->loading());
+        QCOMPARE(models.shortcutsModel()->items().size(), 1);
+    }
+
+    void signOutDropsRepliesStillInFlight() {
+        Service service;
+        QVERIFY(service.ready);
+        kivi::ui::Models models(service.client);
+        service.publish(QStringLiteral("state"), state(true));
+        QTRY_VERIFY(models.accountModel()->signedIn());
+
+        service.handler = [&](const QString &command, const QJsonObject &, Reply reply) {
+            if (command == QLatin1String("usage_get") || command == QLatin1String("clipboard_get")
+                || command == QLatin1String("privacy_get") || command == QLatin1String("styles_get")
+                || command == QLatin1String("memory_get") || command == QLatin1String("shortcuts_list")) {
+                service.hold(std::move(reply), false, {}, QStringLiteral("late"));
+                return true;
+            }
+            return false;
+        };
+        models.usageModel()->refresh();
+        models.clipboardModel()->refresh();
+        models.privacyModel()->refresh();
+        models.stylesModel()->refresh();
+        models.dictionaryModel()->refresh();
+        models.memoryModel()->refresh();
+        models.shortcutsModel()->refresh();
+        QTRY_COMPARE(service.held.size(), 7);
+
+        service.publish(QStringLiteral("state"), state(false));
+        QTRY_VERIFY(!models.accountModel()->signedIn());
+        QSignalSpy arrived(&service.client, &kivi::ipc::Client::event);
+        const int before = arrived.count();
+        service.releaseAll();
+        service.publish(QStringLiteral("state"), state(false));
+        QTRY_VERIFY(arrived.count() > before);
+        QVERIFY(models.usageModel()->planUsage().isEmpty());
+        QCOMPARE(models.clipboardModel()->error(), QString());
+        QCOMPARE(models.privacyModel()->error(), QString());
+        QCOMPARE(models.stylesModel()->error(), QString());
+        QCOMPARE(models.dictionaryModel()->error(), QString());
+        QCOMPARE(models.memoryModel()->error(), QString());
+        QCOMPARE(models.shortcutsModel()->error(), QString());
+    }
+
+    void refusedSettingReturnsToTheLastReportedValue() {
+        Service service;
+        QVERIFY(service.ready);
+        kivi::ui::Models models(service.client);
+        auto *settings = models.settingsModel();
+        service.publish(QStringLiteral("state"),
+                        stateWithSettings({{QStringLiteral("languageHint"), QStringLiteral("en")}}));
+        QTRY_COMPARE(settings->languageHint(), QStringLiteral("en"));
+
+        service.handler = [&](const QString &command, const QJsonObject &, Reply reply) {
+            if (command == QLatin1String("settings_set"))
+                return replyFail(reply, QStringLiteral("Could not save settings."));
+            return replyOk(reply);
+        };
+        settings->setLanguageHint(QStringLiteral("hi"));
+        QTRY_COMPARE(settings->languageHint(), QStringLiteral("en"));
+        QTRY_COMPARE(models.serviceLink()->error(), QStringLiteral("Could not save settings."));
+    }
+
+    void signedOutPageRefreshEmitsOnce() {
+        Service service;
+        QVERIFY(service.ready);
+        kivi::ui::Models models(service.client);
+        service.publish(QStringLiteral("state"), state(false));
+        QTRY_VERIFY(!models.accountModel()->signedIn());
+        QSignalSpy privacy(models.privacyModel(), &kivi::ui::PrivacyModel::changed);
+        QSignalSpy styles(models.stylesModel(), &kivi::ui::StylesModel::changed);
+        models.privacyModel()->refresh();
+        models.stylesModel()->refresh();
+        QCOMPARE(privacy.count(), 1);
+        QCOMPARE(styles.count(), 1);
+    }
 };
 
 QTEST_MAIN(WindowModelTests)

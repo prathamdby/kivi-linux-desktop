@@ -4,18 +4,26 @@
 
 namespace kivi::ui {
 
-PrivacyModel::PrivacyModel(kivi::ipc::Client &client, QObject *parent) : Model(client, parent) {
+PrivacyModel::PrivacyModel(kivi::ipc::Client &client, QObject *parent)
+    : AccountPage(client, tr("Sign in to manage privacy and data."), true, parent) {
     connect(&client, &kivi::ipc::Client::event, this, [this](const QString &topic, const QJsonObject &payload) {
         if (topic == QLatin1String("privacy"))
             applyEvent(unwrapEvent(payload));
     });
 }
 
+void PrivacyModel::clearAccountData() {
+    setLoading(false);
+    setError(QString());
+}
+
 void PrivacyModel::refresh() {
-    m_error.clear();
-    if (unavailable(m_error)) {
+    setError(QString());
+    QString offline;
+    if (unavailable(offline)) {
         m_loaded = false;
-        m_loading = false;
+        setLoading(false);
+        setError(offline);
         emit changed();
         return;
     }
@@ -24,101 +32,76 @@ void PrivacyModel::refresh() {
                                {QStringLiteral("loaded"), false},
                                {QStringLiteral("loading"), false},
                                {QStringLiteral("error"), QString()}});
-        emit changed();
         return;
     }
-    m_loading = true;
+    setLoading(true);
     emit changed();
     request(QStringLiteral("privacy_get"), {}, [this](bool ok, const QJsonObject &, const Message &error) {
-        if (ok)
-            return;
-        m_loading = false;
-        m_error = error.raw;
-        emit changed();
+        noteReply(ok, error);
     });
 }
 
 void PrivacyModel::setDataRetention(bool enabled) {
     if (!client()->connected() || !signedIn()) {
-        prepareMutation();
+        beginChange();
         return;
     }
     m_dataRetentionEnabled = enabled;
     m_zdrActive = m_orgEnforceZdr || (m_orgTrainingOptOut && !enabled);
-    if (!prepareMutation())
+    if (!beginChange())
         return;
     mutation(QStringLiteral("privacy_set_retention"), {{QStringLiteral("enabled"), enabled}});
 }
 
 void PrivacyModel::scheduleDeletion() {
-    if (!prepareMutation())
+    if (!beginChange())
         return;
     mutation(QStringLiteral("privacy_schedule_deletion"));
 }
 
 void PrivacyModel::cancelDeletion() {
-    if (!prepareMutation())
+    if (!beginChange())
         return;
     mutation(QStringLiteral("privacy_cancel_deletion"));
 }
 
 void PrivacyModel::setOrgTrainingOptOut(bool enabled) {
     if (!client()->connected() || !signedIn()) {
-        prepareMutation();
+        beginChange();
         return;
     }
     m_orgTrainingOptOut = enabled;
     m_zdrActive = m_orgEnforceZdr || (enabled && !m_dataRetentionEnabled);
-    if (!prepareMutation())
+    if (!beginChange())
         return;
     mutation(QStringLiteral("privacy_set_org_policy"), {{QStringLiteral("privacyMode"), enabled}});
 }
 
 void PrivacyModel::setOrgEnforceZdr(bool enabled) {
     if (!client()->connected() || !signedIn()) {
-        prepareMutation();
+        beginChange();
         return;
     }
     m_orgEnforceZdr = enabled;
     if (enabled)
         m_dataRetentionEnabled = false;
     m_zdrActive = enabled || (m_orgTrainingOptOut && !m_dataRetentionEnabled);
-    if (!prepareMutation())
+    if (!beginChange())
         return;
     mutation(QStringLiteral("privacy_set_org_policy"), {{QStringLiteral("enforceZdr"), enabled}});
 }
 
-bool PrivacyModel::prepareMutation() {
-    m_error.clear();
-    if (unavailable(m_error)) {
-        emit changed();
-        return false;
-    }
-    if (!signedIn()) {
-        m_error = tr("Sign in to manage privacy and data.");
-        emit changed();
-        return false;
-    }
-    m_loading = true;
-    emit changed();
-    return true;
-}
-
 void PrivacyModel::mutation(const QString &command, const QJsonObject &params) {
     request(command, params, [this](bool ok, const QJsonObject &, const Message &error) {
-        if (ok)
-            return;
-        m_loading = false;
-        m_error = error.raw;
-        emit changed();
+        noteReply(ok, error);
     });
 }
 
 void PrivacyModel::applyEvent(const QJsonObject &payload) {
     const QJsonObject state = payload.value(QStringLiteral("state")).toObject();
     m_loaded = payload.value(QStringLiteral("loaded")).toBool(false);
-    m_loading = payload.value(QStringLiteral("loading")).toBool(false);
-    m_error = errorText(payload);
+    setLoading(payload.value(QStringLiteral("loading")).toBool(false));
+    setError(errorText(payload));
     m_privacyMode = state.value(QStringLiteral("privacyMode")).toBool(false);
     m_dataRetentionEnabled = state.value(QStringLiteral("dataRetentionEnabled")).toBool(true);
     m_zdrActive = state.value(QStringLiteral("zdrActive")).toBool(false);

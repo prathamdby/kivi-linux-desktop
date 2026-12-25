@@ -5,6 +5,7 @@
 #include "core/trigger.h"
 
 #include <QJsonObject>
+#include <QPointer>
 
 namespace kivi::ui {
 
@@ -16,6 +17,7 @@ SettingsModel::SettingsModel(kivi::ipc::Client &client, QObject *parent) : Model
 }
 
 void SettingsModel::applyState(const QJsonObject &state) {
+    m_reported = state;
     const QJsonObject settings = state.value(QStringLiteral("settings")).toObject();
     m_languageHint = settings.value(QStringLiteral("languageHint")).toString();
     m_stylePreset = settings.value(QStringLiteral("stylePreset")).toString();
@@ -52,7 +54,13 @@ void SettingsModel::sendSetting(const QString &key, const QJsonValue &value) {
     request(QStringLiteral("settings_set"), {{QStringLiteral("settings"), QJsonObject{{key, value}}}},
             [this](bool ok, const QJsonObject &result, const Message &error) {
                 if (!ok) {
-                    reportNotice(error.raw);
+                    const QString text = error.raw;
+                    const bool connected = client()->connected();
+                    const QJsonObject reported = m_reported;
+                    QPointer<SettingsModel> alive(this);
+                    reportNotice(text);
+                    if (alive && connected)
+                        alive->applyState(reported);
                     return;
                 }
                 if (result.contains(QStringLiteral("settings")))
@@ -249,13 +257,19 @@ void SettingsModel::setInputDevice(const QString &device) {
 }
 
 void SettingsModel::refreshAudioDevices() {
+    m_deviceQuery = std::make_unique<QObject>();
+    listAudioInputDevices(m_deviceQuery.get(), [this](std::optional<QList<AudioInputDevice>> inputs) {
+        applyAudioDevices(std::move(inputs));
+    });
+}
+
+void SettingsModel::applyAudioDevices(std::optional<QList<AudioInputDevice>> inputs) {
     QVariantList devices;
     devices.append(QVariantMap{
         {QStringLiteral("name"), QString()},
         {QStringLiteral("label"), tr("System default")},
     });
     bool selectedFound = m_inputDevice.isEmpty();
-    const std::optional<QList<AudioInputDevice>> inputs = listAudioInputDevices();
     m_audioDevicesFailed = !inputs.has_value();
     for (const AudioInputDevice &device : inputs.value_or(QList<AudioInputDevice>())) {
         devices.append(QVariantMap{
@@ -271,7 +285,7 @@ void SettingsModel::refreshAudioDevices() {
             {QStringLiteral("label"), m_inputDevice},
         });
     }
-    m_audioDevices = devices;
+    m_audioDevices = std::move(devices);
     emit changed();
 }
 

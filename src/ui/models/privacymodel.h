@@ -1,14 +1,12 @@
 #pragma once
 
-#include "ui/models/model.h"
+#include "ui/models/accountpage.h"
 
 namespace kivi::ui {
 
-class PrivacyModel : public Model {
+class PrivacyModel : public AccountPage {
     Q_OBJECT
     Q_PROPERTY(bool loaded READ loaded NOTIFY changed)
-    Q_PROPERTY(bool loading READ loading NOTIFY changed)
-    Q_PROPERTY(QString error READ error NOTIFY changed)
     Q_PROPERTY(QString localWarning READ localWarning NOTIFY changed)
     Q_PROPERTY(bool mode READ mode NOTIFY changed)
     Q_PROPERTY(bool dataRetentionEnabled READ dataRetentionEnabled NOTIFY changed)
@@ -28,8 +26,6 @@ public:
     explicit PrivacyModel(kivi::ipc::Client &client, QObject *parent = nullptr);
 
     bool loaded() const { return m_loaded; }
-    bool loading() const { return m_loading; }
-    QString error() const { return m_error; }
     QString localWarning() const { return m_localWarning; }
     bool mode() const { return m_privacyMode; }
     bool dataRetentionEnabled() const { return m_dataRetentionEnabled; }
@@ -52,17 +48,14 @@ public:
     Q_INVOKABLE void setOrgTrainingOptOut(bool enabled);
     Q_INVOKABLE void setOrgEnforceZdr(bool enabled);
 
-signals:
-    void changed();
+protected:
+    void clearAccountData() override;
 
 private:
     void applyEvent(const QJsonObject &payload);
-    bool prepareMutation();
     void mutation(const QString &command, const QJsonObject &params = {});
 
     bool m_loaded = false;
-    bool m_loading = false;
-    QString m_error;
     QString m_localWarning;
     bool m_privacyMode = false;
     bool m_dataRetentionEnabled = true;

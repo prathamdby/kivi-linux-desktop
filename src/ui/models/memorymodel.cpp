@@ -6,91 +6,72 @@
 
 namespace kivi::ui {
 
-MemoryModel::MemoryModel(kivi::ipc::Client &client, QObject *parent) : Model(client, parent) {
+MemoryModel::MemoryModel(kivi::ipc::Client &client, QObject *parent)
+    : AccountPage(client, tr("Sign in to manage memory."), true, parent) {
     connect(&client, &kivi::ipc::Client::event, this, [this](const QString &topic, const QJsonObject &payload) {
         if (topic == QLatin1String("memory"))
             applyEvent(unwrapEvent(payload));
     });
 }
 
+void MemoryModel::clearAccountData() {}
+
 void MemoryModel::applyEvent(const QJsonObject &payload) {
     const QJsonObject forest = payload.value(QStringLiteral("forest")).toObject();
     m_items = memoryRows(forest);
     m_tombstones = tombstoneRows(forest);
-    m_loading = payload.value(QStringLiteral("loading")).toBool(false);
+    setLoading(payload.value(QStringLiteral("loading")).toBool(false));
     m_loaded = payload.value(QStringLiteral("loaded")).toBool(false);
-    m_error = errorText(payload);
+    setError(errorText(payload));
     emit changed();
 }
 
 void MemoryModel::refresh() {
-    m_error.clear();
+    setError(QString());
     if (!signedIn()) {
         m_items.clear();
         m_tombstones.clear();
-        m_loading = false;
+        setLoading(false);
         m_loaded = false;
         emit changed();
         return;
     }
-    if (unavailable(m_error)) {
-        m_loading = false;
+    QString offline;
+    if (unavailable(offline)) {
+        setError(offline);
+        setLoading(false);
         emit changed();
         return;
     }
-    m_loading = true;
+    setLoading(true);
     emit changed();
     request(QStringLiteral("memory_get"), {}, [this](bool ok, const QJsonObject &, const Message &error) {
-        if (ok)
-            return;
-        m_loading = false;
-        m_error = error.raw;
-        emit changed();
+        noteReply(ok, error);
     });
 }
 
 void MemoryModel::forget(const QString &itemId) {
-    if (!prepareMutation())
+    if (!beginChange())
         return;
     mutation(QStringLiteral("memory_delete"), {{QStringLiteral("itemId"), itemId}});
 }
 
 void MemoryModel::setLearning(const QString &itemId, bool enabled) {
-    if (!prepareMutation())
+    if (!beginChange())
         return;
     mutation(QStringLiteral("memory_set_learning"),
              {{QStringLiteral("itemId"), itemId}, {QStringLiteral("learningEnabled"), enabled}});
 }
 
 void MemoryModel::restore(const QString &itemId) {
-    if (!prepareMutation())
+    if (!beginChange())
         return;
     mutation(QStringLiteral("memory_restore"), {{QStringLiteral("itemId"), itemId}});
 }
 
-bool MemoryModel::prepareMutation() {
-    m_error.clear();
-    if (unavailable(m_error)) {
-        emit changed();
-        return false;
-    }
-    if (!signedIn()) {
-        m_error = tr("Sign in to manage memory.");
-        emit changed();
-        return false;
-    }
-    m_loading = true;
-    emit changed();
-    return true;
-}
-
 void MemoryModel::mutation(const QString &command, const QJsonObject &params) {
     request(command, params, [this](bool ok, const QJsonObject &, const Message &error) {
-        if (ok)
-            return;
-        m_loading = false;
-        m_error = error.raw;
-        emit changed();
+        noteReply(ok, error);
     });
 }
 

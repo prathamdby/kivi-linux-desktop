@@ -48,7 +48,7 @@ void AccountModel::command(const QString &name, const QJsonObject &params) {
 }
 
 void AccountModel::applyState(const QJsonObject &state) {
-    m_signedIn = state.value(QStringLiteral("signedIn")).toBool();
+    noteSignedIn(state.value(QStringLiteral("signedIn")).toBool());
     m_email = state.value(QStringLiteral("email")).toString();
     m_name = state.value(QStringLiteral("name")).toString();
     m_pendingEmail = state.value(QStringLiteral("pendingEmail")).toString();

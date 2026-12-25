@@ -20,6 +20,9 @@ public:
 signals:
     void changed();
 
+protected:
+    void signedOut() override;
+
 private:
     void applyUsage(const QJsonObject &payload);
 

@@ -514,30 +514,32 @@ void Backend::setClipboardHistory(bool on) {
 }
 
 void Backend::refreshAudioDevices() {
-    QVariantList devices;
-    devices.append(QVariantMap{
-        {QStringLiteral("name"), QString()},
-        {QStringLiteral("label"), tr("System default")},
+    m_audioDeviceQuery = std::make_unique<QObject>();
+    listAudioInputDevices(m_audioDeviceQuery.get(), [this](std::optional<QList<AudioInputDevice>> inputs) {
+        QVariantList devices;
+        devices.append(QVariantMap{
+            {QStringLiteral("name"), QString()},
+            {QStringLiteral("label"), tr("System default")},
+        });
+        bool selectedFound = m_inputDevice.isEmpty();
+        m_audioDevicesFailed = !inputs.has_value();
+        for (const AudioInputDevice &device : inputs.value_or(QList<AudioInputDevice>())) {
+            devices.append(QVariantMap{
+                {QStringLiteral("name"), device.name},
+                {QStringLiteral("label"), device.description.isEmpty() ? device.name : device.description},
+            });
+            if (device.name == m_inputDevice)
+                selectedFound = true;
+        }
+        if (!selectedFound) {
+            devices.append(QVariantMap{
+                {QStringLiteral("name"), m_inputDevice},
+                {QStringLiteral("label"), m_inputDevice},
+            });
+        }
+        m_audioDevices = devices;
+        emit audioDevicesChanged();
     });
-    bool selectedFound = m_inputDevice.isEmpty();
-    const std::optional<QList<AudioInputDevice>> inputs = listAudioInputDevices();
-    m_audioDevicesFailed = !inputs.has_value();
-    for (const AudioInputDevice &device : inputs.value_or(QList<AudioInputDevice>())) {
-        devices.append(QVariantMap{
-            {QStringLiteral("name"), device.name},
-            {QStringLiteral("label"), device.description.isEmpty() ? device.name : device.description},
-        });
-        if (device.name == m_inputDevice)
-            selectedFound = true;
-    }
-    if (!selectedFound) {
-        devices.append(QVariantMap{
-            {QStringLiteral("name"), m_inputDevice},
-            {QStringLiteral("label"), m_inputDevice},
-        });
-    }
-    m_audioDevices = devices;
-    emit audioDevicesChanged();
 }
 
 void Backend::setIncognito(bool on) {
