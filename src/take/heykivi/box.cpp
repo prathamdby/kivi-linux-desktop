@@ -42,7 +42,6 @@ QVariantMap boxMap(const BoxView &view, const Conversation &conversation, const 
     presentation.expanded = view.expanded;
     presentation.busy = status.busy;
     presentation.error = view.error;
-    presentation.answerKey = status.answerKey;
     presentation.undo = status.undo;
     const Turn *turn = plain ? nullptr : view.selectedTurn(conversation);
     const bool pending = turn && turn == conversation.pendingTurn();

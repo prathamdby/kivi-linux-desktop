@@ -28,7 +28,6 @@ struct BoxStatus {
     bool requesting = false; // waiting for Kivi
     bool writing = false;    // typing into another app
     bool restored = false;   // the conversation was read back from disk
-    QString answerKey;
     UndoOffer undo;
 };
 

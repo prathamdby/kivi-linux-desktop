@@ -17,7 +17,6 @@ struct Presentation {
     bool expanded = false;
     bool busy = false;
     QString error;
-    QString answerKey;
     UndoOffer undo;
 };
 

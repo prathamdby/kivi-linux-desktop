@@ -41,7 +41,6 @@ public:
 
     void setScreenContext(bool on) { m_screenContext = on; }
     void setIncognito(bool on) { m_kept.setIncognito(on); }
-    void setAnswerKey(const QString &key);
 
     void keyDown();
     void keyUp();
@@ -117,7 +116,7 @@ private:
 
     QElapsedTimer m_press;
     QTimer m_editHint, m_boxLinger;
-    QString m_hint, m_answerKey;
+    QString m_hint;
     bool m_screenContext = false;
 };
 

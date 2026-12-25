@@ -42,11 +42,6 @@ Controller::Controller(DesktopPort &desktop, AccountPort &account, const QString
 
 Controller::~Controller() = default;
 
-void Controller::setAnswerKey(const QString &key) {
-    m_answerKey = key;
-    emit changed();
-}
-
 void Controller::keyDown() {
     if (m_stage == Stage::Writing || m_stage == Stage::Requesting || m_stage == Stage::Transcribing
         || m_undo.running())
@@ -475,7 +470,6 @@ QVariantMap Controller::box() const {
     status.requesting = m_stage == Stage::Requesting;
     status.writing = m_stage == Stage::Writing || m_undo.running();
     status.restored = m_kept.isRestored();
-    status.answerKey = m_answerKey;
     status.undo = m_undo.offer();
     return boxMap(m_view, m_kept.value(), status);
 }
