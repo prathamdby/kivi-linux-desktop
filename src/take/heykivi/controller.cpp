@@ -38,8 +38,8 @@ bool caretKnown(const FieldState &field) {
 } // namespace
 
 Controller::Controller(DesktopPort &desktop, AccountPort &account, const QString &storePath,
-                       const QByteArray &storeKey, const Kivi::Timings &timings, QObject *parent)
-    : QObject(parent), m_desktop(desktop), m_account(account), m_store(storePath, storeKey), m_timings(timings) {
+                       const QByteArray &storeKey, const Waits &waits, QObject *parent)
+    : QObject(parent), m_desktop(desktop), m_account(account), m_store(storePath, storeKey), m_waits(waits) {
     m_requestTimeout.setSingleShot(true);
     connect(&m_requestTimeout, &QTimer::timeout, this, [this] {
         ++m_generation;
@@ -48,7 +48,7 @@ Controller::Controller(DesktopPort &desktop, AccountPort &account, const QString
     m_undoLinger.setSingleShot(true);
     connect(&m_undoLinger, &QTimer::timeout, this, [this] {
         if (m_hovered)
-            m_undoLinger.start(m_timings.heyKivi.undoLinger);
+            m_undoLinger.start(m_waits.undoLinger);
         else
             closeBox();
     });
@@ -67,16 +67,18 @@ void Controller::keyDown() {
         return;
     }
     startListening();
-    if (m_conversation.pendingTurn() && !m_closed)
+    if (m_conversation.pendingTurn() && !m_closed) {
+        setHint(tr("answer kivi"));
         retarget([] {});
-    else
-        resolveTarget([this](const Target &target) { targetResolved(target); });
+    } else {
+        resolveTarget(false, [this](const Target &target) { targetResolved(target); });
+    }
 }
 
 void Controller::keyUp() {
     if (m_phase != Phase::Listening || m_latched)
         return;
-    if (m_held.elapsed() >= m_timings.heyKivi.holdToSubmit) {
+    if (m_held.elapsed() >= m_waits.holdToSubmit) {
         finishListening();
         return;
     }
@@ -115,9 +117,8 @@ void Controller::retarget(std::function<void()> then) {
         then();
         return;
     }
-    resolveTarget([this, then](const Target &target) {
-        if (target.kind == QLatin1String("active_host_selection")
-            || target.kind == QLatin1String("last_kivi_paste"))
+    resolveTarget(true, [this, then](const Target &target) {
+        if (target.kind == QLatin1String("active_host_selection"))
             m_target = target;
         m_resolved = true;
         if (!m_waiting.isEmpty())
@@ -135,17 +136,18 @@ void Controller::targetResolved(const Target &target) {
         return;
     }
     setHint(target.label);
-    QTimer::singleShot(m_timings.heyKivi.editHint, this, [this, generation = m_generation] {
+    QTimer::singleShot(m_waits.editHint, this, [this, generation = m_generation] {
         if (generation == m_generation && m_phase == Phase::Listening && !m_latched)
             setHint(tr("say your edit, then tap"));
     });
 }
 
-void Controller::resolveTarget(std::function<void(Target)> done) {
-    m_desktop.focusedWindow(this, [this, done, generation = m_generation](std::optional<FocusedWindow> window) {
+void Controller::resolveTarget(bool answering, std::function<void(Target)> done) {
+    m_desktop.focusedWindow(this, [this, answering, done, generation = m_generation](std::optional<FocusedWindow> window) {
         if (generation != m_generation)
             return;
         Target target;
+        target.answering = answering;
         if (!window || m_desktop.isKivi(*window)) {
             finishTarget(target, {}, done);
             return;
@@ -157,43 +159,80 @@ void Controller::resolveTarget(std::function<void(Target)> done) {
 
 void Controller::inspectField(Target target, const FocusedWindow &window, std::function<void(Target)> done) {
     m_desktop.focusedField(window, this, [this, target, window, done, generation = m_generation](
-                                             const FieldState &field) mutable {
+                                             const FieldState &field) {
         if (generation != m_generation)
             return;
-        target.fieldId = field.id;
-        if (field.secure) {
-            target.secure = true;
-            finishTarget(target, field, done);
+        const bool silentEditor = !field.answered && !m_desktop.isTerminal(window)
+                                  && surfaceOf(window.appId, window.title) == Surface::CodeEditor;
+        if (!silentEditor) {
+            takeField(target, field, done);
             return;
         }
-        if (m_screenContext && !field.wire.isEmpty())
-            target.screen = QJsonObject{{"focused_field", field.wire}};
-        if (!field.selection.isEmpty()) {
-            takeSelection(target, field, field.selection, false, done);
-            return;
-        }
-        const bool code = surfaceOf(window.appId, window.title) == Surface::CodeEditor;
-        const bool emptyField = field.answered && field.editable && field.value && field.value->isEmpty();
-        const bool probe = !field.terminal && !m_desktop.isTerminal(window)
-                           && (code ? field.answered && field.editable : !emptyField);
-        if (!probe) {
-            tryLastDictation(target, field, done);
-            return;
-        }
-        m_desktop.copyProbe(window, this, [this, target, field, code, done, generation](const CopyProbe &copy) mutable {
+        QTimer::singleShot(m_waits.editorWarmup, this, [this, target, window, done, generation] {
             if (generation != m_generation)
                 return;
-            const bool wholeLine = code && copy.text.endsWith('\n');
-            if (copy.outcome == CopyProbe::Text && !copy.text.isEmpty() && !wholeLine) {
-                takeSelection(target, field, copy.text, true, done);
+            m_desktop.focusedField(window, this, [this, target, done, generation](const FieldState &field) {
+                if (generation == m_generation)
+                    takeField(target, field, done);
+            });
+        });
+    });
+}
+
+void Controller::takeField(Target target, const FieldState &field, std::function<void(Target)> done) {
+    const FocusedWindow window = *target.window;
+    target.fieldId = field.id;
+    if (field.secure) {
+        target.secure = true;
+        finishTarget(target, field, done);
+        return;
+    }
+    if (m_screenContext && !field.wire.isEmpty()) {
+        QJsonObject wire = field.wire;
+        if (field.value && field.value->isEmpty())
+            wire.insert("value", QString());
+        target.screen = QJsonObject{{"focused_field", wire}};
+    }
+    if (!field.selection.isEmpty()) {
+        takeSelection(target, field, field.selection, false, done);
+        return;
+    }
+    const bool code = surfaceOf(window.appId, window.title) == Surface::CodeEditor;
+    const bool emptyField = field.answered && field.editable && field.value && field.value->isEmpty();
+    const bool probe = !field.terminal && !m_desktop.isTerminal(window)
+                       && (code ? field.answered && field.editable
+                                : !emptyField || isGoogleDocs(window.appId, window.title));
+    if (probe)
+        probeCopy(target, field, true, done);
+    else
+        tryLastDictation(target, field, done);
+}
+
+void Controller::probeCopy(Target target, const FieldState &field, bool retry, std::function<void(Target)> done) {
+    const FocusedWindow window = *target.window;
+    m_desktop.copyProbe(window, this, [this, target, field, window, retry, done,
+                                       generation = m_generation](const CopyProbe &copy) mutable {
+        if (generation != m_generation)
+            return;
+        const Surface surface = surfaceOf(window.appId, window.title);
+        if (copy.outcome == CopyProbe::Unknown) {
+            if (retry && surface != Surface::Spreadsheet) {
+                probeCopy(target, field, false, done);
                 return;
             }
-            if (copy.outcome == CopyProbe::Unknown) {
-                target.unreadSelection = true;
-                target.refuseRewrite = Keep::CouldNotPut;
-            }
+            target.unreadSelection = true;
+            refuseTarget(target, field, Keep::CouldNotPut, done);
+            return;
+        }
+        const bool wholeLine = surface == Surface::CodeEditor && copy.text.endsWith('\n');
+        const bool elsewhere = surface == Surface::Plain && isBrowser(window.appId)
+                               && !isGoogleDocs(window.appId, window.title) && caretKnown(field)
+                               && field.value && field.value->size() < kUndoFieldLimit
+                               && !field.value->contains(copy.text);
+        if (copy.outcome == CopyProbe::Text && !copy.text.isEmpty() && !wholeLine && !elsewhere)
+            takeSelection(target, field, copy.text, true, done);
+        else
             tryLastDictation(target, field, done);
-        });
     });
 }
 
@@ -221,7 +260,11 @@ void Controller::tryLastDictation(Target target, const FieldState &field, std::f
     const bool terminal = field.terminal || m_desktop.isTerminal(window);
     const bool code = surfaceOf(window.appId, window.title) == Surface::CodeEditor;
     const auto last = m_dictations.find(window.appId, QDateTime::currentMSecsSinceEpoch());
-    if (!shownText().isEmpty() || terminal || !last || (code && !(field.answered && field.editable))) {
+    if (target.answering) {
+        finishTarget(target, field, done);
+        return;
+    }
+    if (terminal || !last || (code && !(field.answered && field.editable))) {
         writingHere(target, field, done);
         return;
     }
@@ -230,7 +273,7 @@ void Controller::tryLastDictation(Target target, const FieldState &field, std::f
     rewrite.label = tr("Editing last dictation");
     rewrite.text = last->pasted;
 
-    const bool readable = field.answered && field.value && !field.id.isEmpty() && field.id == last->fieldId;
+    const bool readable = field.answered && field.value && !field.id.isEmpty();
     if (!readable) {
         rewrite.editable = field.editable;
         rewrite.canReplace = false;
@@ -239,13 +282,19 @@ void Controller::tryLastDictation(Target target, const FieldState &field, std::f
         return;
     }
     const QString value = *field.value;
-    qsizetype at = value.lastIndexOf(last->pasted);
-    if (at >= 0 && value != last->valueAfter && value.indexOf(last->pasted) != at)
-        at = -1;
-    auto abandon = [this, target, field, window, done]() mutable {
+    const bool verified = !last->fieldId.isEmpty();
+    if (value.trimmed().isEmpty() || (verified && (field.id != last->fieldId || value != last->valueAfter))
+        || (!verified && surfaceOf(window.appId, window.title) == Surface::Canvas)) {
         m_dictations.forget(window.appId);
-        target.refuseRewrite = Keep::TextChanged;
         writingHere(target, field, done);
+        return;
+    }
+    qsizetype at = value.lastIndexOf(last->pasted);
+    if (!verified && at >= 0 && value.indexOf(last->pasted) != at)
+        at = -1;
+    const auto abandon = [this, target, field, window, done]() {
+        m_dictations.forget(window.appId);
+        refuseTarget(target, field, Keep::CouldNotPut, done);
     };
     if (at < 0 || !field.editable) {
         abandon();
@@ -284,6 +333,12 @@ void Controller::tryLastDictation(Target target, const FieldState &field, std::f
     });
 }
 
+void Controller::refuseTarget(Target target, const FieldState &field, Keep keep,
+                              std::function<void(Target)> done) {
+    target.refuseRewrite = keep;
+    finishTarget(target, field, done);
+}
+
 void Controller::writingHere(Target target, const FieldState &field, std::function<void(Target)> done) {
     const FocusedWindow &window = *target.window;
     if (field.terminal || m_desktop.isTerminal(window)) {
@@ -303,17 +358,16 @@ void Controller::writingHere(Target target, const FieldState &field, std::functi
 
 void Controller::finishTarget(Target target, const FieldState &field, std::function<void(Target)> done) {
     const QString shown = shownText();
-    if (!shown.isEmpty() && !target.secure && target.kind != QLatin1String("active_host_selection")) {
+    const bool refused = target.kind.isEmpty() && target.refuseRewrite;
+    if (!shown.isEmpty() && !target.answering && !target.secure && !refused && target.kind.isEmpty()) {
         const Turn *turn = m_text.isEmpty() ? selectedTurn() : nullptr;
-        target.kind.clear();
-        target.editable.reset();
         target.label = tr("Editing Kivi text");
         target.text = shown;
         target.revisesTurnId = turn ? turn->turnId : QString();
     }
     if (target.label.isEmpty())
         target.label = tr("ask kivi");
-    if (target.window && field.answered && !field.secure && field.value) {
+    if (target.window && !refused && field.answered && !field.secure && field.value) {
         const auto last = m_dictations.find(target.window->appId, QDateTime::currentMSecsSinceEpoch());
         if (last && !last->raw.isEmpty() && field.id == last->fieldId && *field.value == last->valueAfter) {
             target.openingRaw = last->raw;
@@ -364,7 +418,7 @@ void Controller::send(const QString &instruction, const QString &input) {
         fail(refusedMessage());
         return;
     }
-    m_requestTimeout.start(m_timings.heyKivi.request);
+    m_requestTimeout.start(m_waits.request);
     auto *ready = new QObject(this);
     auto *limit = new QTimer(ready);
     limit->setSingleShot(true);
@@ -375,7 +429,7 @@ void Controller::send(const QString &instruction, const QString &input) {
         ++m_generation;
         fail(tr("Kivi took too long. Try again."));
     });
-    limit->start(m_timings.heyKivi.ready);
+    limit->start(m_waits.ready);
     m_account.get(QStringLiteral("ready"), ready,
                   [this, ready, limit, instruction, generation = m_generation](bool ok, int status,
                                                                              const QJsonObject &json, const auto &) {
@@ -397,7 +451,7 @@ void Controller::readScreen(const QString &instruction) {
         post(instruction);
         return;
     }
-    m_desktop.screenContext(m_target.window, m_timings.desktop.screenContext, this,
+    m_desktop.screenContext(m_target.window, Kivi::kTimings.desktop.screenContext, this,
                             [this, instruction, generation = m_generation](const Kivi::ScreenContext &context) {
                                 if (generation != m_generation)
                                     return;
@@ -479,6 +533,11 @@ void Controller::apply(const Applied &applied) {
     if (applied.kind == OutcomeKind::Author) {
         if (m_target.secure) {
             keep(applied.turnId, Keep::Password);
+            return;
+        }
+        if (m_target.refuseRewrite
+            && (applied.regime == QLatin1String("edit") || applied.requested == QLatin1String("replace_target"))) {
+            keep(applied.turnId, *m_target.refuseRewrite);
             return;
         }
         if (applied.placement == QLatin1String("insert_at_caret")) {
@@ -652,7 +711,7 @@ void Controller::deliver(const QString &turnId, const FocusedWindow &window, con
             return;
         }
         self->readBack(
-            {std::begin(self->m_timings.heyKivi.readBack), std::end(self->m_timings.heyKivi.readBack)}, window,
+            self->m_waits.readBack, window,
             [before, text](const FieldState &field) {
                 return field.value && *field.value != *before && field.value->contains(text);
             },
@@ -743,7 +802,7 @@ void Controller::undo() {
                         return;
                     }
                     self->readBack(
-                        {std::begin(self->m_timings.heyKivi.undoReadBack), std::end(self->m_timings.heyKivi.undoReadBack)},
+                        self->m_waits.readBackUndo,
                         *window,
                         [before = change.before](const FieldState &field) { return field.value == before; },
                         [self, notConfirmed](bool restored, const FieldState &) {
@@ -763,7 +822,7 @@ void Controller::finishUndo(UndoOffer::State state, const QString &reason) {
     m_undo.state = state;
     m_undo.reason = reason;
     if (m_open)
-        m_undoLinger.start(m_timings.heyKivi.undoLinger);
+        m_undoLinger.start(m_waits.undoLinger);
     emit changed();
 }
 
@@ -793,6 +852,7 @@ void Controller::restore() {
 void Controller::forget() {
     cancel();
     ++m_generation;
+    ++m_signOuts;
     m_conversation = {};
     m_closed = false;
     m_restored = false;
@@ -827,8 +887,8 @@ void Controller::dictationDelivered(const FocusedWindow &window, const QString &
     m_undo = {};
     if (pasted.isEmpty() || m_desktop.isKivi(window) || m_desktop.isTerminal(window))
         return;
-    m_desktop.focusedField(window, this, [this, window, raw, pasted](const FieldState &field) {
-        if (field.secure || field.terminal)
+    m_desktop.focusedField(window, this, [this, window, raw, pasted, signOuts = m_signOuts](const FieldState &field) {
+        if (signOuts != m_signOuts || field.secure || field.terminal)
             return;
         Dictation dictation{window.appId, {}, raw, pasted, {}, QDateTime::currentMSecsSinceEpoch()};
         if (field.answered && field.value && field.value->contains(pasted)) {
@@ -927,7 +987,7 @@ void Controller::askToEdit(const QString &instruction) {
     const quint64 generation = ++m_generation;
     m_phase = Phase::Requesting;
     m_requestInput = QStringLiteral("box");
-    m_requestTimeout.start(m_timings.heyKivi.request);
+    m_requestTimeout.start(m_waits.request);
     emit changed();
     const QJsonObject body{{"text", text},
                            {"mode", "text_edit"},

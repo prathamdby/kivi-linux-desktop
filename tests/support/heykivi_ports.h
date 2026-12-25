@@ -49,6 +49,11 @@ public:
                       std::function<void(FieldState)> done) override {
         QTimer::singleShot(0, context, [this, done] {
             FieldState state;
+            if (silentReads > 0) {
+                --silentReads;
+                done(state);
+                return;
+            }
             state.answered = field.answered;
             state.secure = field.secure;
             state.editable = field.editable;
@@ -79,7 +84,12 @@ public:
     void copyProbe(const FocusedWindow &, QObject *context, std::function<void(CopyProbe)> done) override {
         ++probes;
         QTimer::singleShot(0, context, [this, done] {
-            const QString selected = field.selection();
+            if (unknownCopies > 0) {
+                --unknownCopies;
+                done({});
+                return;
+            }
+            const QString selected = copyable.isNull() ? field.selection() : copyable;
             done({selected.isEmpty() ? CopyProbe::Nothing : CopyProbe::Text, selected});
         });
     }
@@ -116,6 +126,8 @@ public:
     Kivi::ScreenContext screen;
     QStringList delivered, copied;
     int probes = 0;
+    int silentReads = 0, unknownCopies = 0;
+    QString copyable;
 };
 
 class FakeAccountPort : public QObject, public AccountPort {

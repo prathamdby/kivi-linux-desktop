@@ -13,10 +13,8 @@ using namespace support;
 
 namespace {
 
-Kivi::Timings shortWaits() {
-    Kivi::Timings timings;
-    timings.heyKivi = {40, 20, 1, 100, 200, 2000, {1, 1, 1, 1}, {1, 1, 1, 1, 1}};
-    return timings;
+Waits shortWaits() {
+    return {40, 20, 1, 100, 200, 2000, {1, 1}, {1, 1}};
 }
 
 struct Rig {
@@ -279,6 +277,137 @@ private slots:
             QTest::qWait(20);
             QCOMPARE(rig.desktop.field.value, moved ? "Hello big world" : "Hello small world");
         }
+    }
+
+    void anUnreadSelectionIsNeverSwappedForTheLastDictation() {
+        Rig rig;
+        rig.desktop.field.set("See you at five.");
+        rig.kivi.dictationDelivered(*rig.desktop.window, "see you at five", "See you at five.");
+        QTest::qWait(10);
+        rig.desktop.unknownCopies = 2;
+        rig.account.envelope = authorEnvelope("new", "Six.", "replace_target", "edit");
+        rig.say("make it six");
+        QVERIFY(rig.settled());
+        const QJsonObject body = rig.account.bodies.constFirst();
+        QVERIFY(!body.contains("target_kind"));
+        QCOMPARE(body.value("text").toString(), "");
+        QCOMPARE(rig.desktop.field.selection(), "");
+        QVERIFY(rig.desktop.delivered.isEmpty());
+        QCOMPARE(rig.desktop.probes, 2);
+        QVERIFY(rig.text("receipt") == "Not pasted");
+    }
+
+    void aDictationThatCannotBeFoundIsNotRewritten() {
+        Rig rig;
+        rig.desktop.field.readable = false;
+        rig.kivi.dictationDelivered(*rig.desktop.window, "see you at five", "See you at five.");
+        QTest::qWait(10);
+        rig.desktop.field.readable = true;
+        rig.desktop.field.set("Something else");
+        rig.account.envelope = authorEnvelope("new", "Six.", "replace_target", "edit");
+        rig.say("make it six");
+        QVERIFY(rig.settled());
+        QVERIFY(!rig.account.bodies.constFirst().contains("target_kind"));
+        QTest::qWait(20);
+        QCOMPARE(rig.desktop.field.value, "Something else");
+    }
+
+    void aDictationEditedSinceIsSimplyForgotten() {
+        Rig rig;
+        rig.desktop.field.set("See you at five.");
+        rig.kivi.dictationDelivered(*rig.desktop.window, "see you at five", "See you at five.");
+        QTest::qWait(10);
+        rig.desktop.field.set("See you at five. And six.");
+        rig.say("say goodbye");
+        QVERIFY(rig.settled());
+        QCOMPARE(rig.account.bodies.constFirst().value("target_kind").toString(), "focused_destination");
+    }
+
+    void anOpenBoxDoesNotTakeOverAFieldThatIsThere() {
+        Rig rig;
+        rig.kivi.showKeptText("Kept words", {});
+        rig.say("add a greeting");
+        QVERIFY(rig.settled());
+        QCOMPARE(rig.account.bodies.constFirst().value("target_kind").toString(), "focused_destination");
+        QCOMPARE(rig.account.bodies.constFirst().value("text").toString(), "");
+    }
+
+    void withKiviInFrontTheOpenBoxIsWhatGetsEdited() {
+        Rig rig;
+        rig.kivi.showKeptText("Kept words", {});
+        rig.desktop.focus("kivi");
+        rig.say("shorter");
+        QVERIFY(rig.settled());
+        QCOMPARE(rig.account.bodies.constFirst().value("text").toString(), "Kept words");
+    }
+
+    void signingOutDuringAFieldReadRemembersNothing() {
+        Rig rig;
+        rig.desktop.field.set("See you at five.");
+        rig.kivi.dictationDelivered(*rig.desktop.window, "see you at five", "See you at five.");
+        rig.kivi.forget();
+        QTest::qWait(10);
+        rig.say("make it six");
+        QVERIFY(rig.settled());
+        QCOMPARE(rig.account.bodies.constFirst().value("target_kind").toString(), "focused_destination");
+    }
+
+    void typingIntoAnEmptyFieldBeforeSendingKeepsTheAnswer() {
+        Rig rig;
+        rig.kivi.setScreenContext(true);
+        rig.desktop.field.wire = {{"app_pid", 42}, {"role", "AXTextArea"}};
+        rig.desktop.screen.hasFocusedField = true;
+        rig.desktop.screen.focusedField.appPid = 42;
+        rig.desktop.screen.focusedField.role = "AXTextArea";
+        rig.desktop.screen.focusedField.value = "typed meanwhile";
+        rig.say("say hello");
+        QVERIFY(rig.settled());
+        QCOMPARE(rig.account.bodies.constFirst().value("target_kind").toString(), "orb_text");
+    }
+
+    void aQuestionAboutWhichTextDoesNotReachForTheLastDictation() {
+        Rig rig;
+        rig.account.envelope = clarifyEnvelope("new", "Which text?", "target");
+        rig.say("fix it");
+        QVERIFY(rig.settled());
+        rig.desktop.field.set("See you at five.");
+        rig.kivi.dictationDelivered(*rig.desktop.window, "see you at five", "See you at five.");
+        QTest::qWait(10);
+        rig.kivi.keyDown();
+        QCOMPARE(rig.kivi.hint(), "answer kivi");
+        QTest::qWait(10);
+        QCOMPARE(rig.desktop.field.selection(), "");
+    }
+
+    void aSilentCodeEditorIsAskedAgain() {
+        Rig rig;
+        rig.desktop.focus("code");
+        rig.desktop.field.set("int x;");
+        rig.desktop.field.select("x");
+        rig.desktop.silentReads = 1;
+        rig.say("rename it");
+        QVERIFY(rig.settled());
+        QCOMPARE(rig.account.bodies.constFirst().value("text").toString(), "x");
+    }
+
+    void aBrowserCopyThatIsNotInTheComposerIsNotASelection() {
+        Rig rig;
+        rig.desktop.focus("firefox");
+        rig.desktop.field.set("Dear Sam, ");
+        rig.desktop.copyable = "text from elsewhere on the page";
+        rig.say("say hello");
+        QVERIFY(rig.settled());
+        QCOMPARE(rig.account.bodies.constFirst().value("target_kind").toString(), "focused_destination");
+    }
+
+    void anEmptyGoogleDocIsStillAskedForItsSelection() {
+        Rig rig;
+        rig.desktop.focus("google-chrome");
+        rig.desktop.window->title = "Untitled document - Google Docs - Google Chrome";
+        rig.desktop.copyable = "hidden selection";
+        rig.say("shorten it");
+        QVERIFY(rig.settled());
+        QCOMPARE(rig.account.bodies.constFirst().value("text").toString(), "hidden selection");
     }
 
     void holdingSendsOnReleaseAndATapWaitsForASecondTap() {

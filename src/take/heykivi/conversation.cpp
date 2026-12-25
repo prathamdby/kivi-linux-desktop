@@ -576,6 +576,7 @@ Applied applyReply(const Request &request, const Reply &reply) {
         applied.targetId = reply.step->targetId;
         applied.regime = reply.step->regime;
         applied.placement = reply.step->placement;
+        applied.requested = reply.step->placement;
         const bool current = applied.targetId == QLatin1String("current_target");
         const bool replaces = current
                               && (ask.targetKind == QLatin1String("active_host_selection")

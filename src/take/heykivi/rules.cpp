@@ -10,8 +10,7 @@ namespace kivi::take::heykivi {
 namespace {
 
 QString siteTitle(const QString &appId, const QString &title) {
-    static const QRegularExpression browser("chrom|firefox|brave|edge|opera|vivaldi|librewolf|zen|epiphany|falkon");
-    if (!browser.match(appId.toLower()).hasMatch())
+    if (!isBrowser(appId))
         return QString();
     static const QRegularExpression suffix(
         "\\s+[-—]\\s+(google chrome|chrome|chromium|brave|microsoft edge|mozilla firefox|opera|vivaldi|librewolf|"
@@ -55,6 +54,15 @@ QString wireAppId(const QString &appId) {
         wire = QStringLiteral("app");
     const QByteArray hash = QCryptographicHash::hash(key.toUtf8(), QCryptographicHash::Sha256).toHex().left(8);
     return wire.left(151) + '+' + QString::fromLatin1(hash);
+}
+
+bool isBrowser(const QString &appId) {
+    static const QRegularExpression browser("chrom|firefox|brave|edge|opera|vivaldi|librewolf|zen|epiphany|falkon");
+    return browser.match(appId.toLower()).hasMatch();
+}
+
+bool isGoogleDocs(const QString &appId, const QString &title) {
+    return isSite(siteTitle(appId, title), "google docs");
 }
 
 bool isMonacoEditor(const QString &appId, const QString &title) {
@@ -129,7 +137,10 @@ std::optional<UndoPlan> undoPlan(const QString &before, const QString &after, co
 
 ScreenProjection projectScreen(const QJsonObject &frozenField, const QJsonObject &read) {
     const QString field = QStringLiteral("focused_field"), nodes = QStringLiteral("screen_nodes");
-    const QJsonObject now = read.value(field).toObject();
+    QJsonObject now = read.value(field).toObject();
+    const QString value = QStringLiteral("value");
+    if (!now.isEmpty() && !now.contains(value) && frozenField.value(value) == QJsonValue(QString()))
+        now.insert(value, QString());
     ScreenProjection projection;
     if (!frozenField.isEmpty())
         projection.screen.insert(field, frozenField);
@@ -145,10 +156,11 @@ ScreenProjection projectScreen(const QJsonObject &frozenField, const QJsonObject
         return projection;
 
     QJsonObject before = frozenField, after = now;
-    const QString was = before.take(QStringLiteral("value")).toString();
-    const QString is = after.take(QStringLiteral("value")).toString();
-    const bool onlyCut = was.isEmpty() || is.isEmpty() || (was.size() > 2000 && is == was.left(2000));
-    projection.drifted = before != after || !onlyCut;
+    const QJsonValue was = before.take(QStringLiteral("value"));
+    const QJsonValue is = after.take(QStringLiteral("value"));
+    const bool unavailable = was.isUndefined() || is.isUndefined()
+                             || (was.toString().size() > 2000 && is.toString() == was.toString().left(2000));
+    projection.drifted = before != after || !unavailable;
     return projection;
 }
 

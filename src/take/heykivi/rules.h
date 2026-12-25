@@ -17,6 +17,8 @@ QString wireAppId(const QString &appId);
 enum class Surface { Plain, CodeEditor, Canvas, Spreadsheet };
 Surface surfaceOf(const QString &appId, const QString &title);
 bool isMonacoEditor(const QString &appId, const QString &title);
+bool isBrowser(const QString &appId);
+bool isGoogleDocs(const QString &appId, const QString &title);
 bool isPlainText(const QString &text);
 
 QString keepEdgeSpaces(const QString &selected, const QString &replacement);

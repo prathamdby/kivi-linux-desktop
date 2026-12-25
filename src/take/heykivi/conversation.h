@@ -89,6 +89,7 @@ struct Applied {
     OutcomeKind kind = OutcomeKind::Author;
     QString turnId, stepId, text, targetId, placement, regime;
     bool sessionClosed = false;
+    QString requested;
 };
 
 Request buildRequest(const Conversation &conversation, const Ask &ask);

@@ -15,6 +15,17 @@
 
 namespace kivi::take::heykivi {
 
+struct Waits {
+    int holdToSubmit = 420;
+    int editHint = 500;
+    int editorWarmup = 200;
+    int ready = 4000;
+    int request = 20000;
+    int undoLinger = 5000;
+    QList<int> readBack{120, 100, 200, 300};
+    QList<int> readBackUndo{80, 80, 120, 200, 320};
+};
+
 class Controller : public QObject {
     Q_OBJECT
     Q_PROPERTY(QVariantMap box READ box NOTIFY changed)
@@ -22,7 +33,7 @@ class Controller : public QObject {
 
 public:
     Controller(DesktopPort &desktop, AccountPort &account, const QString &storePath, const QByteArray &storeKey,
-               const Kivi::Timings &timings = Kivi::kTimings, QObject *parent = nullptr);
+               const Waits &waits = {}, QObject *parent = nullptr);
 
     QVariantMap box() const;
     QString hint() const { return m_hint; }
@@ -77,6 +88,7 @@ private:
         std::optional<bool> editable, canReplace;
         std::optional<Keep> refuseRewrite;
         std::optional<int> restoreCaret;
+        bool answering = false;
         QString openingRaw, openingPasted;
         bool openingShown = false;
         QJsonObject screen;
@@ -88,12 +100,15 @@ private:
         UndoPlan plan;
     };
 
-    void resolveTarget(std::function<void(Target)> done);
+    void resolveTarget(bool answering, std::function<void(Target)> done);
     void inspectField(Target target, const FocusedWindow &window, std::function<void(Target)> done);
+    void takeField(Target target, const FieldState &field, std::function<void(Target)> done);
+    void probeCopy(Target target, const FieldState &field, bool retry, std::function<void(Target)> done);
     void takeSelection(Target target, const FieldState &field, const QString &selection, bool fromCopy,
                        std::function<void(Target)> done);
     void tryLastDictation(Target target, const FieldState &field, std::function<void(Target)> done);
     void writingHere(Target target, const FieldState &field, std::function<void(Target)> done);
+    void refuseTarget(Target target, const FieldState &field, Keep keep, std::function<void(Target)> done);
     void finishTarget(Target target, const FieldState &field, std::function<void(Target)> done);
 
     void send(const QString &instruction, const QString &input);
@@ -127,7 +142,7 @@ private:
     DesktopPort &m_desktop;
     AccountPort &m_account;
     ConversationStore m_store;
-    Kivi::Timings m_timings;
+    Waits m_waits;
     LastDictations m_dictations;
 
     Conversation m_conversation;
@@ -139,6 +154,7 @@ private:
 
     Phase m_phase = Phase::Idle;
     quint64 m_generation = 0;
+    quint64 m_signOuts = 0;
     bool m_writing = false;
     bool m_latched = false;
     QElapsedTimer m_held;
