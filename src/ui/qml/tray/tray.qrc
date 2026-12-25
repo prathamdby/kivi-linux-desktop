@@ -1,0 +1,9 @@
+<RCC>
+    <qresource prefix="/">
+        <file alias="tray/icons/kivi-16.png">../../../../share/icons/kivi-16.png</file>
+        <file alias="tray/icons/kivi-24.png">../../../../share/icons/kivi-24.png</file>
+        <file alias="tray/icons/kivi-32.png">../../../../share/icons/kivi-32.png</file>
+        <file alias="tray/icons/kivi-48.png">../../../../share/icons/kivi-48.png</file>
+        <file alias="tray/icons/kivi-64.png">../../../../share/icons/kivi-64.png</file>
+    </qresource>
+</RCC>
