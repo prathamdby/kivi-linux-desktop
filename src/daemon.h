@@ -100,6 +100,7 @@ private:
     void reconcileRetainedAudio();
     bool purgeCompletedDeletion(const DeletionPurge &purge);
     bool retryOwedPurges();
+    void dropDeletedTakeState(const DeletionPurge &purge);
     quint64 beginPrivacyMutation();
     void savePrivacyRetention(bool enabled, QLocalSocket *socket, const QJsonValue &id);
     void changePrivacyDeletion(bool schedule, QLocalSocket *socket, const QJsonValue &id);
@@ -141,6 +142,7 @@ private:
     void startNextRetry();
     void startReplayRetry(const QString &takeId, const QByteArray &pcm, const QJsonObject &meta);
     void retryRawText(const QString &takeId, const QString &rawText, const QJsonObject &meta);
+    void abandonRetry();
     void completeRetryHistory(const TakeRecord &record);
 
     Settings m_settings;
@@ -164,6 +166,7 @@ private:
     QString m_partial;
     QString m_lastText;
     QString m_lastRaw;
+    QDateTime m_lastTextAt;
     QString m_error;
     QString m_outputWarning;
     QString m_lastTakeStatus;
@@ -211,6 +214,8 @@ private:
     QString m_stylesError;
     QString m_stylesUndoResetBundleId;
     bool m_stylesUndoResetAvailable = false;
+    quint64 m_memoryGeneration = 0;
+    quint64 m_shortcutsGeneration = 0;
     quint64 m_privacyGeneration = 0;
     quint64 m_stylesGeneration = 0;
     QString m_retryCurrentId;

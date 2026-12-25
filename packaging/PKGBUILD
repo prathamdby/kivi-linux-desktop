@@ -40,7 +40,7 @@ optdepends=(
   'glib2: gio fallback for opening the sign-in URL'
 )
 makedepends=('cmake' 'gcc' 'make')
-checkdepends=('dbus')
+checkdepends=('dbus' 'openssl')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
 # Replace with the real checksum once the upstream v0.1.0 tag exists.
 sha256sums=('SKIP')

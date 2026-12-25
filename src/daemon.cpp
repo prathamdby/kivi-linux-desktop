@@ -487,6 +487,7 @@ void KiviDaemon::clearShortcuts() {
     applyAccountScope();
     if (m_history)
         broadcastHistory();
+    ++m_shortcutsGeneration;
     m_shortcuts = QJsonArray();
     m_shortcutActiveCount = 0;
     m_shortcutActiveLimit = 0;
@@ -635,6 +636,7 @@ void KiviDaemon::broadcastMemory() {
 }
 
 void KiviDaemon::clearMemory() {
+    ++m_memoryGeneration;
     m_memoryForest = QJsonObject();
     m_memoryLoaded = false;
     m_memoryLoading = false;
@@ -749,17 +751,23 @@ bool KiviDaemon::purgeCompletedDeletion(const DeletionPurge &purge) {
     if (!m_history->purgeOwnerBefore(purge.owner, purge.beforeUtc, purge.orgId, purge.workspaceId,
                                      purge.accountWide))
         ok = false;
+    if (m_retainedAudio
+        && m_retainedAudio->purgeBefore(purge.owner, purge.beforeUtc,
+                                        purge.accountWide ? QString() : purge.orgId,
+                                        purge.accountWide ? QString() : purge.workspaceId) < 0)
+        ok = false;
+    const bool signedInOwner = m_auth && m_auth->signedIn() && m_auth->userId() == purge.owner;
     if (purge.accountWide) {
-        if (m_retainedAudio && m_retainedAudio->purgeBefore(purge.owner, purge.beforeUtc) < 0)
-            ok = false;
         if (m_clipboard && !m_clipboard->purgeOwnerBefore(purge.owner, purge.beforeUtc))
             ok = false;
-        if (m_auth && m_auth->signedIn() && m_auth->userId() == purge.owner) {
+        if (signedInOwner) {
             clearMemory();
             clearStyles();
             clearUsage();
         }
     }
+    if (signedInOwner)
+        dropDeletedTakeState(purge);
     if (ok) {
         if (!m_deletion->finishPurge(purge.owner, purge.id)
             || !m_deletion->clearWipeOwed(purge.owner, purge.id))
@@ -775,6 +783,29 @@ bool KiviDaemon::purgeCompletedDeletion(const DeletionPurge &purge) {
     broadcastClipboard();
     broadcastPrivacy();
     return ok;
+}
+
+void KiviDaemon::dropDeletedTakeState(const DeletionPurge &purge) {
+    const auto kept = [this](const QString &takeId) {
+        return m_history->contains(takeId) || (m_retainedAudio && m_retainedAudio->contains(takeId));
+    };
+    if (!m_retryCurrentId.isEmpty() && !kept(m_retryCurrentId))
+        abandonRetry();
+    if (!purge.accountWide && (purge.orgId != m_auth->orgId() || purge.workspaceId != m_auth->workspaceId()))
+        return;
+    const bool textCovered = !m_lastTextAt.isValid() || m_lastTextAt < purge.beforeUtc;
+    if (textCovered) {
+        m_lastText.clear();
+        m_lastRaw.clear();
+    }
+    if (!m_session && !m_starting && !m_editPending && (textCovered || m_lastTakeRetryable)
+        && !kept(m_currentTakeId)) {
+        m_currentTakeId.clear();
+        m_lastTakeStatus.clear();
+        m_lastTakeRetryable = false;
+        m_outputWarning.clear();
+    }
+    broadcastState();
 }
 
 bool KiviDaemon::retryOwedPurges() {
@@ -1453,11 +1484,14 @@ void KiviDaemon::savePrivacyOrgPolicy(bool changeZdr, bool enforceZdr, bool chan
 void KiviDaemon::loadMemory(QLocalSocket *replySocket, QJsonValue replyId) {
     QPointer<QLocalSocket> client(replySocket);
     const QJsonValue id = replyId;
+    const quint64 generation = m_memoryGeneration;
     m_memoryLoading = true;
     m_memoryError.clear();
     broadcastMemory();
     m_api->get(QStringLiteral("v1/memory-forest?dictionary_metadata=1"),
-               [this, client, id](bool ok, int, const QJsonObject &json, const QString &error) {
+               [this, client, id, generation](bool ok, int, const QJsonObject &json, const QString &error) {
+                   if (generation != m_memoryGeneration)
+                       return;
                    m_memoryLoading = false;
                    if (ok)
                        applyMemoryForest(json);
@@ -1473,10 +1507,13 @@ void KiviDaemon::runMemoryMutation(const QByteArray &method, const QString &path
                                    QLocalSocket *socket, const QJsonValue &id) {
     QPointer<QLocalSocket> client(socket);
     const QJsonValue requestId = id;
+    const quint64 generation = m_memoryGeneration;
     m_memoryLoading = true;
     m_memoryError.clear();
     broadcastMemory();
-    auto done = [this, client, requestId](bool ok, int, const QJsonObject &json, const QString &error) {
+    auto done = [this, client, requestId, generation](bool ok, int, const QJsonObject &json, const QString &error) {
+        if (generation != m_memoryGeneration)
+            return;
         m_memoryLoading = false;
         if (ok)
             applyMemoryForest(json);
@@ -1508,11 +1545,14 @@ void KiviDaemon::applyShortcutsPage(const QJsonObject &page) {
 void KiviDaemon::loadShortcuts(QLocalSocket *replySocket, QJsonValue replyId) {
     QPointer<QLocalSocket> client(replySocket);
     const QJsonValue id = replyId;
+    const quint64 generation = m_shortcutsGeneration;
     m_shortcutsLoading = true;
     m_shortcutsError.clear();
     broadcastShortcuts();
     m_api->get(QStringLiteral("v1/spoken-shortcuts?limit=100"),
-               [this, client, id](bool ok, int, const QJsonObject &json, const QString &error) {
+               [this, client, id, generation](bool ok, int, const QJsonObject &json, const QString &error) {
+                   if (generation != m_shortcutsGeneration)
+                       return;
                    m_shortcutsLoading = false;
                    if (ok)
                        applyShortcutsPage(json);
@@ -1783,6 +1823,8 @@ void KiviDaemon::handleRequest(QLocalSocket *socket, const QJsonObject &request)
         m_retryAll = false;
         m_retryApiActive = false;
         m_retryCurrentId.clear();
+        m_retryMeta = QJsonObject();
+        m_retryPcm.clear();
         if (m_session && m_session->isActive())
             m_session->cancel(QStringLiteral("sign_out"));
         m_phase = QStringLiteral("idle");
@@ -1795,6 +1837,9 @@ void KiviDaemon::handleRequest(QLocalSocket *socket, const QJsonObject &request)
         m_outputWarning.clear();
         m_lastTakeStatus.clear();
         m_lastTakeRetryable = false;
+        m_lastText.clear();
+        m_lastRaw.clear();
+        m_currentTakeId.clear();
         ++m_editGeneration;
         m_editMode = false;
         m_editPending = false;
@@ -1924,8 +1969,11 @@ void KiviDaemon::handleRequest(QLocalSocket *socket, const QJsonObject &request)
             {QStringLiteral("replacement"), replacement},
             {QStringLiteral("description"), description},
         };
+        const quint64 generation = m_shortcutsGeneration;
         m_api->post(QStringLiteral("v1/spoken-shortcuts"), body,
-                    [this, client, requestId](bool ok, int, const QJsonObject &json, const QString &error) {
+                    [this, client, requestId, generation](bool ok, int, const QJsonObject &json, const QString &error) {
+                        if (generation != m_shortcutsGeneration)
+                            return;
                         if (!ok) {
                             m_shortcutsLoading = false;
                             m_shortcutsError = error;
@@ -1968,8 +2016,11 @@ void KiviDaemon::handleRequest(QLocalSocket *socket, const QJsonObject &request)
         };
         const QString path = QStringLiteral("v1/spoken-shortcuts/")
                              + QString::fromLatin1(QUrl::toPercentEncoding(shortcutId));
+        const quint64 generation = m_shortcutsGeneration;
         m_api->patch(path, body,
-                     [this, client, requestId](bool ok, int, const QJsonObject &json, const QString &error) {
+                     [this, client, requestId, generation](bool ok, int, const QJsonObject &json, const QString &error) {
+                         if (generation != m_shortcutsGeneration)
+                             return;
                          if (!ok) {
                              m_shortcutsLoading = false;
                              m_shortcutsError = error;
@@ -1999,7 +2050,11 @@ void KiviDaemon::handleRequest(QLocalSocket *socket, const QJsonObject &request)
         broadcastShortcuts();
         const QString path = QStringLiteral("v1/spoken-shortcuts/")
                              + QString::fromLatin1(QUrl::toPercentEncoding(shortcutId));
-        m_api->del(path, [this, client, requestId](bool ok, int, const QJsonObject &json, const QString &error) {
+        const quint64 generation = m_shortcutsGeneration;
+        m_api->del(path, [this, client, requestId, generation](bool ok, int, const QJsonObject &json,
+                                                              const QString &error) {
+            if (generation != m_shortcutsGeneration)
+                return;
             if (!ok) {
                 m_shortcutsLoading = false;
                 m_shortcutsError = error;
@@ -2713,6 +2768,22 @@ void KiviDaemon::cancelDictation() {
     broadcastState();
 }
 
+void KiviDaemon::abandonRetry() {
+    ++m_retryGeneration;
+    if (m_session && m_session->isActive())
+        m_session->cancel(QStringLiteral("deleted"));
+    m_starting = false;
+    m_retryApiActive = false;
+    m_retryCurrentId.clear();
+    m_retryMeta = QJsonObject();
+    m_retryPcm.clear();
+    m_partial.clear();
+    m_phase = QStringLiteral("idle");
+    syncPlayback();
+    broadcastState();
+    QTimer::singleShot(0, this, [this] { startNextRetry(); });
+}
+
 void KiviDaemon::completeRetryHistory(const TakeRecord &record) {
     if (!m_settings.incognito && m_history && !record.id.isEmpty())
         m_history->add(record);
@@ -2832,6 +2903,7 @@ void KiviDaemon::handleFinal(const QString &formatted, const QString &raw, const
             warning += QStringLiteral(" ") + tr("Click Retry to finish.");
         m_lastText = rawText;
         m_lastRaw = rawText;
+        m_lastTextAt = recordForTake(QStringLiteral("rawOnly")).createdAt;
         m_outputWarning = warning;
         m_lastTakeStatus = QStringLiteral("rawOnly");
         m_lastTakeRetryable = retained;
@@ -2891,6 +2963,7 @@ void KiviDaemon::handleFinal(const QString &formatted, const QString &raw, const
     }
     m_lastText = finalText;
     m_lastRaw = raw;
+    m_lastTextAt = record.createdAt;
     m_partial.clear();
     m_error.clear();
     m_phase = QStringLiteral("idle");
@@ -2996,6 +3069,7 @@ void KiviDaemon::handleEditInstruction(const QString &instruction) {
                     record.stylePreset = m_settings.stylePreset;
                     record.durationMs = duration;
                     record.error.clear();
+                    m_lastTextAt = record.createdAt;
                     if (!m_settings.incognito && !record.id.isEmpty())
                         m_history->add(record);
                     broadcastState();
@@ -3256,6 +3330,7 @@ void KiviDaemon::retryRawText(const QString &takeId, const QString &rawText, con
                             completeRetryHistory(record);
                             m_lastText = formatted;
                             m_lastRaw = rawText;
+                            m_lastTextAt = record.createdAt;
                             m_error.clear();
                             const ActiveWindow target = activeWindow();
                             const bool self =

@@ -422,6 +422,10 @@ ApplicationWindow {
     Connections {
         target: backend
         function onChanged() {
+            if (!backend.signedIn) {
+                shortcutsPage.resetForm();
+                dictionaryPage.resetForm();
+            }
             if (win.page === 2 && backend.signedIn && !backend.privacyLoaded && !backend.privacyLoading)
                 backend.refreshPrivacy();
             else if (win.page === 6 && backend.signedIn && !backend.stylesLoaded && !backend.stylesLoading)
