@@ -189,6 +189,17 @@ private slots:
         QTRY_VERIFY(box.find("answerField")->hasActiveFocus());
     }
 
+    void aButtonBackgroundFillsItsHeight() {
+        Box box;
+        QVERIFY(box.show(boxOf(oneAnswer("Paris."))));
+        QQuickItem *button = box.find("followUpButton");
+        QVERIFY(button);
+        QQuickItem *background = button->property("background").value<QQuickItem *>();
+        QVERIFY(background);
+        QTRY_COMPARE(background->height(), button->height());
+        QVERIFY2(background->height() >= 26.0, qPrintable(QString::number(background->height())));
+    }
+
     void copyAndFollowUpReportWhatIsShown() {
         Box box;
         QVERIFY(box.show(boxOf(oneAnswer("Paris."))));
