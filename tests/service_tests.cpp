@@ -492,6 +492,20 @@ private slots:
         QVERIFY(!missing.contains(QStringLiteral("errorSource")));
     }
 
+    void quittingWithATakeCommandWaitingIsSafe() {
+        Rig rig;
+        QVERIFY(rig.listen());
+        Lines raw;
+        QVERIFY(raw.open());
+        rig.fakes.take->defer = true;
+        raw.send(QStringLiteral("edit_start"));
+        QTRY_VERIFY(rig.fakes.take && rig.fakes.take->pending);
+
+        rig.service.reset();
+
+        QTRY_COMPARE(raw.socket.state(), QLocalSocket::UnconnectedState);
+    }
+
     void clearErrorClearsTheSharedNotice() {
         Rig rig;
         QVERIFY(rig.listen());

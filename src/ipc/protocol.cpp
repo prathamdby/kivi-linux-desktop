@@ -5,14 +5,16 @@
 #include <QJsonDocument>
 #include <QLocalSocket>
 
+using namespace Qt::StringLiterals;
+
 namespace kivi::ipc {
 
 QString shownError(const QJsonObject &payload) {
-    const QString source = payload.value(QStringLiteral("errorSource")).toString();
+    const QString source = payload.value(u"errorSource"_s).toString();
     if (source.isEmpty())
-        return payload.value(QStringLiteral("error")).toString();
+        return payload.value(u"error"_s).toString();
     QString shown = QCoreApplication::translate("Kivi", source.toUtf8().constData());
-    const QJsonArray args = payload.value(QStringLiteral("errorArgs")).toArray();
+    const QJsonArray args = payload.value(u"errorArgs"_s).toArray();
     for (const QJsonValue &arg : args)
         shown = shown.arg(arg.toString());
     return shown;
@@ -23,10 +25,10 @@ Message updatedMessage() {
 }
 
 void insertError(QJsonObject &object, const Message &error, bool translatable) {
-    object.insert(QStringLiteral("error"), error.english());
+    object.insert(u"error"_s, error.english());
     if (translatable && error.source) {
-        object.insert(QStringLiteral("errorSource"), QString::fromUtf8(error.source));
-        object.insert(QStringLiteral("errorArgs"), QJsonArray::fromStringList(error.args));
+        object.insert(u"errorSource"_s, QString::fromUtf8(error.source));
+        object.insert(u"errorArgs"_s, QJsonArray::fromStringList(error.args));
     }
 }
 
