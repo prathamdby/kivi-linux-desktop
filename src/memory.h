@@ -11,7 +11,7 @@ QString everywhereScopeId(const QJsonObject &forest);
 
 QJsonObject buildCreateMemoryRequest(const QString &creationId, const QString &word,
                                      const QString &description, const QString &category,
-                                     const QString &scopeId);
+                                     const QString &scopeId, const QString &heardForm = QString());
 QJsonObject buildEditMemoryRequest(const QString &word, const QString &description,
                                    const QString &category,
                                    const QJsonArray &preservedCategories = {});

@@ -3421,7 +3421,6 @@ ApplicationWindow {
                     property string editingId: ""
                     property bool pendingSave: false
                     property bool pendingAlias: false
-                    property bool pendingNewWord: false
                     property string formError: ""
                     property var editingAliases: []
 
@@ -3436,7 +3435,6 @@ ApplicationWindow {
 
                     function resetForm() {
                         editingId = "";
-                        pendingNewWord = false;
                         dictionaryWordField.text = "";
                         dictionaryNoteField.text = "";
                         dictionaryCategoryBox.currentIndex =
@@ -3455,7 +3453,6 @@ ApplicationWindow {
                         editingAliases = (item.wrongForms || []).slice();
                         dictionaryAliasField.text = "";
                         formError = "";
-                        pendingNewWord = false;
                         dictionaryFlick.contentY = 0;
                         dictionaryWordField.forceActiveFocus();
                     }
@@ -3486,7 +3483,7 @@ ApplicationWindow {
                         if (editingId !== "")
                             backend.updateDictionaryTerm(editingId, word, note, category);
                         else
-                            backend.createDictionaryTerm(word, note, category);
+                            backend.createDictionaryTerm(word, note, category, dictionaryAliasField.text.trim());
                     }
 
                     function addAlias() {
@@ -3499,22 +3496,6 @@ ApplicationWindow {
                         formError = "";
                         pendingAlias = true;
                         backend.addDictionaryAlias(editingId, form);
-                    }
-
-                    function finishSave() {
-                        const form = dictionaryAliasField.text.trim();
-                        if (editingId === "" && form.length > 0) {
-                            const word = dictionaryWordField.text.trim();
-                            const saved = backend.dictionaryTerms.find(term => term.canonicalWords === word);
-                            if (saved) {
-                                beginEdit(saved);
-                                dictionaryAliasField.text = form;
-                                pendingNewWord = true;
-                                addAlias();
-                                return;
-                            }
-                        }
-                        resetForm();
                     }
 
                     function removeAlias(aliasId) {
@@ -3530,14 +3511,12 @@ ApplicationWindow {
                                 if (backend.memoryError === "") {
                                     dictionaryAliasField.text = "";
                                     dictionaryPage.syncAliases();
-                                    if (dictionaryPage.pendingNewWord)
-                                        dictionaryPage.resetForm();
                                 }
                             }
                             if (dictionaryPage.pendingSave && !backend.memoryLoading) {
                                 dictionaryPage.pendingSave = false;
                                 if (backend.memoryError === "")
-                                    dictionaryPage.finishSave();
+                                    dictionaryPage.resetForm();
                             }
                         }
                     }

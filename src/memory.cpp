@@ -161,7 +161,7 @@ QString everywhereScopeId(const QJsonObject &forest) {
 
 QJsonObject buildCreateMemoryRequest(const QString &creationId, const QString &word,
                                      const QString &description, const QString &category,
-                                     const QString &scopeId) {
+                                     const QString &scopeId, const QString &heardForm) {
     QJsonObject body{
         {QStringLiteral("creation_id"), creationId},
         {QStringLiteral("canonical_words"), word},
@@ -170,6 +170,10 @@ QJsonObject buildCreateMemoryRequest(const QString &creationId, const QString &w
         {QStringLiteral("learning_enabled"), true},
         {QStringLiteral("categories"), categoryArray(category)},
     };
+    if (!heardForm.isEmpty()) {
+        body.insert(QStringLiteral("heard_aliases"),
+                    QJsonArray{buildCreateAliasRequest(QUuid::createUuid().toString(QUuid::WithoutBraces), heardForm)});
+    }
     return body;
 }
 

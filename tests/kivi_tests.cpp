@@ -2486,10 +2486,7 @@ private slots:
                 response.status = 500;
                 return response;
             }
-            const QByteArray trees = request.method == "GET"
-                ? QByteArray("[]")
-                : QByteArray(R"([{"node":{"id":"term-1","canonical_words":"Quorvyn"}}])");
-            response.body = R"({"scope_catalog":[{"id":"scope-1","scope_type":"everywhere"}],"trees":)" + trees + "}";
+            response.body = R"({"scope_catalog":[{"id":"scope-1","scope_type":"everywhere"}],"trees":[]})";
             return response;
         };
         KiviDaemon daemon;
@@ -2508,13 +2505,6 @@ private slots:
         engine.load(QUrl(QStringLiteral("qrc:/Main.qml")));
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
         QVERIFY(window);
-        const auto requested = [&](const QByteArray &method, const QByteArray &path) {
-            for (const FakeJsonServer::Request &request : std::as_const(server.requests)) {
-                if (request.method == method && request.path.startsWith(path))
-                    return QJsonDocument::fromJson(request.body).object();
-            }
-            return QJsonObject();
-        };
         window->setProperty("page", 4);
         QTRY_VERIFY_WITH_TIMEOUT(!backend.memoryLoading()
                                      && std::any_of(server.requests.cbegin(), server.requests.cend(),
@@ -2532,11 +2522,17 @@ private slots:
         wrongForm->setProperty("text", QStringLiteral("Corvin"));
         QVERIFY(QMetaObject::invokeMethod(submit, "clicked"));
 
-        const QByteArray aliases = "/v1/memory-forest/objects/term-1/aliases";
-        QTRY_COMPARE_WITH_TIMEOUT(requested("POST", aliases).value(QStringLiteral("heard_form")).toString(),
-                                  QStringLiteral("Corvin"), 3000);
-        QTRY_COMPARE_WITH_TIMEOUT(word->property("text").toString(), QString(), 2000);
-        QCOMPARE(wrongForm->property("text").toString(), QString());
+        QTRY_VERIFY_WITH_TIMEOUT(std::any_of(server.requests.cbegin(), server.requests.cend(),
+                                             [](const FakeJsonServer::Request &request) {
+                                                 return request.method == "POST";
+                                             }),
+                                 3000);
+        const QJsonObject created = QJsonDocument::fromJson(server.requests.last().body).object();
+        QCOMPARE(created.value(QStringLiteral("canonical_words")).toString(), QStringLiteral("Quorvyn"));
+        QCOMPARE(created.value(QStringLiteral("heard_aliases")).toArray().at(0).toObject()
+                     .value(QStringLiteral("heard_form")).toString(),
+                 QStringLiteral("Corvin"));
+        QTRY_COMPARE_WITH_TIMEOUT(wrongForm->property("text").toString(), QString(), 2000);
     }
 
     void dictationAgainstFakeServer() {
