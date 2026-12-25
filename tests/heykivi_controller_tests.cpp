@@ -450,12 +450,12 @@ private slots:
         rig.kivi.dictationDelivered(*rig.desktop.window, "see you at five", "See you at five.");
         QTest::qWait(10);
         rig.desktop.field.id = "other-field";
-        rig.desktop.field.set("");
+        rig.desktop.field.set("Meeting notes. ");
         rig.account.envelope = authorEnvelope("new", "Bring snacks.", "insert_at_caret");
         rig.say("ask them to bring snacks");
         QVERIFY(rig.settled());
         QCOMPARE(rig.account.bodies.constFirst().value("target_kind").toString(), "focused_destination");
-        QTRY_COMPARE(rig.desktop.field.value, "Bring snacks.");
+        QTRY_COMPARE(rig.desktop.field.value, "Meeting notes. Bring snacks.");
     }
 
     void aDictationLetsGoOfWhatKiviHadSelected() {
