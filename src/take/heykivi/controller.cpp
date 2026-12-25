@@ -17,9 +17,9 @@ constexpr int kAnswerLimit = 20000;
 } // namespace
 
 Controller::Controller(DesktopPort &desktop, AccountPort &account, const QString &storePath,
-                       const QByteArray &storeKey, const Kivi::Timings &timings, QObject *parent)
+                       const Kivi::Timings &timings, QObject *parent)
     : QObject(parent), m_desktop(desktop), m_account(account), m_timings(timings), m_recent(desktop),
-      m_kept(account, storePath, storeKey), m_undo(desktop, m_timings, this),
+      m_kept(account, storePath), m_undo(desktop, m_timings, this),
       m_place(desktop, m_recent, m_kept, m_view, m_undo, m_target, m_timings, this) {
     m_editHint.setSingleShot(true);
     connect(&m_editHint, &QTimer::timeout, this, [this] {

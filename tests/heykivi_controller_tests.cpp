@@ -23,9 +23,10 @@ struct Rig {
     QTemporaryDir dir;
     FakePort desktop;
     FakeAccountPort account;
-    Controller kivi{desktop, account, dir.path() + "/conversation", QByteArray(32, 'k'), shortTimings()};
+    Controller kivi{desktop, account, dir.path() + "/conversation", shortTimings()};
 
     Rig() {
+        qputenv("KIVI_DATA_DIR", dir.path().toUtf8());
         desktop.focus("org.gnome.TextEditor");
     }
 
@@ -477,8 +478,8 @@ private slots:
         FakeAccountPort account;
         desktop.focus("org.gnome.TextEditor");
         account.envelope = authorEnvelope("new", "Hello.", "insert_at_caret");
-        auto kivi = std::make_unique<Controller>(desktop, account, dir.path() + "/conversation", QByteArray(32, 'k'),
-                                                 shortTimings());
+        qputenv("KIVI_DATA_DIR", dir.path().toUtf8());
+        auto kivi = std::make_unique<Controller>(desktop, account, dir.path() + "/conversation", shortTimings());
         kivi->keyDown();
         QTest::qWait(10);
         desktop.slowReads = 1;

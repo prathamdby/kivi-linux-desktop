@@ -259,7 +259,8 @@ private slots:
 
     void aConversationComesBackForItsOwnerOnlyAndEncrypted() {
         QTemporaryDir dir;
-        const ConversationStore store(dir.path() + "/conversation", QByteArray(32, 'k'));
+        qputenv("KIVI_DATA_DIR", dir.path().toUtf8());
+        ConversationStore store(dir.path() + "/conversation");
         Conversation conversation =
             exchange({}, ask("write a secret", "active_host_selection", "picked words"), clarifyEnvelope("new", "Why?"))
                 .conversation;
@@ -274,6 +275,24 @@ private slots:
         QVERIFY(store.load("someone/else").isEmpty());
         store.clear();
         QVERIFY(store.load("user/org").isEmpty());
+    }
+
+    void aConversationWhoseKeyCannotBeReadIsNotReplaced() {
+        QTemporaryDir dir;
+        qputenv("KIVI_DATA_DIR", dir.path().toUtf8());
+        const QString path = dir.path() + "/conversation", key = dir.path() + "/keys/hey-kivi.key";
+        const Conversation kept = exchange({}, ask("say hello"), authorEnvelope("new", "Hello.", "insert_at_caret"))
+                                      .conversation;
+        ConversationStore(path).save(kept, "user/org");
+
+        QVERIFY(QFile::rename(key, key + ".away"));
+        QVERIFY(QDir().mkpath(key));
+        ConversationStore(path).save(
+            exchange({}, ask("say bye"), authorEnvelope("new", "Bye.", "insert_at_caret")).conversation, "user/org");
+
+        QVERIFY(QDir().rmdir(key));
+        QVERIFY(QFile::rename(key + ".away", key));
+        QCOMPARE(ConversationStore(path).load("user/org").toJson(), kept.toJson());
     }
 
     void appIdsAreSafeForTheWire() {

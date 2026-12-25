@@ -30,7 +30,7 @@ class Controller : public QObject {
     Q_PROPERTY(QString hint READ hint NOTIFY hintChanged)
 
 public:
-    Controller(DesktopPort &desktop, AccountPort &account, const QString &storePath, const QByteArray &storeKey,
+    Controller(DesktopPort &desktop, AccountPort &account, const QString &storePath,
                const Kivi::Timings &timings = Kivi::kTimings, QObject *parent = nullptr);
     ~Controller() override;
 

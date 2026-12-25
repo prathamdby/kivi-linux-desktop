@@ -4,7 +4,6 @@
 #include "take/heykivi/conversation.h"
 #include "take/heykivi/store.h"
 
-#include <QByteArray>
 #include <QString>
 
 namespace kivi::take::heykivi {
@@ -12,8 +11,7 @@ namespace kivi::take::heykivi {
 // The conversation in hand and its copy on disk, which belongs to one account.
 class KeptConversation {
 public:
-    KeptConversation(AccountPort &account, const QString &path, const QByteArray &key)
-        : m_account(account), m_store(path, key) {}
+    KeptConversation(AccountPort &account, const QString &path) : m_account(account), m_store(path) {}
 
     Conversation &value() { return m_conversation; }
     const Conversation &value() const { return m_conversation; }
@@ -24,7 +22,7 @@ public:
     void setIncognito(bool on) { m_incognito = on; }
     void take(const Applied &applied);
     bool restore(); // false when there is nothing to read back into
-    void save() const;
+    void save();
     void clear();
 
 private:

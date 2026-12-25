@@ -17,7 +17,7 @@ bool KeptConversation::restore() {
     return true;
 }
 
-void KeptConversation::save() const {
+void KeptConversation::save() {
     const QString account = owner();
     if (m_incognito || account.isEmpty())
         return;

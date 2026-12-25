@@ -1,22 +1,21 @@
 #pragma once
 
+#include "store/sealed_file.h"
 #include "take/heykivi/conversation.h"
-
-#include <QByteArray>
 
 namespace kivi::take::heykivi {
 
+// The one conversation kept on disk, sealed, and tagged with the account it belongs to.
 class ConversationStore {
 public:
-    ConversationStore(const QString &path, const QByteArray &key) : m_path(path), m_key(key) {}
+    explicit ConversationStore(const QString &path) : m_file(path, QStringLiteral("hey-kivi")) {}
 
-    void save(const Conversation &conversation, const QString &owner) const;
-    Conversation load(const QString &owner) const;
-    void clear() const;
+    void save(const Conversation &conversation, const QString &owner);
+    Conversation load(const QString &owner);
+    void clear();
 
 private:
-    QString m_path;
-    QByteArray m_key;
+    kivi::store::SealedFile m_file;
 };
 
 } // namespace kivi::take::heykivi
