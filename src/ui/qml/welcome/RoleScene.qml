@@ -9,8 +9,11 @@ Item {
         "Founder", "Product manager", "Marketing", "Sales", "Customer support", "Work or business", "Consultant",
         "Healthcare", "Legal", "Something else"]
     property var selection: []
+    property bool navigable: true
 
     signal next(var selection)
+    signal backRequested()
+    signal skipRequested()
 
     width: 1180
     height: 760
@@ -110,5 +113,28 @@ Item {
         y: 672
         text: "Continue"
         onClicked: scene.next(scene.roles.filter(role => scene.selection.includes(role)))
+    }
+
+    TextLink {
+        objectName: "stageBack"
+        Accessible.name: "← Back"
+        x: 0
+        y: 700
+        width: 100
+        height: 36
+        enabled: scene.navigable
+        text: "← Back"
+        onClicked: scene.backRequested()
+    }
+    TextLink {
+        objectName: "stageSkip"
+        Accessible.name: "Skip for now"
+        x: 1020
+        y: 700
+        width: 140
+        height: 36
+        enabled: scene.navigable
+        text: "Skip for now"
+        onClicked: scene.skipRequested()
     }
 }
