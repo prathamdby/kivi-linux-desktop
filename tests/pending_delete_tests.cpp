@@ -55,6 +55,32 @@ private slots:
         QTRY_COMPARE(committed, QStringList{u"b"_s});
     }
 
+    void missingIdDoesNotRestoreTheLatest() {
+        QStringList committed;
+        kivi::ui::PendingDelete pending(timingsWithUndo(30), [&](const QString &id) { committed.append(id); });
+        const QVariant waiting(u"row"_s);
+        pending.remove(u"a"_s, waiting);
+
+        const auto back = pending.undo(u"missing"_s);
+        QVERIFY(!back.has_value());
+        QTRY_COMPARE(committed, QStringList{u"a"_s});
+    }
+
+    void emptyUndoRestoresTheLatest() {
+        QStringList committed;
+        kivi::ui::PendingDelete pending(timingsWithUndo(30), [&](const QString &id) { committed.append(id); });
+        const QVariant earlier(u"one"_s);
+        const QVariant latest(u"two"_s);
+        pending.remove(u"a"_s, earlier);
+        pending.remove(u"b"_s, latest);
+
+        const auto back = pending.undo(u""_s);
+        QVERIFY(back.has_value());
+        QCOMPARE(back->id, u"b"_s);
+        QCOMPARE(back->item, latest);
+        QTRY_COMPARE(committed, QStringList{u"a"_s});
+    }
+
     void waitEndsAndCommitsOnce() {
         QStringList committed;
         kivi::ui::PendingDelete pending(timingsWithUndo(30), [&](const QString &id) { committed.append(id); });
@@ -126,6 +152,20 @@ private slots:
             pending.remove(u"a"_s, QVariant(u"one"_s));
             pending.remove(u"b"_s, QVariant(u"two"_s));
         }
+        QCOMPARE(committed, QStringList({u"a"_s, u"b"_s}));
+    }
+
+    void callbackDeletesTheObjectAndRecordsEachIdOnce() {
+        QStringList committed;
+        kivi::ui::PendingDelete *pending = nullptr;
+        pending = new kivi::ui::PendingDelete(timingsWithUndo(60000), [&](const QString &id) {
+            committed.append(id);
+            delete pending;
+            pending = nullptr;
+        });
+        pending->remove(u"a"_s, QVariant(u"one"_s));
+        pending->remove(u"b"_s, QVariant(u"two"_s));
+        pending->leave();
         QCOMPARE(committed, QStringList({u"a"_s, u"b"_s}));
     }
 };
