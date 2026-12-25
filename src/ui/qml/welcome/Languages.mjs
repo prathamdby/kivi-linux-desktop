@@ -27,7 +27,7 @@ export const LANGUAGES = Object.freeze([
     ["sd-IN", "سنڌي (Sindhi)", "سنڌي", "sindhi"],
 ].map(([code, name, native, roman]) => Object.freeze({ code, name, native, roman })));
 
-// Only these can be the primary language.
+// A stored hint outside this list falls back to Auto detect.
 const PRIMARY = ["en-IN", "hi-IN", "ta-IN", "te-IN", "bn-IN", "kn-IN", "mr-IN", "gu-IN", "ml-IN",
                  "pa-IN", "or-IN"];
 
@@ -50,7 +50,7 @@ export function defaults(settings) {
 }
 
 export function displayLabel(code, secondary) {
-    return code ? find(code).name : secondary ? "None" : "Auto-Detect";
+    return code ? find(code).name : secondary ? "None" : "Auto detect";
 }
 
 export function optionLabel(code, secondary) {
@@ -64,7 +64,7 @@ export function accessibleLabel(code, secondary) {
 export function matches(secondary, primary, search) {
     const wanted = search.toLowerCase();
     return LANGUAGES.filter(({ code }) => {
-        if (secondary ? code && code === primary : code && !PRIMARY.includes(code))
+        if (secondary && code && code === primary)
             return false;
         return accessibleLabel(code, false).toLowerCase().includes(wanted)
             || (!code && optionLabel("", secondary).toLowerCase().includes(wanted));
