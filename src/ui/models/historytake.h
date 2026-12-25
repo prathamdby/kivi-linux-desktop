@@ -7,6 +7,7 @@ namespace kivi::ui {
 
 enum class HistoryKind { Dictation, Edit, HeyKivi };
 enum class HistoryStatus { Done, Failed, Unfinished };
+enum class HistoryCapture { Unknown, Complete, Retried, Suspect, AudioPending };
 
 struct HistoryTake {
     QString id;
@@ -14,6 +15,7 @@ struct HistoryTake {
     QString appKey;
     HistoryKind kind = HistoryKind::Dictation;
     HistoryStatus status = HistoryStatus::Done;
+    HistoryCapture capture = HistoryCapture::Unknown;
     QString rawText;
     QString formattedText;
     QDateTime createdAt;
@@ -21,6 +23,7 @@ struct HistoryTake {
     bool incompleteAudio = false;
     bool canRetry = false;
     std::optional<QString> conversationCopyText;
+    std::optional<QString> conversationStatusText;
     QString conversationAsk;
     QString conversationTitle;
     bool retried = false;

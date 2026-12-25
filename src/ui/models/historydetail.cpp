@@ -129,7 +129,8 @@ Message failureMessage(const HistoryTake &take, bool retryStillFailed) {
     }
     if (take.incompleteAudio)
         return incompleteAudioSentence();
-    if (take.status == HistoryStatus::Done) {
+    if (take.capture == HistoryCapture::Complete || take.capture == HistoryCapture::Retried
+        || take.capture == HistoryCapture::Suspect) {
         return sentence(QT_TRANSLATE_NOOP(
             "Kivi", "No words came through in this take, and no audio was kept to try again."));
     }

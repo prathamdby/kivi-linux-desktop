@@ -231,8 +231,45 @@ private slots:
         HistoryTake silent = takeAt(9, 5);
         silent.formattedText.clear();
         silent.rawText.clear();
+        silent.capture = HistoryCapture::Complete;
         QCOMPARE(HistoryDetail(silent, today).pane().failureMessage.english(),
                  QStringLiteral("No words came through in this take, and no audio was kept to try again."));
+    }
+
+    void suspectUsesTheNoWordsSentence() {
+        const QDate today(2026, 12, 25);
+        const QString noWords = QStringLiteral(
+            "No words came through in this take, and no audio was kept to try again.");
+        HistoryTake take = takeAt(9, 5);
+        take.status = HistoryStatus::Unfinished;
+        take.formattedText.clear();
+        take.rawText.clear();
+        take.capture = HistoryCapture::Suspect;
+        QCOMPARE(HistoryDetail(take, today).pane().failureTitle.english(),
+                 QStringLiteral("Kivi couldn’t finish this take"));
+        QCOMPARE(HistoryDetail(take, today).pane().failureMessage.english(), noWords);
+
+        take.capture = HistoryCapture::Complete;
+        take.status = HistoryStatus::Done;
+        QCOMPARE(HistoryDetail(take, today).pane().failureMessage.english(), noWords);
+
+        take.capture = HistoryCapture::Retried;
+        QCOMPARE(HistoryDetail(take, today).pane().failureMessage.english(), noWords);
+    }
+
+    void unknownUsesTheDroppedConnectionSentence() {
+        const QDate today(2026, 12, 25);
+        const QString dropped = QStringLiteral(
+            "The connection dropped before any audio reached Kivi, so there is nothing to try again with.");
+        HistoryTake take = takeAt(9, 5);
+        take.status = HistoryStatus::Unfinished;
+        take.formattedText.clear();
+        take.rawText.clear();
+        take.capture = HistoryCapture::Unknown;
+        QCOMPARE(HistoryDetail(take, today).pane().failureMessage.english(), dropped);
+
+        take.capture = HistoryCapture::AudioPending;
+        QCOMPARE(HistoryDetail(take, today).pane().failureMessage.english(), dropped);
     }
 };
 
