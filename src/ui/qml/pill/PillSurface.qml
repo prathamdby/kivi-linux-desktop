@@ -28,7 +28,7 @@ Item {
     property real handleReveal: (movable && hovered) ? 1 : 0
     property real handleLit: (movable && handleHovered) ? 1 : 0
 
-    implicitWidth: Math.round(57 * uiScale) + 16
+    implicitWidth: Math.round((57 + 16) * uiScale) + 16
     implicitHeight: Math.round(18 * uiScale) + 33
 
     Behavior on handleReveal {

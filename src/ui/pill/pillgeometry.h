@@ -11,7 +11,7 @@
 #include <cmath>
 #include <optional>
 
-namespace Kivi::Pill {
+namespace kivi::ui::pill {
 
 inline constexpr double minScale = 0.8;
 inline constexpr double maxScale = 1.6;
@@ -23,6 +23,7 @@ inline constexpr int handleGap = 15;
 inline constexpr int handleHalfWidth = 14;
 inline constexpr int handleHalfHeight = 10;
 inline constexpr int dragThreshold = 4;
+inline constexpr double signExtra = 16.0;
 inline constexpr double dockTopY = 40.0;
 inline constexpr double dockBottomY = 24.0;
 inline constexpr double clampSideMargin = 40.0;
@@ -40,12 +41,17 @@ inline double takeWidth(double scale) { return 57.0 * clampScale(scale); }
 inline double takeHeight(double scale) { return 18.0 * clampScale(scale); }
 inline double takeRadius(double scale) { return 9.0 * clampScale(scale); }
 
-// The window holds the pill at its take size, a glow margin, and the drag
-// handle above the pill.
+// The talking mic end is the widest body. The window holds that body, a glow
+// margin on each side, and the drag handle above the pill. The body stays centred.
+inline double widestBody(double scale) {
+    const double bounded = clampScale(scale);
+    return takeWidth(bounded) + signExtra * bounded;
+}
+
 inline QSize windowSize(double scale) {
     const double bounded = clampScale(scale);
-    return QSize(qRound(57.0 * bounded) + 2 * glowMargin,
-                 qRound(18.0 * bounded) + handleReach + glowMargin);
+    return QSize(qRound(widestBody(bounded)) + 2 * glowMargin,
+                 qRound(takeHeight(bounded)) + handleReach + glowMargin);
 }
 
 inline QPointF bodyCenterInWindow(double scale) {
@@ -97,8 +103,8 @@ inline QPoint windowTopLeftForCenter(const QPointF &center, double scale) {
     return QPoint(qRound(center.x() - body.x()), qRound(center.y() - body.y()));
 }
 
-// Keeps the whole pill window inside the work area, with the Windows insets
-// as minimums.
+// Keeps the whole window inside the work area. Side and vertical insets are
+// minimums, so a wider window asks for more room.
 inline QPointF clampOrbCenter(const QPointF &center, const QRect &workArea, double scale) {
     if (!workArea.isValid())
         return center;
@@ -128,4 +134,4 @@ inline std::optional<QPoint> parseSavedOrigin(const QJsonValue &x, const QJsonVa
     return QPoint(qRound(px), qRound(py));
 }
 
-} // namespace Kivi::Pill
+} // namespace kivi::ui::pill

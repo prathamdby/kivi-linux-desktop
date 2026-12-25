@@ -8,8 +8,9 @@
 #include <QString>
 #include <QTimer>
 
-#include <functional>
 #include <optional>
+
+namespace kivi::ui::pill {
 
 // Where the pill's window sits: docked to the top or bottom of the work area,
 // or parked where the drag handle left it. The window follows the geometry
@@ -64,8 +65,6 @@ public:
     Q_INVOKABLE QRect bodyHitRect() const;
     Q_INVOKABLE QRect handleHitRect() const;
 
-    void setClock(std::function<qint64()> clock);
-
 signals:
     void positionChanged();
     void movableChanged();
@@ -87,7 +86,8 @@ private:
         ParkedPressed,
         Dragging,
         ParkedDragging,
-        Returning
+        Returning,
+        ReturningPressed
     };
 
     struct Gesture {
@@ -120,5 +120,6 @@ private:
     Gesture m_gesture;
     int m_doubleClickMs = 0;
     QTimer m_returnTimer;
-    std::function<qint64()> m_clock;
 };
+
+} // namespace kivi::ui::pill

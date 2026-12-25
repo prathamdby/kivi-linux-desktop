@@ -64,7 +64,7 @@ Item {
     property real lastVoiceHeight: 0
     property real freezeAt: 0
 
-    implicitWidth: Math.round(57 * uiScale) + 16
+    implicitWidth: Math.round((57 + 16) * uiScale) + 16
     implicitHeight: Math.round(18 * uiScale) + 16
 
     Behavior on pop {

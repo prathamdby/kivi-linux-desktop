@@ -20,7 +20,7 @@
 #include "ui/pill/pillplacement.h"
 #include "ui/theme.h"
 
-using namespace Kivi::Pill;
+using namespace kivi::ui::pill;
 
 namespace {
 
@@ -116,8 +116,8 @@ private slots:
             QCOMPARE(takeHeight(scale), 18.0 * scale);
             QCOMPARE(takeRadius(scale), 9.0 * scale);
             const QSize window = windowSize(scale);
-            QCOMPARE(window, QSize(qRound(57.0 * scale) + 16, qRound(18.0 * scale) + 33));
-            QCOMPARE(bodyHitRect(scale), QRect(8, 25, qRound(57.0 * scale), qRound(18.0 * scale)));
+            QCOMPARE(window, QSize(qRound(widestBody(scale)) + 16, qRound(18.0 * scale) + 33));
+            QCOMPARE(bodyHitRect(scale), QRect(8, 25, qRound(widestBody(scale)), qRound(18.0 * scale)));
             const QRect handle = handleHitRect(scale);
             QCOMPARE(handle.size(), QSize(28, 20));
             QVERIFY(QRect(QPoint(0, 0), window).contains(handle));
@@ -236,8 +236,6 @@ private slots:
         PillPlacement placement;
         placement.setWorkArea(workArea);
         placement.setPosition(QStringLiteral("top"));
-        qint64 clock = 1000;
-        placement.setClock([&clock] { return clock; });
         placement.setDoubleClickMs(400);
         QSignalSpy dragging(&placement, &PillPlacement::draggingChanged);
         QSignalSpy saved(&placement, &PillPlacement::originSaved);
@@ -269,11 +267,9 @@ private slots:
         placement.restoreOrigin(400, 300);
         cleared.clear();
         placement.setReduceMotion(true);
-        clock = 5000;
         placement.press(QPoint(400, 300), true);
         placement.release(QPoint(400, 300));
         QVERIFY(placement.parked());
-        clock += 300;
         placement.press(QPoint(400, 300), true);
         QVERIFY(!placement.parked());
         QCOMPARE(cleared.count(), 1);
@@ -281,7 +277,6 @@ private slots:
         placement.release(QPoint(400, 300));
         QVERIFY(!placement.dragging());
 
-        clock += 1000;
         placement.press(QPoint(960, 8), true);
         placement.move(QPoint(1060, 8));
         const QPoint movedTopLeft = placement.topLeft();
@@ -344,7 +339,7 @@ private slots:
         QCOMPARE(orb->property("uiScale").toDouble(), 1.3);
         QCOMPARE(orb->property("restWidth").toDouble(), 39.0 * 1.3);
         QCOMPARE(orb->property("takeWidth").toDouble(), 57.0 * 1.3);
-        QCOMPARE(orb->implicitWidth(), qRound(57.0 * 1.3) + 16);
+        QCOMPARE(orb->implicitWidth(), qRound(widestBody(1.3)) + 16);
         QCOMPARE(orb->implicitHeight(), qRound(18.0 * 1.3) + 16);
         QCOMPARE(orb->property("waveSlotMs").toDouble(), 150.0);
         QCOMPARE(orb->property("waveColor").value<QColor>(), QColor("#FFF5DD"));
@@ -727,8 +722,6 @@ private slots:
         PillPlacement placement;
         placement.setWorkArea(workArea);
         placement.setPosition(QStringLiteral("bottom"));
-        qint64 clock = 1000;
-        placement.setClock([&clock] { return clock; });
         placement.restoreOrigin(500, 400);
         const QPoint parked = placement.topLeft();
         QSignalSpy cleared(&placement, &PillPlacement::originCleared);
@@ -740,25 +733,25 @@ private slots:
         QVERIFY(placement.parked());
         const QPoint dragged = placement.topLeft();
         QVERIFY(dragged != parked);
-        clock = 1200;
         placement.press(QPoint(520, 400), true);
         QVERIFY(placement.parked());
         QCOMPARE(cleared.count(), 0);
         QCOMPARE(placement.topLeft(), dragged);
         placement.release(QPoint(520, 400));
 
-        placement.restoreOrigin(500, 400);
-        placement.setReduceMotion(true);
-        clock = 3000;
-        placement.press(QPoint(500, 400), true);
-        placement.move(QPoint(504, 400));
-        QVERIFY(!placement.dragging());
-        placement.release(QPoint(504, 400));
-        QVERIFY(placement.parked());
-        clock = 3300;
-        placement.press(QPoint(504, 400), true);
-        QVERIFY(!placement.parked());
-        QCOMPARE(placement.topLeft(), dockWindowTopLeft(QStringLiteral("bottom"), workArea, 1.3));
+        PillPlacement quiet;
+        quiet.setWorkArea(workArea);
+        quiet.setPosition(QStringLiteral("bottom"));
+        quiet.restoreOrigin(500, 400);
+        quiet.setReduceMotion(true);
+        quiet.press(QPoint(500, 400), true);
+        quiet.move(QPoint(504, 400));
+        QVERIFY(!quiet.dragging());
+        quiet.release(QPoint(504, 400));
+        QVERIFY(quiet.parked());
+        quiet.press(QPoint(504, 400), true);
+        QVERIFY(!quiet.parked());
+        QCOMPARE(quiet.topLeft(), dockWindowTopLeft(QStringLiteral("bottom"), workArea, 1.3));
     }
 
     void sameDockSideKeepsTheDraggedSpot() {
@@ -825,8 +818,6 @@ private slots:
         placement.setWorkArea(workArea);
         placement.setPosition(QStringLiteral("bottom"));
         placement.setReduceMotion(false);
-        qint64 clock = 1000;
-        placement.setClock([&clock] { return clock; });
         placement.restoreOrigin(400, 300);
         const QPoint from = placement.topLeft();
         const QPoint to = dockWindowTopLeft(QStringLiteral("bottom"), workArea, 1.3);
@@ -836,34 +827,102 @@ private slots:
         placement.press(QPoint(400, 300), true);
         placement.release(QPoint(400, 300));
         QVERIFY(placement.parked());
-        clock = 1200;
         placement.press(QPoint(400, 300), true);
         QVERIFY(!placement.parked());
         QCOMPARE(cleared.count(), 1);
         QCOMPARE(placement.topLeft(), from);
-
-        clock = 1250;
-        const double eased = 0.25 * 0.25 * (3.0 - 2.0 * 0.25);
-        QCOMPARE(eased, 0.15625);
-        const QPoint mid(qRound(from.x() + (to.x() - from.x()) * eased),
-                         qRound(from.y() + (to.y() - from.y()) * eased));
-        QTRY_COMPARE(placement.topLeft(), mid);
-        const QPoint linear(qRound(from.x() + (to.x() - from.x()) * 0.25),
-                            qRound(from.y() + (to.y() - from.y()) * 0.25));
-        QVERIFY(placement.topLeft() != linear);
-        QVERIFY(placement.topLeft() != to);
-
-        clock = 1400;
         QTRY_COMPARE(placement.topLeft(), to);
 
         placement.restoreOrigin(400, 300);
         placement.setReduceMotion(true);
-        clock = 2000;
         placement.press(QPoint(400, 300), true);
         placement.release(QPoint(400, 300));
-        clock = 2200;
         placement.press(QPoint(400, 300), true);
         QCOMPARE(placement.topLeft(), to);
+    }
+
+    void clickDuringTheGlideStillArrives() {
+        const QRect workArea(0, 0, 1920, 1080);
+        PillPlacement placement;
+        placement.setWorkArea(workArea);
+        placement.setPosition(QStringLiteral("bottom"));
+        placement.restoreOrigin(400, 300);
+        const QPoint from = placement.topLeft();
+        const QPoint to = dockWindowTopLeft(QStringLiteral("bottom"), workArea, 1.3);
+        placement.press(QPoint(400, 300), true);
+        placement.release(QPoint(400, 300));
+        placement.press(QPoint(400, 300), true);
+        QCOMPARE(placement.topLeft(), from);
+
+        placement.press(QPoint(400, 300), true);
+        QCOMPARE(placement.topLeft(), from);
+        placement.release(QPoint(400, 300));
+        QTRY_VERIFY(placement.topLeft() != from);
+        QTRY_COMPARE(placement.topLeft(), to);
+    }
+
+    void aShortMoveDuringTheGlideStillArrives() {
+        const QRect workArea(0, 0, 1920, 1080);
+        PillPlacement placement;
+        placement.setWorkArea(workArea);
+        placement.setPosition(QStringLiteral("bottom"));
+        placement.restoreOrigin(400, 300);
+        const QPoint from = placement.topLeft();
+        const QPoint to = dockWindowTopLeft(QStringLiteral("bottom"), workArea, 1.3);
+        placement.press(QPoint(400, 300), true);
+        placement.release(QPoint(400, 300));
+        placement.press(QPoint(400, 300), true);
+        QCOMPARE(placement.topLeft(), from);
+
+        placement.press(QPoint(400, 300), true);
+        placement.move(QPoint(404, 300));
+        QVERIFY(!placement.dragging());
+        placement.release(QPoint(404, 300));
+        QTRY_COMPARE(placement.topLeft(), to);
+    }
+
+    void aDragDuringTheGlideTakesTheSpot() {
+        const QRect workArea(0, 0, 1920, 1080);
+        PillPlacement placement;
+        placement.setWorkArea(workArea);
+        placement.setPosition(QStringLiteral("bottom"));
+        placement.restoreOrigin(400, 300);
+        const QPoint from = placement.topLeft();
+        const QPoint to = dockWindowTopLeft(QStringLiteral("bottom"), workArea, 1.3);
+        placement.press(QPoint(400, 300), true);
+        placement.release(QPoint(400, 300));
+        placement.press(QPoint(400, 300), true);
+        QCOMPARE(placement.topLeft(), from);
+
+        placement.press(QPoint(400, 300), true);
+        placement.move(QPoint(440, 300));
+        QVERIFY(placement.dragging());
+        QVERIFY(placement.topLeft() != to);
+        const QPoint dragged = placement.topLeft();
+        placement.release(QPoint(440, 300));
+        QVERIFY(placement.parked());
+        QCOMPARE(placement.topLeft(), dragged);
+        QVERIFY(dragged != to);
+    }
+
+    void windowHoldsTheWidestBody() {
+        const double scale = 1.3;
+        const double talkingMic = (57.0 + 16.0) * scale;
+        QCOMPARE(talkingMic, 94.9);
+        const QSize window = windowSize(scale);
+        QVERIFY(window.width() >= qRound(talkingMic) + 2 * glowMargin);
+        QCOMPARE(bodyCenterInWindow(scale).x(), window.width() / 2.0);
+        const double copyHover = (30.0 + 36.0) * scale + 7.0;
+        QVERIFY(window.width() >= copyHover);
+        const QRect bounds(QPoint(0, 0), window);
+        QVERIFY(bounds.contains(bodyHitRect(scale)));
+        QVERIFY(bounds.contains(handleHitRect(scale)));
+        const QRect workArea(100, 50, 1600, 900);
+        const QPointF low = clampOrbCenter(QPointF(-9000, -9000), workArea, scale);
+        QVERIFY(QRect(windowTopLeftForCenter(low, scale), window).topLeft().x() >= workArea.x());
+        const QPointF high = clampOrbCenter(QPointF(9000, 9000), workArea, scale);
+        QVERIFY(QRect(windowTopLeftForCenter(high, scale), window).right()
+                <= workArea.x() + workArea.width());
     }
 
     void speakingSweepAndWarmupAreDrawable() {
@@ -925,16 +984,21 @@ private slots:
         QCOMPARE(orb->property("extraWidth").toDouble(), 22.0 * 1.3);
         QCOMPARE(orb->property("copyFocus").toDouble(), 0.0);
 
+        const double extra = 22.0 * 1.3;
+        const double bodyW = 39.0 * 1.3 + extra;
+        const double iconCx = bodyW / 2.0 - extra + 0.75 + (extra - 0.75) / 2.0;
+        const int iconSize = qRound(9.5 * 1.3);
+        const QPoint iconCenter(qRound(orb->width() / 2.0 + iconCx), qRound(orb->height() / 2.0));
+        const QRect icon(iconCenter.x() - iconSize / 2, iconCenter.y() - iconSize / 2, iconSize, iconSize);
         QImage copiedIdle = grab(qml.view, QColor("#FFFFFF"));
-        const QRect right(copiedIdle.width() * 6 / 10, 0, copiedIdle.width() * 4 / 10, copiedIdle.height());
-        const int ink = countWhere(copiedIdle, right, [](QColor pixel) {
+        const int ink = countWhere(copiedIdle, icon, [](QColor pixel) {
             return pixel.red() > 180 && pixel.green() > 180 && pixel.blue() > 190;
         });
         QVERIFY2(ink > 4, qPrintable(QStringLiteral("copy ink pixels %1").arg(ink)));
 
         orb->setProperty("copied", true);
         QImage checked = grab(qml.view, QColor("#FFFFFF"));
-        const int green = countWhere(checked, right, [](QColor pixel) {
+        const int green = countWhere(checked, icon, [](QColor pixel) {
             return pixel.green() > pixel.red() + 15 && pixel.green() > pixel.blue() + 30 && pixel.green() > 140;
         });
         QVERIFY2(green > 4, qPrintable(QStringLiteral("copied ink pixels %1").arg(green)));

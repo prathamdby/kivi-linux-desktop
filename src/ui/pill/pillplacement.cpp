@@ -6,33 +6,28 @@
 #include <QDateTime>
 #include <QtGlobal>
 
-PillPlacement::PillPlacement(QObject *parent)
-    : QObject(parent), m_returnTimer(this),
-      m_clock([] { return QDateTime::currentMSecsSinceEpoch(); }) {
+namespace kivi::ui::pill {
+
+PillPlacement::PillPlacement(QObject *parent) : QObject(parent), m_returnTimer(this) {
     m_doubleClickMs = Kivi::kTimings.ui.pillDoubleClick;
     m_returnTimer.setInterval(Kivi::kTimings.ui.pillMotionFrame);
     connect(&m_returnTimer, &QTimer::timeout, this, &PillPlacement::sampleReturn);
 }
 
 QSize PillPlacement::windowSize() const {
-    return Kivi::Pill::windowSize(m_scale);
+    return kivi::ui::pill::windowSize(m_scale);
 }
 
 QPointF PillPlacement::orbCenter() const {
-    return Kivi::Pill::orbCenterForTopLeft(m_topLeft, m_scale);
+    return orbCenterForTopLeft(m_topLeft, m_scale);
 }
 
 QRect PillPlacement::bodyHitRect() const {
-    return Kivi::Pill::bodyHitRect(m_scale);
+    return kivi::ui::pill::bodyHitRect(m_scale);
 }
 
 QRect PillPlacement::handleHitRect() const {
-    return Kivi::Pill::handleHitRect(m_scale);
-}
-
-void PillPlacement::setClock(std::function<qint64()> clock) {
-    m_clock = clock ? std::move(clock)
-                    : std::function<qint64()>([] { return QDateTime::currentMSecsSinceEpoch(); });
+    return kivi::ui::pill::handleHitRect(m_scale);
 }
 
 bool PillPlacement::parked() const {
@@ -78,7 +73,7 @@ void PillPlacement::setDoubleClickMs(int milliseconds) {
 }
 
 void PillPlacement::setPosition(const QString &position) {
-    const QString next = Kivi::Pill::normalizePosition(position);
+    const QString next = normalizePosition(position);
     if (next == m_position)
         return;
     m_position = next;
@@ -105,7 +100,7 @@ void PillPlacement::setMovable(bool movable) {
 }
 
 void PillPlacement::setScale(double scale) {
-    const double next = Kivi::Pill::clampScale(scale);
+    const double next = clampScale(scale);
     if (qFuzzyCompare(next, m_scale))
         return;
     const bool held = dragging() || parked();
@@ -113,14 +108,14 @@ void PillPlacement::setScale(double scale) {
     m_scale = next;
     emit scaleChanged();
     if (held && m_workArea.isValid()) {
-        const QPointF clamped = Kivi::Pill::clampOrbCenter(center, m_workArea, m_scale);
-        const QPoint topLeft = Kivi::Pill::windowTopLeftForCenter(clamped, m_scale);
+        const QPointF clamped = clampOrbCenter(center, m_workArea, m_scale);
+        const QPoint topLeft = windowTopLeftForCenter(clamped, m_scale);
         if (dragging())
             m_gesture.dragStartTopLeft += topLeft - m_topLeft;
         m_topLeft = topLeft;
     } else {
         stopReturn();
-        m_topLeft = Kivi::Pill::dockWindowTopLeft(m_position, m_workArea, m_scale);
+        m_topLeft = dockWindowTopLeft(m_position, m_workArea, m_scale);
     }
     emit geometryChanged();
 }
@@ -136,7 +131,7 @@ void PillPlacement::setWorkArea(const QRect &workArea) {
         holdWhereItIs();
     else {
         stopReturn();
-        setTopLeft(Kivi::Pill::dockWindowTopLeft(m_position, m_workArea, m_scale));
+        setTopLeft(dockWindowTopLeft(m_position, m_workArea, m_scale));
     }
 }
 
@@ -144,8 +139,8 @@ void PillPlacement::restoreOrigin(int x, int y) {
     if (!m_movable || !m_workArea.isValid())
         return;
     stopReturn();
-    const QPointF center = Kivi::Pill::clampOrbCenter(QPointF(x, y), m_workArea, m_scale);
-    const QPoint next = Kivi::Pill::windowTopLeftForCenter(center, m_scale);
+    const QPointF center = clampOrbCenter(QPointF(x, y), m_workArea, m_scale);
+    const QPoint next = windowTopLeftForCenter(center, m_scale);
     setHold(Hold::Parked);
     setTopLeft(next);
 }
@@ -168,6 +163,13 @@ void PillPlacement::press(const QPoint &globalPos, bool onHandle) {
         beginDockReturn(true);
         return;
     }
+    if (m_hold == Hold::Returning || m_hold == Hold::ReturningPressed) {
+        m_gesture.handlePressAt = now;
+        m_gesture.pressStart = globalPos;
+        m_gesture.dragStartTopLeft = m_topLeft;
+        setHold(Hold::ReturningPressed);
+        return;
+    }
     stopReturn();
     m_gesture.handlePressAt = now;
     setHold(parked() ? Hold::ParkedPressed : Hold::Pressed);
@@ -176,12 +178,21 @@ void PillPlacement::press(const QPoint &globalPos, bool onHandle) {
 }
 
 void PillPlacement::move(const QPoint &globalPos) {
+    if (m_hold == Hold::ReturningPressed) {
+        const QPoint delta = globalPos - m_gesture.pressStart;
+        if (qAbs(delta.x()) <= dragThreshold && qAbs(delta.y()) <= dragThreshold)
+            return;
+        m_gesture.handlePressAt.reset();
+        m_returnTimer.stop();
+        setHold(Hold::Dragging);
+        applyDrag(globalPos);
+        return;
+    }
     if (!pressed())
         return;
     const QPoint delta = globalPos - m_gesture.pressStart;
     if (!dragging()) {
-        if (qAbs(delta.x()) <= Kivi::Pill::dragThreshold
-            && qAbs(delta.y()) <= Kivi::Pill::dragThreshold)
+        if (qAbs(delta.x()) <= dragThreshold && qAbs(delta.y()) <= dragThreshold)
             return;
         m_gesture.handlePressAt.reset();
         setHold(parked() ? Hold::ParkedDragging : Hold::Dragging);
@@ -190,6 +201,10 @@ void PillPlacement::move(const QPoint &globalPos) {
 }
 
 void PillPlacement::release(const QPoint &globalPos) {
+    if (m_hold == Hold::ReturningPressed) {
+        setHold(Hold::Returning);
+        return;
+    }
     if (!pressed())
         return;
     if (!dragging()) {
@@ -203,6 +218,10 @@ void PillPlacement::release(const QPoint &globalPos) {
 }
 
 void PillPlacement::cancelDrag() {
+    if (m_hold == Hold::ReturningPressed) {
+        setHold(Hold::Returning);
+        return;
+    }
     if (!pressed() && !dragging())
         return;
     const bool wasDragging = dragging();
@@ -220,7 +239,7 @@ void PillPlacement::setTopLeft(const QPoint &topLeft) {
 }
 
 void PillPlacement::dock() {
-    const QPoint next = Kivi::Pill::dockWindowTopLeft(m_position, m_workArea, m_scale);
+    const QPoint next = dockWindowTopLeft(m_position, m_workArea, m_scale);
     if (next == m_topLeft && !m_workArea.isValid())
         return;
     setTopLeft(next);
@@ -231,8 +250,8 @@ void PillPlacement::clampParked() {
 }
 
 void PillPlacement::holdWhereItIs() {
-    const QPointF center = Kivi::Pill::clampOrbCenter(orbCenter(), m_workArea, m_scale);
-    const QPoint next = Kivi::Pill::windowTopLeftForCenter(center, m_scale);
+    const QPointF center = clampOrbCenter(orbCenter(), m_workArea, m_scale);
+    const QPoint next = windowTopLeftForCenter(center, m_scale);
     if (dragging())
         m_gesture.dragStartTopLeft += next - m_topLeft;
     setTopLeft(next);
@@ -259,19 +278,23 @@ void PillPlacement::beginDockReturn(bool animate) {
 
 void PillPlacement::stopReturn() {
     m_returnTimer.stop();
-    if (m_hold == Hold::Returning)
+    if (m_hold == Hold::Returning || m_hold == Hold::ReturningPressed)
         setHold(Hold::Docked);
 }
 
 void PillPlacement::sampleReturn() {
-    if (!m_returnTimer.isActive() || m_hold != Hold::Returning)
+    const bool gliding = m_hold == Hold::Returning || m_hold == Hold::ReturningPressed;
+    if (!m_returnTimer.isActive() || !gliding)
         return;
-    const QPoint to = Kivi::Pill::dockWindowTopLeft(m_position, m_workArea, m_scale);
+    const QPoint to = dockWindowTopLeft(m_position, m_workArea, m_scale);
     const double elapsed = static_cast<double>(nowMs() - m_gesture.returnStartMs);
     const double t = elapsed / Kivi::kTimings.ui.pillDockReturn;
     if (t >= 1.0 || m_reduceMotion) {
+        const bool held = m_hold == Hold::ReturningPressed;
         m_returnTimer.stop();
-        setHold(Hold::Docked);
+        if (held)
+            m_gesture.dragStartTopLeft = to;
+        setHold(held ? Hold::Pressed : Hold::Docked);
         setTopLeft(to);
         return;
     }
@@ -284,11 +307,13 @@ void PillPlacement::sampleReturn() {
 void PillPlacement::applyDrag(const QPoint &globalPos) {
     const QPoint delta = globalPos - m_gesture.pressStart;
     const QPoint candidate = m_gesture.dragStartTopLeft + delta;
-    const QPointF center = Kivi::Pill::orbCenterForTopLeft(candidate, m_scale);
-    const QPointF clamped = Kivi::Pill::clampOrbCenter(center, m_workArea, m_scale);
-    setTopLeft(Kivi::Pill::windowTopLeftForCenter(clamped, m_scale));
+    const QPointF center = orbCenterForTopLeft(candidate, m_scale);
+    const QPointF clamped = clampOrbCenter(center, m_workArea, m_scale);
+    setTopLeft(windowTopLeftForCenter(clamped, m_scale));
 }
 
 qint64 PillPlacement::nowMs() const {
-    return m_clock();
+    return QDateTime::currentMSecsSinceEpoch();
 }
+
+} // namespace kivi::ui::pill
