@@ -774,7 +774,7 @@ void AuthClient::mintOrgJwt(const QString &sessionToken, const QJsonObject &tena
                 m_orgJwtExpires = parseExpiry(jsonString(response.json, "expires_at"));
                 const QString previousOrgId = m_orgId;
                 const QString previousWorkspaceId = m_workspaceId;
-                applyOrgJwtClaims(token);
+                parseOrgJwtClaims(token, &m_orgId, &m_workspaceId);
                 if (signedIn()) {
                     save();
                     if (m_orgId != previousOrgId || m_workspaceId != previousWorkspaceId)

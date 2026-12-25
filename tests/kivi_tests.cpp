@@ -5293,10 +5293,12 @@ private slots:
             mints.append(QJsonDocument::fromJson(request.body).object());
             if (!mints.last().isEmpty() && mints.size() <= refusals)
                 return FakeSarvam::Response{403, compactJson({{"error", code}})};
-            return FakeSarvam::Response{200, compactJson({{"token", "new"}, {"expires_at", "2099-01-01T00:00:00Z"}})};
+            return FakeSarvam::Response{
+                200, compactJson({{"token", fakeOrgJwt(mints.last())}, {"expires_at", "2099-01-01T00:00:00Z"}})};
         };
         AuthClient auth(nullptr, session);
         QVERIFY(auth.loadSaved());
+        QSignalSpy tenantChanged(&auth, &AuthClient::tenantChanged);
         bool done = false;
         bool ok = false;
         auth.currentBearer([&](bool result, const QString &, const QString &) {
@@ -5309,6 +5311,9 @@ private slots:
         QCOMPARE(mints, expected);
         QCOMPARE(ok, succeeds);
         QVERIFY(auth.signedIn());
+        QCOMPARE(auth.orgId(), withoutTenant ? QString() : QStringLiteral("org-chosen"));
+        QCOMPARE(auth.workspaceId(), withoutTenant ? QString() : QStringLiteral("workspace-chosen"));
+        QCOMPARE(tenantChanged.count(), withoutTenant);
     }
 
     void takesFollowTheWorkspaceAfterLosingOne() {
