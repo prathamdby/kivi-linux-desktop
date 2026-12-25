@@ -37,6 +37,15 @@ bool isSpace(QChar c) {
 
 } // namespace
 
+QString appName(const QString &appId) {
+    if (appId == wireAppId(QString()))
+        return QString();
+    QStringList words = appId.section(u'.', -1).split(u'-', Qt::SkipEmptyParts);
+    for (QString &word : words)
+        word[0] = word.at(0).toUpper();
+    return words.join(u' ');
+}
+
 QString wireAppId(const QString &appId) {
     const QString key = appId.trimmed();
     if (key.isEmpty())

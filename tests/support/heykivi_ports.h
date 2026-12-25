@@ -72,7 +72,7 @@ public:
     }
     void selectText(const std::optional<FocusedWindow> &, const QString &fieldId, int start, int length,
                     QObject *context, std::function<void(bool)> done) override {
-        QTimer::singleShot(0, context, [this, fieldId, start, length, done] {
+        QTimer::singleShot(0, context, [this, fieldId, start, length, context, done] {
             const bool ok = fieldId == field.id;
             if (ok) {
                 field.selectionStart = start;
@@ -80,7 +80,10 @@ public:
                 if (length == 0)
                     field.caret = start;
             }
-            done(ok);
+            if (slowSelectReply)
+                QTimer::singleShot(200, context, [done, ok] { done(ok); });
+            else
+                done(ok);
         });
     }
     void copyProbe(const FocusedWindow &, QObject *context, std::function<void(CopyProbe)> done) override {
@@ -133,7 +136,7 @@ public:
     QStringList delivered, copied;
     int probes = 0;
     int silentReads = 0, slowReads = 0, unknownCopies = 0;
-    bool swallowPaste = false;
+    bool swallowPaste = false, slowSelectReply = false;
     QString pastedInto;
     QString copyable;
 };

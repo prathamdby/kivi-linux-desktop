@@ -380,6 +380,20 @@ private slots:
         QVERIFY(rig.account.bodies.constLast().value("target_kind").toString() != "active_host_selection");
     }
 
+    void cancellingAnUndoUnderWayLeavesNothingSelected() {
+        Rig rig;
+        rig.rewriteSelection();
+        QVERIFY(rig.settled());
+        QTRY_COMPARE(rig.desktop.field.value, "Hello small world");
+        rig.desktop.slowSelectReply = true;
+        rig.kivi.undo();
+        QTRY_COMPARE(rig.desktop.field.selection(), "small");
+        rig.kivi.cancel();
+        QTRY_COMPARE(rig.desktop.field.selection(), "");
+        QTest::qWait(250);
+        QCOMPARE(rig.desktop.field.value, "Hello small world");
+    }
+
     void theBoxNamesTheAppItIsAbout() {
         Rig rig;
         QCOMPARE(rig.kivi.box().value("appName").toString(), "");

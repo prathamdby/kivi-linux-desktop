@@ -13,6 +13,7 @@ struct Words {
 };
 
 QString wireAppId(const QString &appId);
+QString appName(const QString &appId); // empty when the app is not known
 
 enum class Surface { Plain, CodeEditor, Canvas, Spreadsheet };
 Surface surfaceOf(const QString &appId, const QString &title);
