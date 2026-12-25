@@ -363,6 +363,62 @@ private slots:
         QVERIFY(!manual.shouldStop("hello send", settings));
         QVERIFY(manual.resolve("hello, send", settings).submit);
     }
+
+    void aDecomposedSendWordMatchesAComposedTrigger() {
+        const QString composed = QString::fromUtf8("café");
+        const QString decomposed = composed.normalized(QString::NormalizationForm_D);
+        QVERIFY(decomposed != composed);
+        const VoiceSendMatch spoken = stripVoiceSendTrigger("hello " + decomposed, composed);
+        QVERIFY(spoken.matched);
+        QCOMPARE(spoken.text, "hello");
+        const VoiceSendMatch asked = stripVoiceSendTrigger("hello " + composed, decomposed);
+        QVERIFY(asked.matched);
+        QCOMPARE(asked.text, "hello");
+    }
+
+    void aPartialWithoutTheSendWordDoesNotStop() {
+        Settings settings;
+        settings.voiceSendEnabled = true;
+        VoiceSend voice(settings, chatWindow());
+        voice.focusChecked(false, false);
+        QVERIFY(voice.shouldStop("please send", settings));
+        QVERIFY(!voice.shouldStop("please", settings));
+    }
+
+    void voiceSendWarnings_data() {
+        QTest::addColumn<QString>("formatted");
+        QTest::addColumn<bool>("pressEnter");
+        QTest::addColumn<bool>("terminalAllowed");
+        QTest::addColumn<bool>("terminal");
+        QTest::addColumn<bool>("stopped");
+        QTest::addColumn<QString>("warning");
+        QTest::newRow("empty final")
+            << "   " << true << true << false << true
+            << "Kivi stopped on the send word, but the final text was empty. Nothing was sent.";
+        QTest::newRow("word missing")
+            << "hello" << true << true << false << true
+            << "Kivi stopped on the send word, but the final transcript did not end with it. Nothing was sent.";
+        QTest::newRow("only the word, no Enter")
+            << "send" << false << true << false << false
+            << "Voice send is set not to press Enter, and the trigger left no text to paste.";
+        QTest::newRow("terminal") << "hello, send" << true << false << true << false
+                                  << "Kivi pasted the text without pressing Enter in a terminal. "
+                                     "Turn on Enter in terminals in Settings to allow it.";
+        QTest::newRow("only the word, terminal")
+            << "send" << true << false << true << false
+            << "The trigger left no text to paste, and Kivi didn't press Enter in a terminal.";
+    }
+
+    void voiceSendWarnings() {
+        QFETCH(QString, formatted);
+        QFETCH(bool, pressEnter);
+        QFETCH(bool, terminalAllowed);
+        QFETCH(bool, terminal);
+        QFETCH(bool, stopped);
+        const VoiceSendDecision decision =
+            resolveVoiceSend(formatted, "send", true, pressEnter, terminalAllowed, terminal, stopped);
+        QTEST(voiceSendWarning(decision, formatted).english(), "warning");
+    }
 };
 
 QTEST_GUILESS_MAIN(TakeWireTests)
