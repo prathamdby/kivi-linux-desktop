@@ -1,10 +1,10 @@
 #pragma once
 
+#include "core/trigger.h"
+
 #include <QString>
 
 namespace Kivi {
-
-constexpr int kVoiceSendTriggerMaxCodePoints = 64;
 
 // Settings captured when a dictation session begins.
 struct VoiceSendSettings {
@@ -50,13 +50,6 @@ struct VoiceSendDecision {
     bool terminalWithheld = false;
     QString text;
 };
-
-// Trims, collapses whitespace, and strips surrounding punctuation. Returns a
-// normalized phrase that may be empty when the input has no word content.
-QString normalizeVoiceSendTrigger(const QString &value);
-
-// Requires 1 to 64 code points and at least one letter or number.
-bool isValidVoiceSendTrigger(const QString &value);
 
 // Matches the phrase only at the start or after whitespace. Trailing
 // punctuation is ignored. Removes the trigger and clause separators from the

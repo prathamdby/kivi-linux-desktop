@@ -1,7 +1,7 @@
 #include "store/settings.h"
 
 #include "core/paths.h"
-#include "take/voicetrigger.h"
+#include "core/trigger.h"
 
 #include <QFile>
 #include <QFileInfo>

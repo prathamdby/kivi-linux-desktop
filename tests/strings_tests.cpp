@@ -86,10 +86,19 @@ QMap<QString, bool> translatables(const QString &folder, QStringList *problems) 
                     ++i;
                 const QString word = code.mid(start, i - start);
                 skipSpace();
-                if ((word != "qsTr" && word != "tr") || i >= code.size() || code[i] != '(')
+                const bool noop = word == "QT_TRANSLATE_NOOP";
+                if ((word != "qsTr" && word != "tr" && !noop) || i >= code.size() || code[i] != '(')
                     continue;
                 ++i;
                 skipSpace();
+                if (noop && i < code.size() && code[i] == '"') {
+                    QString context;
+                    literal(&context);
+                    skipSpace();
+                    if (i < code.size() && code[i] == ',')
+                        ++i;
+                    skipSpace();
+                }
                 if (i >= code.size() || (code[i] != '"' && code[i] != '\'')) {
                     *problems << info.fileName() + ": not a literal: " + code.mid(start, 40);
                     continue;

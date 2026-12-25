@@ -21,7 +21,7 @@ private slots:
             {"account", {"core", "store"}},
             {"ipc", {"core"}},
             {"service", {"core", "store", "audio", "desktop", "take", "account", "ipc"}},
-            {"ui", {"core", "ipc", "desktop"}},
+            {"ui", {"core", "ipc", "desktop", "audio"}},
             {"app", {"core", "ipc", "desktop", "service", "ui"}},
         };
         const QString src = QStringLiteral(KIVI_TEST_DATA_DIR "/../src");

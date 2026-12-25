@@ -11,11 +11,6 @@
 
 #include <optional>
 
-struct AudioInputDevice {
-    QString name;
-    QString description;
-};
-
 struct ActiveWindow {
     QString className;
     QString title;
@@ -26,10 +21,6 @@ struct ActiveWindow {
 
 ActiveWindow parseActiveWindow(const QJsonObject &object);
 ActiveWindow activeWindow(const QString &hyprctl = QStringLiteral("hyprctl"));
-
-QList<AudioInputDevice> parsePactlSourcesJson(const QByteArray &data);
-// Empty when the audio server has no microphone, no value when it cannot be read.
-std::optional<QList<AudioInputDevice>> listAudioInputDevices();
 
 bool isTerminalClass(const QString &className);
 

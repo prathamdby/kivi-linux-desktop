@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/style_names.h"
+
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QJsonValue>
@@ -8,9 +10,6 @@
 
 namespace Kivi {
 
-QString normalizeStyleCard(const QString &card);
-QString normalizeStyleRuleScope(const QString &scope);
-QString normalizeStylePersonaSlug(const QString &slug);
 
 QJsonObject buildStyleCardRequest(const QString &card);
 QJsonObject buildStyleRomanizeRequest(bool romanize);

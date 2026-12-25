@@ -41,7 +41,7 @@ QProcessEnvironment shell(const QString &dir) {
 
 // Output goes to files, because a service `kivi` starts keeps them open. The
 // wait processes events, so a service running in this test can answer.
-Ran kivi(const QString &dir, const QStringList &args, const QByteArray &input = {},
+Ran runKivi(const QString &dir, const QStringList &args, const QByteArray &input = {},
          const QProcessEnvironment &environment = {}) {
     static int number = 0;
     const QString base = dir + "/ran-" + QString::number(++number);
@@ -113,7 +113,7 @@ class IpcCliTests : public QObject {
 private slots:
     void versionIsTheProjects() {
         Profile profile;
-        const Ran ran = kivi(profile.dir.path(), {"--version"});
+        const Ran ran = runKivi(profile.dir.path(), {"--version"});
         QCOMPARE(ran.code, 0);
         QCOMPARE(ran.out, QByteArray("kivi " KIVI_TEST_VERSION "\n"));
         QCOMPARE(ran.err, QByteArray());
@@ -126,7 +126,7 @@ private slots:
         for (const char *args : {"--help", "-h", "--dictation stop", "--dictation cancel", "--dictation",
                                  "--dictation bogus", "--edit stop", "--edit cancel", "--edit bogus",
                                  "--clipboard-capture", "--pill"}) {
-            runs.append(line(words(args), kivi(dir, words(args), "copied")));
+            runs.append(line(words(args), runKivi(dir, words(args), "copied")));
             QVERIFY2(!QFile::exists(dir + "/run/control.sock"), args);
         }
         QString problem;
@@ -139,7 +139,7 @@ private slots:
                                  "--edit toggle"}) {
             Profile profile;
             const QString dir = profile.dir.path();
-            const Ran ran = kivi(dir, words(args));
+            const Ran ran = runKivi(dir, words(args));
             runs.append(Normalizer(dir)(line(words(args), ran)));
             QTRY_VERIFY2(holder(dir + "/run/control.sock.lock"), args);
             QTRY_VERIFY2(holder(dir + "/run/pill.lock"), args);
@@ -159,7 +159,7 @@ private slots:
         QJsonArray runs;
         const auto run = [&](const char *args, const char *then, const QByteArray &input = {}) {
             harness.service.sawContext = false;
-            runs.append(line(words(args), kivi(dir, words(args), input)));
+            runs.append(line(words(args), runKivi(dir, words(args), input)));
             return QTest::qWaitFor([&] { return phase() == then; }, 4000);
         };
 
@@ -191,10 +191,10 @@ private slots:
         QVERIFY(harness.call("settings_set", {{"settings", QJsonObject{{"clipboardHistory", true}}}}));
         QProcessEnvironment sensitive = shell(dir);
         sensitive.insert("CLIPBOARD_STATE", "sensitive");
-        QCOMPARE(kivi(dir, {"--clipboard-capture"}, "a password", sensitive).code, 0);
-        QCOMPARE(kivi(dir, {"--clipboard-capture"}, "   \n").code, 0);
-        QCOMPARE(kivi(dir, {"--clipboard-capture"}, QByteArray(200001, 'a')).code, 0);
-        QCOMPARE(kivi(dir, {"--clipboard-capture"}, "copied elsewhere").code, 0);
+        QCOMPARE(runKivi(dir, {"--clipboard-capture"}, "a password", sensitive).code, 0);
+        QCOMPARE(runKivi(dir, {"--clipboard-capture"}, "   \n").code, 0);
+        QCOMPARE(runKivi(dir, {"--clipboard-capture"}, QByteArray(200001, 'a')).code, 0);
+        QCOMPARE(runKivi(dir, {"--clipboard-capture"}, "copied elsewhere").code, 0);
         QJsonObject response;
         QVERIFY(harness.call("clipboard_get", {}, &response));
         const QJsonArray rows = response.value("result").toObject().value("rows").toArray();
@@ -214,7 +214,7 @@ private slots:
         QJsonArray runs;
         for (const QStringList &args : {QStringList{"--selection-preview"}, QStringList{"--context-preview"},
                                         QStringList{"--context-preview", "firefox", "Chat", "4242"}})
-            runs.append(line(args, kivi(dir, args, {}, environment)));
+            runs.append(line(args, runKivi(dir, args, {}, environment)));
         QVERIFY(!QFile::exists(dir + "/run/control.sock"));
         QString problem;
         QVERIFY2(matchesGolden("cli_previews", runs, &problem), qPrintable(problem));
@@ -234,7 +234,7 @@ private slots:
         environment.insert("OMARCHY_LOOK_SCREENSHOT", dir + "/shot.png");
         environment.insert("OMARCHY_LOOK_SIZE", "900x700");
         environment.insert("OMARCHY_LOOK_DELAY_MS", "200");
-        QCOMPARE(kivi(dir, args, {}, environment).code, 0);
+        QCOMPARE(runKivi(dir, args, {}, environment).code, 0);
         QCOMPARE(QImage(dir + "/shot.png").size(), QSize(900, 700));
         QVERIFY(holder(dir + "/run/control.sock.lock"));
     }
@@ -249,7 +249,7 @@ private slots:
         pill.setStandardErrorFile(QProcess::nullDevice());
         pill.start(KIVI_TEST_BINARY, {"--pill"});
         QTRY_VERIFY(holder(dir + "/run/pill.lock"));
-        const Ran second = kivi(dir, {"--pill"});
+        const Ran second = runKivi(dir, {"--pill"});
         QCOMPARE(second.code, 0);
         QCOMPARE(pill.state(), QProcess::Running);
         harness.daemon.reset();

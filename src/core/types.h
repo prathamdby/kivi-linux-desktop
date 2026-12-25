@@ -45,9 +45,9 @@ struct Message {
 using Reply = std::function<void(bool ok, const QJsonObject &result, const Message &error)>;
 // One command: the request as received, and where its reply goes.
 using Handler = std::function<void(const QJsonObject &request, Reply reply)>;
-using AddCommand = std::function<void(const QString &command, Handler handler)>;
 
 using BearerCallback = std::function<void(bool ok, const QString &bearer, const QString &error)>;
+// `status` is 0 when no HTTP reply arrived.
 using ApiCallback = std::function<void(bool ok, int status, const QJsonObject &json, const QString &error)>;
 
 struct FocusedWindow {
@@ -58,6 +58,39 @@ struct FocusedWindow {
 struct Selection {
     bool sensitive = false;
     QString text;
+};
+
+// The focused text field, as Hey Kivi reads it.
+struct FieldState {
+    bool answered = false, secure = false, editable = false, terminal = false;
+    QString id;
+    std::optional<QString> value;
+    int caret = -1;
+    int selectionStart = -1;
+    QString selection;
+    QJsonObject wire;
+};
+
+// What a copy shortcut got out of a window.
+struct CopyProbe {
+    enum Outcome { Text, Nothing, Unknown };
+    Outcome outcome = Unknown;
+    QString text;
+};
+
+// A shortcut pressed or released, where the desktop layer grabs it itself.
+struct HotkeyEvent {
+    enum Action { Dictate, Edit };
+    Action action = Dictate;
+    bool pressed = false;
+};
+
+// One line of Settings: whether a job works on this desktop.
+struct DesktopStatus {
+    QString job;
+    bool ok = false;
+    Message detail;
+    QStringList bindings; // lines to paste into a compositor config
 };
 
 struct Delivery {
@@ -71,6 +104,8 @@ struct Delivery {
     bool allowUnverifiedFocus = false;
 };
 
+// `error` with `ok` false says why nothing was pasted; with `ok` true, what was
+// pasted without Enter being pressed.
 struct DeliveryResult {
     bool ok = false;
     bool submitted = false;
