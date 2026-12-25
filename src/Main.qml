@@ -35,6 +35,7 @@ ApplicationWindow {
                                  || voiceSendTriggerField.activeFocus
     property int page: 0
     onPageChanged: {
+        win.contentItem.forceActiveFocus();
         if (page === 2) {
             backend.refreshAudioDevices();
             if (backend.signedIn) {
