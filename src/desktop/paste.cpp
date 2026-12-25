@@ -6,6 +6,7 @@
 
 #include <QDateTime>
 #include <QElapsedTimer>
+#include <QThread>
 
 namespace kivi::desktop {
 
@@ -188,7 +189,8 @@ DeliveryResult Paster::pasteText(const Delivery &delivery, std::optional<Focused
     if (!own(delivery.text, true))
         return failed(QT_TRANSLATE_NOOP("Desktop", "Could not copy the text to the clipboard for pasting."));
     waitForReaders();
-    if (!waitForKeys())
+    // Held for a newer dictation: this text stays queued while that is spoken.
+    if (!waitForKeys(m_timings.shortcutHeld))
         return leaveOnClipboard(delivery.text);
 
     // Everything above took time, so look again right before typing.
@@ -236,7 +238,7 @@ DeliveryResult Paster::pasteText(const Delivery &delivery, std::optional<Focused
 
 DeliveryResult Paster::pressReturnOnly(const Delivery &delivery, const std::optional<FocusedWindow> &current) {
     Message why;
-    if (!current || !m_keys.ready(&why) || !waitForKeys())
+    if (!current || !m_keys.ready(&why) || !waitForKeys(m_timings.shortcutHeld))
         return failed(QT_TRANSLATE_NOOP("Desktop", "Could not press Enter."));
     const std::optional<FocusedWindow> latest = m_windows.current();
     DeliveryResult refusal;
@@ -265,7 +267,9 @@ CopyProbe Paster::copySelection(const FocusedWindow &window, bool allowTerminal,
     CopyProbe probe;
     const bool terminal = isTerminalApp(window.appId);
     Message why;
-    if (isSensitiveWindow(window) || (terminal && !allowTerminal) || !m_keys.ready(&why) || !waitForKeys())
+    // A probe is for what is selected now, so it does not wait out a held shortcut.
+    if (isSensitiveWindow(window) || (terminal && !allowTerminal) || !m_keys.ready(&why)
+        || !waitForKeys(m_timings.keyRelease))
         return probe;
     const std::optional<FocusedWindow> current = m_windows.current();
     if (!current || !isSameApp(window, *current))
@@ -297,19 +301,24 @@ CopyProbe Paster::copySelection(const FocusedWindow &window, bool allowTerminal,
     return probe;
 }
 
-bool Paster::waitForKeys() {
-    bool shortcut = false;
-    const bool released = waitUntil(
-        [&] {
-            const bool held = m_hotkeyHeld && m_hotkeyHeld();
-            shortcut |= held;
-            return !held && !m_keys.modifiersHeld().value_or(false);
-        },
-        m_timings.keyRelease);
-    // Wayland does not say which keys are down, and the others may come up last.
-    if (released && shortcut)
+bool Paster::waitForKeys(int shortcutMs) {
+    if (m_keys.replacesHeldModifiers())
+        return true;
+    const auto held = [this] { return m_hotkeyHeld && m_hotkeyHeld(); };
+    if (held()) {
+        const auto interrupted = [] { return QThread::currentThread()->isInterruptionRequested(); };
+        if (m_onWaiting)
+            m_onWaiting(true);
+        waitUntil([&] { return !held() || interrupted(); }, shortcutMs);
+        if (m_onWaiting)
+            m_onWaiting(false);
+        if (held())
+            return false;
+        // Wayland does not say which keys are down, and the others may come up last.
         serveFor(m_timings.modifierRelease);
-    return released;
+    }
+    m_keys.releaseModifiers();
+    return waitUntil([this] { return !m_keys.modifiersHeld().value_or(false); }, m_timings.keyRelease);
 }
 
 // Clipboard managers ask for new content at once. Their requests must be over

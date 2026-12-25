@@ -31,6 +31,7 @@ PasteTimings fast() {
     timings.readersQuiet = 1;
     timings.readersMax = 20;
     timings.keyRelease = 40;
+    timings.shortcutHeld = 200;
     timings.confirm = 50;
     timings.modifierRelease = 5;
     timings.settle = 5;
@@ -107,6 +108,12 @@ public:
         ++returns;
         return returnOk;
     }
+    void releaseModifiers() override {
+        ++releases;
+        if (releasable)
+            modifiers = false;
+    }
+    bool replacesHeldModifiers() const override { return replaces; }
     std::optional<bool> modifiersHeld() override {
         if (heldFor > 0) {
             --heldFor;
@@ -121,6 +128,9 @@ public:
     bool returnOk = true;
     int heldFor = 0;
     int returns = 0;
+    int releases = 0;
+    bool releasable = false;
+    bool replaces = false;
     std::optional<bool> modifiers;
     QList<bool> pastes;
     QList<bool> copies;
@@ -780,6 +790,40 @@ private slots:
         QCOMPARE(english(result), QStringLiteral("Copied. Press Ctrl+V."));
         QVERIFY(fixture.keys.pastes.isEmpty());
         QCOMPARE(fixture.keys.returns, 0);
+    }
+
+    void aHeldShortcutKeepsTheTextQueued() {
+        Fixture fixture;
+        QElapsedTimer clock;
+        clock.start();
+        fixture.paster.setHotkeyHeld([&] { return clock.elapsed() < 120; });
+        fixture.keys.onPaste = [&] { fixture.clipboard.readByApp(); };
+        const DeliveryResult result = fixture.paster.deliver(fixture.voice(QStringLiteral("hello"), false));
+        QVERIFY(result.ok);
+        QCOMPARE(fixture.keys.pastes, QList<bool>{false});
+        QVERIFY(clock.elapsed() >= 120);
+    }
+
+    void heldKeysDoNotDelayASenderThatReplacesThem() {
+        Fixture fixture;
+        fixture.keys.replaces = true;
+        fixture.keys.modifiers = true;
+        fixture.paster.setHotkeyHeld([] { return true; });
+        fixture.keys.onPaste = [&] { fixture.clipboard.readByApp(); };
+        const DeliveryResult result = fixture.paster.deliver(fixture.voice(QStringLiteral("hello"), false));
+        QVERIFY(result.ok);
+        QCOMPARE(fixture.keys.pastes, QList<bool>{false});
+    }
+
+    void heldModifiersAreLetGoWhereTheyCanBe() {
+        Fixture fixture;
+        fixture.keys.releasable = true;
+        fixture.keys.modifiers = true;
+        fixture.keys.onPaste = [&] { fixture.clipboard.readByApp(); };
+        const DeliveryResult result = fixture.paster.deliver(fixture.voice(QStringLiteral("hello"), false));
+        QVERIFY(result.ok);
+        QCOMPARE(fixture.keys.releases, 1);
+        QCOMPARE(fixture.keys.pastes, QList<bool>{false});
     }
 
     void ownFailureDoesNotPretendToHaveCopied() {

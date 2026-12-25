@@ -4,6 +4,7 @@
 #include "desktop/loop.h"
 
 #include <cstdlib>
+#include <vector>
 
 #include <xcb/xcb_keysyms.h>
 #include <xcb/xtest.h>
@@ -42,6 +43,38 @@ public:
         return held;
     }
 
+    // Letting go of a key XTEST did not press clears it in the server, so the
+    // chord that follows is not joined by it. As on Windows, a key no layout
+    // uses is tapped before Alt or Super come up: alone they would open a menu.
+    void releaseModifiers() override {
+        xcb_get_modifier_mapping_reply_t *mapping =
+            xcb_get_modifier_mapping_reply(m_x.get(), xcb_get_modifier_mapping(m_x.get()), nullptr);
+        xcb_query_keymap_reply_t *down = xcb_query_keymap_reply(m_x.get(), xcb_query_keymap(m_x.get()), nullptr);
+        if (mapping && down) {
+            const xcb_keycode_t *codes = xcb_get_modifier_mapping_keycodes(mapping);
+            const int perModifier = mapping->keycodes_per_modifier;
+            std::vector<xcb_keycode_t> held;
+            bool opensMenu = false;
+            // Shift, Control, Alt and Super; lock keys stay as they are.
+            for (const int modifier : {0, 2, 3, 6}) {
+                for (int i = 0; i < perModifier; ++i) {
+                    const xcb_keycode_t code = codes[modifier * perModifier + i];
+                    if (!code || !(down->keys[code / 8] & (1 << (code % 8))))
+                        continue;
+                    held.push_back(code);
+                    opensMenu = opensMenu || modifier == 3 || modifier == 6;
+                }
+            }
+            if (opensMenu)
+                tapUnused();
+            for (const xcb_keycode_t code : held)
+                send(XCB_KEY_RELEASE, code);
+            m_x.sync();
+        }
+        std::free(mapping);
+        std::free(down);
+    }
+
 private:
     xcb_keycode_t find(xcb_key_symbols_t *symbols, xcb_keysym_t keysym) {
         xcb_keycode_t found = 0;
@@ -69,6 +102,17 @@ private:
                 return xcb_keycode_t(code);
         }
         return 0;
+    }
+
+    void tapUnused() {
+        xcb_key_symbols_t *symbols = xcb_key_symbols_alloc(m_x.get());
+        if (!symbols)
+            return;
+        if (const xcb_keycode_t code = spare(symbols)) {
+            send(XCB_KEY_PRESS, code);
+            send(XCB_KEY_RELEASE, code);
+        }
+        xcb_key_symbols_free(symbols);
     }
 
     void send(uint8_t type, xcb_keycode_t code) {

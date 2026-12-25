@@ -121,6 +121,7 @@ struct Timings {
         int readersQuiet = 60;     // no request for this long: clipboard watchers have read
         int readersMax = 400;
         int keyRelease = 2000;     // how long held keys may delay the paste shortcut
+        int shortcutHeld = 600000; // a delivery stays queued while Kivi's own shortcut is held
         int modifierRelease = 250; // after a shortcut's release, for its other keys to come up
         int pasteConfirm = 2500;   // how long the app has to ask for the text
         int shortcutRepeatGap = 30; // shorter than the first repeat of a held key

@@ -49,6 +49,7 @@ struct Shared {
     QSemaphore entered;
     QSemaphore release{0};
     bool block = false;
+    std::atomic<bool> shortcutHeld{false};
 
     void noteWorker() { worker = QThread::currentThread(); }
 
@@ -181,7 +182,7 @@ private:
 class FakeHotkeys : public Hotkeys {
 public:
     explicit FakeHotkeys(const std::shared_ptr<Shared> &shared) : m_shared(shared) {}
-    bool held() const override { return false; }
+    bool held() const override { return m_shared->shortcutHeld; }
     DesktopStatus status() const override { return m_shared->hotkeyStatus; }
     void requestAccess() override { ++m_shared->hotkeyRequestCalls; }
     void poke(const HotkeyEvent &event) { emit this->event(event); }
@@ -355,6 +356,44 @@ private slots:
         QCOMPARE(shared->maxDepth.load(), 1);
         shared->release.release();
         QTRY_COMPARE(order, QList<int>({1, 2}));
+    }
+
+    // The next dictation starts, with its key held, while the last one's text is
+    // still waiting to be pasted.
+    void looksAreServedWhileADeliveryWaitsForTheShortcut() {
+        auto shared = std::make_shared<Shared>();
+        shared->window.appId = QStringLiteral("gedit");
+        shared->hasWindow = true;
+        shared->sensitive = Kivi::SensitiveFocus::Clear;
+        shared->shortcutHeld = true;
+        auto desk = desktop(shared);
+        Delivery delivery;
+        delivery.text = QStringLiteral("first");
+        bool delivered = false;
+        desk->deliver(delivery, [&](const DeliveryResult &) { delivered = true; });
+        QObject context;
+        bool looked = false;
+        desk->focusedWindow(&context, [&](const std::optional<FocusedWindow> &) { looked = true; });
+        QTRY_VERIFY_WITH_TIMEOUT(looked, 5000);
+        QVERIFY(!delivered);
+        shared->shortcutHeld = false;
+        QTRY_VERIFY(delivered);
+    }
+
+    void quittingEndsAWaitForTheShortcut() {
+        auto shared = std::make_shared<Shared>();
+        shared->window.appId = QStringLiteral("gedit");
+        shared->hasWindow = true;
+        shared->sensitive = Kivi::SensitiveFocus::Clear;
+        shared->shortcutHeld = true;
+        auto desk = desktop(shared);
+        Delivery delivery;
+        delivery.text = QStringLiteral("first");
+        desk->deliver(delivery, [](const DeliveryResult &) {});
+        QElapsedTimer clock;
+        clock.start();
+        desk.reset();
+        QVERIFY2(clock.elapsed() < 5000, qPrintable(QString::number(clock.elapsed())));
     }
 
     void destroyedContextDropsTheCallback() {

@@ -487,7 +487,38 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(returns(), 1, 3000);
     }
 
-    void heldAltLeavesTheTranscript() {
+    // Alt or Super coming up with nothing in between would open a menu.
+    void releasedAltIsNotALoneTap() {
+        skipIfMissing(missingTool({"xdotool"}));
+        auto connection = X11Connection::open();
+        QVERIFY(connection);
+        const xcb_window_t window = connection->createWindow();
+        connection->select(window, XCB_EVENT_MASK_KEY_PRESS | XCB_EVENT_MASK_KEY_RELEASE);
+        xcb_map_window(connection->get(), window);
+        connection->sync();
+        xcb_set_input_focus(connection->get(), XCB_INPUT_FOCUS_POINTER_ROOT, window, XCB_CURRENT_TIME);
+        connection->sync();
+        QList<std::pair<int, int>> seen;
+        connection->listen([&](const xcb_generic_event_t *event) {
+            const int type = event->response_type & ~0x80;
+            if (type == XCB_KEY_PRESS || type == XCB_KEY_RELEASE)
+                seen.append({type, reinterpret_cast<const xcb_key_press_event_t *>(event)->detail});
+        });
+        auto keys = makeXtestKeys(*connection);
+        QVERIFY(succeeds(QStringLiteral("xdotool"), {QStringLiteral("keydown"), QStringLiteral("Alt_L")}));
+        QTRY_COMPARE(seen.size(), 1);
+        const int alt = seen.first().second;
+        keys->releaseModifiers();
+        // The events came in while the release waited for the server.
+        QTRY_VERIFY((connection->dispatch(), seen.contains({XCB_KEY_RELEASE, alt})));
+        QCOMPARE(seen.size(), 4);
+        QCOMPARE(seen.at(1).first, int(XCB_KEY_PRESS));
+        QVERIFY(seen.at(1).second != alt);
+        QCOMPARE(keys->modifiersHeld(), std::optional<bool>(false));
+    }
+
+    // As on Windows, a modifier still down is let go so the paste lands.
+    void heldAltIsLetGoAndPastes() {
         if (QStandardPaths::findExecutable(QStringLiteral("xdotool")).isEmpty())
             skipIfMissing(QStringLiteral("xdotool"));
         open(QStringLiteral("gtk3"));
@@ -496,18 +527,15 @@ private slots:
         auto connection = X11Connection::open();
         auto clipboard = makeX11Clipboard(*connection);
         auto keys = makeXtestKeys(*connection);
-        PasteTimings timings = live();
-        timings.keyRelease = 80;
-        Paster paster(*clipboard, *keys, m_windows, m_reader, timings);
+        Paster paster(*clipboard, *keys, m_windows, m_reader, live());
         QVERIFY(succeeds(QStringLiteral("xdotool"), {QStringLiteral("keydown"), QStringLiteral("alt")}));
         Delivery delivery;
-        delivery.text = QStringLiteral("should stay copied");
+        delivery.text = QStringLiteral("pasted over alt");
         delivery.target = m_windows.shown;
         const DeliveryResult result = paster.deliver(delivery);
         succeeds(QStringLiteral("xdotool"), {QStringLiteral("keyup"), QStringLiteral("alt")});
-        QCOMPARE(result.ok, false);
-        QCOMPARE(result.error.english(), QStringLiteral("Copied. Press Ctrl+V."));
-        QCOMPARE(text(), QStringLiteral("selected"));
+        QVERIFY2(result.ok, qPrintable(result.error.english()));
+        QTRY_COMPARE_WITH_TIMEOUT(text(), QStringLiteral("pasted over alt"), 3000);
     }
 };
 

@@ -14,6 +14,7 @@ struct PasteTimings {
     int readersQuiet = Kivi::kTimings.desktop.readersQuiet;
     int readersMax = Kivi::kTimings.desktop.readersMax;
     int keyRelease = Kivi::kTimings.desktop.keyRelease;
+    int shortcutHeld = Kivi::kTimings.desktop.shortcutHeld;
     int modifierRelease = Kivi::kTimings.desktop.modifierRelease;
     int confirm = Kivi::kTimings.desktop.pasteConfirm;
     int settle = Kivi::kTimings.desktop.pasteSettle;
@@ -27,6 +28,8 @@ public:
 
     // Whether a shortcut of Kivi's own is still held down.
     void setHotkeyHeld(std::function<bool()> held) { m_hotkeyHeld = std::move(held); }
+    // Told while a delivery sits out a held shortcut, and only reads may be served.
+    void setOnWaiting(std::function<void(bool waiting)> waiting) { m_onWaiting = std::move(waiting); }
 
     DeliveryResult deliver(const Delivery &delivery);
     bool copy(const QString &text);
@@ -48,7 +51,9 @@ private:
     bool replacementRefused(const Replaced &replaced, const std::optional<FocusedWindow> &current,
                             DeliveryResult *result);
     void restore(const ClipboardContent &content);
-    bool waitForKeys();
+    // Waits until no key would join the chord, for a held shortcut of Kivi's own
+    // as long as `shortcutMs`.
+    bool waitForKeys(int shortcutMs);
     void waitForReaders();
     bool own(const QString &text, bool transient);
     void remember(const QString &text);
@@ -60,6 +65,7 @@ private:
     AccessibilityReader &m_reader;
     PasteTimings m_timings;
     std::function<bool()> m_hotkeyHeld;
+    std::function<void(bool)> m_onWaiting;
     mutable QMutex m_writtenLock; // wrote() is asked from another thread
     QList<QPair<qint64, QString>> m_written;
 };

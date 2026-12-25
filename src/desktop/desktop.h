@@ -94,6 +94,8 @@ private:
     explicit Desktop(std::function<Backends()> factory);
     struct Engine;
     void submit(std::function<void(Engine &)> request);
+    // For a request that touches neither the clipboard nor the keys.
+    void submitRead(std::function<void(Engine &)> request);
     Engine *m_engine = nullptr;
     std::unique_ptr<QThread> m_thread;
 };

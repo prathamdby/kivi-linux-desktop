@@ -232,6 +232,24 @@ struct Desktop::Engine : QObject {
         m_running = false;
     }
 
+    // A request that only looks goes ahead of a delivery that is waiting for
+    // keys, so the next dictation can look around meanwhile.
+    void read(std::function<void()> request) {
+        m_reads.push_back(std::move(request));
+        if (m_deliveryWaiting)
+            serveReads();
+        else
+            run([this] { serveReads(); });
+    }
+
+    void serveReads() {
+        while (!m_reads.empty()) {
+            const std::function<void()> next = std::move(m_reads.front());
+            m_reads.pop_front();
+            next();
+        }
+    }
+
     void build() {
         Backends parts = m_factory ? m_factory() : Backends{};
         m_wayland = std::move(parts.wayland);
@@ -256,6 +274,11 @@ struct Desktop::Engine : QObject {
 
         m_paster = std::make_unique<Paster>(*m_clipboard, *m_keys, *m_windows, *m_reader);
         m_paster->setHotkeyHeld([this] { return m_hotkeys->held(); });
+        m_paster->setOnWaiting([this](bool waiting) {
+            m_deliveryWaiting = waiting;
+            if (waiting)
+                serveReads();
+        });
 
         connect(m_clipboard.get(), &Clipboard::copied, this, [this] { run([this] { onCopied(); }); });
         connect(m_clipboard.get(), &Clipboard::watchFailed, this, [this](const Message &why) { onWatchFailed(why); });
@@ -477,7 +500,9 @@ private:
     QList<std::function<void(QList<DesktopStatus>)>> m_subscribers;
     QList<DesktopStatus> m_published;
     std::deque<std::function<void()>> m_requests;
+    std::deque<std::function<void()>> m_reads;
     bool m_running = false;
+    bool m_deliveryWaiting = false;
 };
 
 namespace {
@@ -684,8 +709,18 @@ void Desktop::submit(std::function<void(Engine &)> request) {
         Qt::QueuedConnection);
 }
 
+void Desktop::submitRead(std::function<void(Engine &)> request) {
+    QMetaObject::invokeMethod(
+        m_engine,
+        [engine = m_engine, request = std::move(request)] {
+            engine->read([engine, request] { request(*engine); });
+        },
+        Qt::QueuedConnection);
+}
+
 Desktop::~Desktop() {
     // Behind whatever is queued, so nothing is torn down under a running request.
+    m_thread->requestInterruption(); // ends a wait for keys to be let go
     QSemaphore done;
     submit([&done](Engine &engine) {
         engine.shutdown();
@@ -698,7 +733,7 @@ Desktop::~Desktop() {
 }
 
 void Desktop::focusedWindow(QObject *context, std::function<void(std::optional<FocusedWindow>)> done) {
-    submit([done = reply(context, std::move(done))](Engine &engine) { done(engine.focusedWindow()); });
+    submitRead([done = reply(context, std::move(done))](Engine &engine) { done(engine.focusedWindow()); });
 }
 
 void Desktop::selection(const std::optional<FocusedWindow> &window, QObject *context,
@@ -708,14 +743,14 @@ void Desktop::selection(const std::optional<FocusedWindow> &window, QObject *con
 
 void Desktop::screenContext(const std::optional<FocusedWindow> &window, int budgetMs, QObject *context,
                             std::function<void(Kivi::ScreenContext)> done) {
-    submit([window, budgetMs, done = reply(context, std::move(done))](Engine &engine) {
+    submitRead([window, budgetMs, done = reply(context, std::move(done))](Engine &engine) {
         done(engine.m_reader->screenContext(window, budgetMs));
     });
 }
 
 void Desktop::sensitivity(const std::optional<FocusedWindow> &window, int budgetMs, QObject *context,
                           std::function<void(Kivi::SensitiveFocus)> done) {
-    submit([window, budgetMs, done = reply(context, std::move(done))](Engine &engine) {
+    submitRead([window, budgetMs, done = reply(context, std::move(done))](Engine &engine) {
         done(engine.m_reader->sensitivity(window, budgetMs));
     });
 }
@@ -750,7 +785,7 @@ bool Desktop::isKivi(const FocusedWindow &window) const {
 
 void Desktop::focusedField(const std::optional<FocusedWindow> &window, QObject *context,
                            std::function<void(FieldState)> done) {
-    submit([window, done = reply(context, std::move(done))](Engine &engine) {
+    submitRead([window, done = reply(context, std::move(done))](Engine &engine) {
         done(engine.m_reader->focusedField(window, Kivi::kTimings.desktop.selectedText));
     });
 }
