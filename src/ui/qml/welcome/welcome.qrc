@@ -1,0 +1,34 @@
+<RCC>
+    <qresource prefix="/">
+        <file alias="welcome/ActionButton.qml">ActionButton.qml</file>
+        <file alias="welcome/Avatar.qml">Avatar.qml</file>
+        <file alias="welcome/Backdrop.qml">Backdrop.qml</file>
+        <file alias="welcome/Bird.qml">Bird.qml</file>
+        <file alias="welcome/ChordKeys.qml">ChordKeys.qml</file>
+        <file alias="welcome/Chords.mjs">Chords.mjs</file>
+        <file alias="welcome/ExampleData.mjs">ExampleData.mjs</file>
+        <file alias="welcome/ExamplesScene.qml">ExamplesScene.qml</file>
+        <file alias="welcome/GreetingScene.qml">GreetingScene.qml</file>
+        <file alias="welcome/Journey.mjs">Journey.mjs</file>
+        <file alias="welcome/KeyPickerScene.qml">KeyPickerScene.qml</file>
+        <file alias="welcome/LanguagePicker.qml">LanguagePicker.qml</file>
+        <file alias="welcome/LanguageScene.qml">LanguageScene.qml</file>
+        <file alias="welcome/Languages.mjs">Languages.mjs</file>
+        <file alias="welcome/LessonCopy.mjs">LessonCopy.mjs</file>
+        <file alias="welcome/LessonScene.qml">LessonScene.qml</file>
+        <file alias="welcome/Motion.mjs">Motion.mjs</file>
+        <file alias="welcome/PermissionsScene.qml">PermissionsScene.qml</file>
+        <file alias="welcome/PracticeApp.qml">PracticeApp.qml</file>
+        <file alias="welcome/PracticeOrb.qml">PracticeOrb.qml</file>
+        <file alias="welcome/PracticeSession.qml">PracticeSession.qml</file>
+        <file alias="welcome/Progress.mjs">Progress.mjs</file>
+        <file alias="welcome/RoleScene.qml">RoleScene.qml</file>
+        <file alias="welcome/SignedInScene.qml">SignedInScene.qml</file>
+        <file alias="welcome/StageText.qml">StageText.qml</file>
+        <file alias="welcome/StyleData.mjs">StyleData.mjs</file>
+        <file alias="welcome/StylePreview.qml">StylePreview.qml</file>
+        <file alias="welcome/StylesScene.qml">StylesScene.qml</file>
+        <file alias="welcome/TextLink.qml">TextLink.qml</file>
+        <file alias="welcome/WelcomeFlow.qml">WelcomeFlow.qml</file>
+    </qresource>
+</RCC>
