@@ -14,6 +14,11 @@ Rectangle {
     readonly property bool personal: group === "Personal Messaging"
     readonly property bool email: group === "Email"
     readonly property string author: firstName === "there" ? "You" : firstName
+
+    function html(text) {
+        return String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;");
+    }
     readonly property string body: Data.styledText(Data.spokenName(example, firstName), String(theme.accent))
 
     width: 292
@@ -149,8 +154,9 @@ Rectangle {
                 spacing: 3
 
                 Text {
+                    objectName: "styleAuthor"
                     textFormat: Text.StyledText
-                    text: "<b>" + preview.author + "</b>  <font color=\"" + theme.colors.muted + "\">9:41 AM</font>"
+                    text: "<b>" + preview.html(preview.author) + "</b>  <font color=\"" + theme.colors.muted + "\">9:41 AM</font>"
                     color: theme.foreground
                     font.pixelSize: 13
                 }

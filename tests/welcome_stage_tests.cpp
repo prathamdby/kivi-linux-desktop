@@ -214,6 +214,18 @@ private slots:
         QCOMPARE(cards->y(), 296.0);
         QCOMPARE(app.warnings, QStringList());
     }
+
+    void stylePreviewEscapesThePersonsName() {
+        Walkthrough app({{"displayName", "A<b>sha Rao"}});
+        QVERIFY(app.active);
+        app.go(QStringLiteral("Styles"));
+        auto *author = support::item(app.page(), QStringLiteral("styleAuthor"));
+        QVERIFY(author);
+        const QString text = author->property("text").toString();
+        QVERIFY(text.contains(QStringLiteral("<b>A&lt;b&gt;sha</b>")));
+        QVERIFY(!text.contains(QStringLiteral("A<b>sha")));
+        QCOMPARE(app.warnings, QStringList());
+    }
 };
 
 QTEST_MAIN(WelcomeStageTests)
