@@ -1,0 +1,188 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Controls.Material
+import QtQuick.Layouts
+import ".."
+
+Rectangle {
+    id: root
+    objectName: "shortcutsRow"
+    implicitHeight: 52
+    implicitWidth: 720
+    radius: Math.min(10, Math.max(0, theme.radius))
+    color: selected ? (theme.colors.accentWash || theme.colors.surface2 || theme.colors.surface1 || theme.background)
+                    : (hover.hovered ? (theme.colors.surface1 || theme.background) : "transparent")
+    border.width: 0
+
+    property string shortcutId: ""
+    property int index: 0
+    property string trigger: ""
+    property string preview: ""
+    property bool activeShortcut: true
+    property bool selected: false
+    property string query: ""
+    property var triggerSegments: []
+    property var previewSegments: []
+    property bool imported: false
+
+    signal clicked(string id)
+    signal editRequested(string id)
+    signal deleteRequested(string id)
+    signal menuRequested(string id)
+
+    function escapeHtml(value) {
+        return String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+
+    function segmentsHtml(text, segments) {
+        if (!segments || segments.length === 0)
+            return escapeHtml(text);
+        let html = "";
+        for (let i = 0; i < segments.length; ++i) {
+            const piece = escapeHtml(segments[i].text || "");
+            html += segments[i].match ? ("<b>" + piece + "</b>") : piece;
+        }
+        return html;
+    }
+
+    Accessible.role: Accessible.Button
+    Accessible.name: trigger + (preview.length > 0 ? ". " + preview : "")
+    Accessible.description: "Opens the shortcut to edit"
+    opacity: activeShortcut ? 1.0 : 0.58
+
+    HoverHandler { id: hover }
+
+    MouseArea {
+        anchors.fill: parent
+        hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
+        onClicked: root.clicked(root.shortcutId)
+    }
+
+    RowLayout {
+        anchors.fill: parent
+        anchors.leftMargin: 6
+        anchors.rightMargin: 6
+        spacing: 10
+
+        Label {
+            objectName: "shortcutsRowNumber"
+            Layout.preferredWidth: 30
+            text: (root.index + 1) + "."
+            color: theme.colors.inkTertiary || theme.colors.muted || theme.foreground
+            font.pixelSize: 13
+            horizontalAlignment: Text.AlignRight
+        }
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            Layout.alignment: Qt.AlignVCenter
+            spacing: 2
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 6
+                Text {
+                    objectName: "shortcutsRowTrigger"
+                    Layout.fillWidth: true
+                    textFormat: Text.RichText
+                    text: root.segmentsHtml(root.trigger, root.triggerSegments)
+                    color: theme.foreground
+                    font.pixelSize: 15
+                    font.weight: Font.DemiBold
+                    elide: Text.ElideRight
+                    maximumLineCount: 1
+                    Accessible.ignored: true
+                }
+                Label {
+                    objectName: "shortcutsRowInactiveMark"
+                    visible: !root.activeShortcut
+                    text: "inactive"
+                    color: theme.colors.inkTertiary || theme.colors.muted || theme.foreground
+                    font.pixelSize: 11
+                    ToolTip.text: "Not in use"
+                    ToolTip.visible: hover.hovered
+                }
+                Label {
+                    objectName: "shortcutsRowImportedMark"
+                    visible: root.imported
+                    text: "⇩"
+                    color: theme.colors.inkTertiary || theme.colors.muted || theme.foreground
+                    font.pixelSize: 13
+                    Accessible.name: "Imported"
+                    ToolTip.text: "Imported from Wispr Flow"
+                }
+            }
+
+            Text {
+                objectName: "shortcutsRowPreview"
+                Layout.fillWidth: true
+                textFormat: Text.RichText
+                text: root.segmentsHtml(root.preview, root.previewSegments)
+                color: theme.colors.inkSecondary || theme.colors.muted || theme.foreground
+                font.pixelSize: 13
+                elide: Text.ElideRight
+                maximumLineCount: 1
+                Accessible.ignored: true
+            }
+        }
+
+        Button {
+            id: menuButton
+            objectName: "shortcutsRowMenu"
+            implicitWidth: 32
+            implicitHeight: 32
+            flat: true
+            text: "⋯"
+            Accessible.name: "Shortcut actions"
+            onClicked: {
+                if (rowMenu.opened)
+                    rowMenu.close();
+                else
+                    rowMenu.open();
+            }
+            Popup {
+                id: rowMenu
+                objectName: "shortcutsRowMenuPopup"
+                y: menuButton.height
+                x: menuButton.width - width
+                width: 140
+                padding: 4
+                closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+                background: Rectangle {
+                    color: theme.colors.surface1 || theme.background
+                    border.width: 1
+                    border.color: theme.colors.border1 || theme.colors.hairline || theme.colors.selection
+                    radius: Math.min(10, Math.max(0, theme.radius))
+                }
+                contentItem: ColumnLayout {
+                    spacing: 2
+                    Button {
+                        objectName: "shortcutsMenuEdit"
+                        Layout.fillWidth: true
+                        implicitHeight: 32
+                        flat: true
+                        text: "Edit"
+                        Accessible.name: "Edit"
+                        onClicked: {
+                            rowMenu.close();
+                            root.editRequested(root.shortcutId);
+                        }
+                    }
+                    Button {
+                        objectName: "shortcutsMenuDelete"
+                        Layout.fillWidth: true
+                        implicitHeight: 32
+                        flat: true
+                        text: "Delete"
+                        Accessible.name: "Delete"
+                        onClicked: {
+                            rowMenu.close();
+                            root.deleteRequested(root.shortcutId);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
