@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
 import QtQuick.Window
+import "Corners.js" as Corners
 
 // Kivi's box: the conversation or a kept result.
 // It draws what `box` says and reports what the person asks for. Its window must
@@ -52,7 +53,7 @@ Rectangle {
     color: theme.colors.surface1 || theme.background
     border.width: 1
     border.color: theme.colors.border1 || theme.colors.hairline || theme.accent
-    radius: 8
+    radius: Corners.transcriptBox
 
     function inputIdentity(rows) {
         const list = rows || sections;
@@ -313,10 +314,11 @@ Rectangle {
                     onClicked: root.eventSelected(index)
                     contentItem: Item {
                         Rectangle {
+                            objectName: "resultMark"
                             anchors.centerIn: parent
                             width: 5
                             height: 5
-                            radius: 3
+                            radius: width / 2
                             color: index === root.selected ? theme.accent
                                    : (theme.colors.border2 || theme.colors.border1
                                       || theme.foreground)
@@ -452,7 +454,7 @@ Rectangle {
                         background: Rectangle {
                             implicitWidth: 120
                             implicitHeight: 40
-                            radius: 8
+                            radius: Corners.phraseField
                             color: "transparent"
                             border.width: 1
                             border.color: editor.activeFocus ? theme.accent
@@ -478,7 +480,7 @@ Rectangle {
                     background: Rectangle {
                         implicitWidth: 120
                         implicitHeight: 40
-                        radius: 8
+                        radius: Corners.phraseField
                         color: "transparent"
                         border.width: 1
                         border.color: instructionField.activeFocus ? theme.accent
@@ -691,7 +693,7 @@ Rectangle {
                     background: Rectangle {
                         implicitWidth: 120
                         implicitHeight: 40
-                        radius: 8
+                        radius: Corners.phraseField
                         color: "transparent"
                         border.width: 1
                         border.color: answer.activeFocus ? theme.accent

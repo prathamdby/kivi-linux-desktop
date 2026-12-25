@@ -2,9 +2,11 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import ".."
+import "Corners.js" as Corners
 
 Rectangle {
     id: notice
+    objectName: "signInRequiredNotice"
 
     property bool lowercaseButtons: false
     signal tryAgain()
@@ -15,7 +17,7 @@ Rectangle {
     color: theme.colors.surface1 || theme.background
     border.color: theme.colors.border1 || theme.foreground
     border.width: 1
-    radius: Math.min(14, Math.max(0, theme.radius))
+    radius: Corners.dialog
 
     ColumnLayout {
         id: column
@@ -55,7 +57,8 @@ Rectangle {
             }
             PrimaryButton {
                 objectName: "tryAgainButton"
-                cornerRadius: 26
+                height: 34
+                cornerRadius: Corners.pillButton
                 text: notice.lowercaseButtons ? qsTr("try again") : qsTr("Try again")
                 onClicked: notice.tryAgain()
             }

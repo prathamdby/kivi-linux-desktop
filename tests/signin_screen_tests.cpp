@@ -12,6 +12,8 @@
 
 #include "ui/theme.h"
 
+#include "support/rounded_compositor.h"
+
 using kivi::ui::Theme;
 
 namespace {
@@ -332,6 +334,41 @@ private slots:
             QTRY_COMPARE(fill->height(), 52.0);
             QCOMPARE(fill->property("radius").toDouble(), 26.0);
         }
+    }
+
+    void windowsCornersIgnoreTheDesktopRadius() {
+        QTemporaryDir dir;
+        support::RoundedCompositor compositor;
+        Theme theme(dir.path(), &compositor);
+        theme.setAppearance(QStringLiteral("light"));
+        QTRY_COMPARE(theme.radius(), 14);
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
+
+        QQmlComponent screen(&engine, QUrl(QStringLiteral("qrc:/signin/SignInScreen.qml")));
+        QScopedPointer<QObject> root(screen.create());
+        QVERIFY2(root, qPrintable(screen.errorString()));
+        QCOMPARE(item(root.data(), QStringLiteral("authPaper"))->property("radius").toDouble(), 28.0);
+        root->setProperty("partnerHeadline", QStringLiteral("A partner offer"));
+        QCOMPARE(item(root.data(), QStringLiteral("partnerBanner"))->property("radius").toDouble(), 12.0);
+        auto *google = item(root.data(), QStringLiteral("googleButton"))->property("background").value<QQuickItem *>();
+        QVERIFY(google);
+        QCOMPARE(google->property("radius").toDouble(), 26.0);
+
+        QQmlComponent notice(&engine, QUrl(QStringLiteral("qrc:/signin/SignInRequiredNotice.qml")));
+        QScopedPointer<QObject> required(notice.create());
+        QVERIFY2(required, qPrintable(notice.errorString()));
+        QCOMPARE(required->property("radius").toDouble(), 16.0);
+        auto *again = item(required.data(), QStringLiteral("tryAgainButton"));
+        QVERIFY(again);
+        QCOMPARE(again->property("cornerRadius").toDouble(), 17.0);
+
+        QQmlComponent confirm(&engine, QUrl(QStringLiteral("qrc:/signin/SignOutConfirm.qml")));
+        QScopedPointer<QObject> signOut(confirm.create());
+        QVERIFY2(signOut, qPrintable(confirm.errorString()));
+        auto *fill = item(signOut.data(), QStringLiteral("signOutButton"))->property("background").value<QQuickItem *>();
+        QVERIFY(fill);
+        QCOMPARE(fill->property("radius").toDouble(), 17.0);
     }
 
     void signOutDisarmsBeforeConfirmAndOnAnOutsidePress() {

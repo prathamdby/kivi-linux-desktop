@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
 import "PillLook.js" as PillLook
+import "Corners.js" as Corners
 
 ColumnLayout {
     id: root
@@ -195,11 +196,12 @@ ColumnLayout {
         }
 
         Rectangle {
+            objectName: "shapeCard"
             Layout.fillWidth: true
             implicitHeight: shapeContent.implicitHeight + 32
             color: theme.colors.surface1 || theme.background
             border.color: theme.colors.border1 || theme.colors.hairline || theme.colors.selection
-            radius: Math.min(12, theme.radius)
+            radius: Corners.settingsRow
 
             ColumnLayout {
                 id: shapeContent
@@ -244,7 +246,7 @@ ColumnLayout {
                             flat: true
                             enabled: Math.abs(scaleSlider.value - root.defaults.pillScale) >= 0.001
                             focusPolicy: Qt.NoFocus
-                            Material.roundedScale: theme.radius
+                            Material.roundedScale: Corners.square
                             Accessible.name: qsTr("Reset")
                             onClicked: scaleSlider.value = root.defaults.pillScale
                         }
@@ -286,7 +288,7 @@ ColumnLayout {
                             flat: true
                             enabled: Math.abs(speedSlider.value - root.defaults.pillWaveSpeed) >= 0.001
                             focusPolicy: Qt.NoFocus
-                            Material.roundedScale: theme.radius
+                            Material.roundedScale: Corners.square
                             Accessible.name: qsTr("Reset")
                             onClicked: speedSlider.value = root.defaults.pillWaveSpeed
                         }
@@ -328,12 +330,12 @@ ColumnLayout {
                                         anchors.centerIn: parent
                                         width: 18
                                         height: 18
-                                        radius: 9
+                                        radius: width / 2
                                         color: PillLook.accentColor(swatch.modelData.value)
                                     }
                                     Rectangle {
                                         anchors.fill: parent
-                                        radius: 12
+                                        radius: width / 2
                                         color: "transparent"
                                         border.width: 1.5
                                         border.color: theme.colors.foreground || theme.foreground
@@ -381,7 +383,15 @@ ColumnLayout {
                         textRole: "label"
                         valueRole: "value"
                         currentIndex: root.shownPosition === "top" ? 0 : 1
-                        Material.roundedScale: theme.radius
+                        Material.roundedScale: Corners.settingsMenu
+                        background: Rectangle {
+                            implicitWidth: 120
+                            implicitHeight: 40
+                            radius: Corners.settingsMenu
+                            color: theme.colors.surface1 || theme.background
+                            border.width: 1
+                            border.color: theme.colors.border1 || theme.colors.hairline || theme.foreground
+                        }
                         onActivated: {
                             const value = root.positionOptions[currentIndex].value;
                             root.shownPosition = value;
@@ -397,13 +407,12 @@ ColumnLayout {
                     caption: qsTr("Open the box when Kivi cannot confirm a paste landed.")
                     info: qsTr("The copy key remains available either way.")
 
-                    Switch {
+                    PillSwitch {
                         id: pasteVisibilitySwitch
                         objectName: "pasteVisibilityBoxSwitch"
                         Layout.alignment: Qt.AlignLeft
                         Accessible.name: qsTr("Paste visibility · orb box")
                         checked: root.pasteVisibilityBox
-                        Material.roundedScale: theme.radius
                         onCheckedChanged: {
                             if (checked !== root.pasteVisibilityBox)
                                 root.pasteVisibilityBoxChangeRequested(checked);
@@ -417,13 +426,12 @@ ColumnLayout {
                     title: qsTr("Free to drag")
                     caption: qsTr("Turn off to pin the orb in place.")
 
-                    Switch {
+                    PillSwitch {
                         id: movableSwitch
                         objectName: "movableSwitch"
                         Layout.alignment: Qt.AlignLeft
                         Accessible.name: qsTr("Free to drag")
                         checked: root.movable
-                        Material.roundedScale: theme.radius
                         onCheckedChanged: {
                             if (checked !== root.movable)
                                 root.movableChangeRequested(checked);
@@ -445,11 +453,12 @@ ColumnLayout {
         }
 
         Rectangle {
+            objectName: "feedbackCard"
             Layout.fillWidth: true
             implicitHeight: feedbackContent.implicitHeight + 32
             color: theme.colors.surface1 || theme.background
             border.color: theme.colors.border1 || theme.colors.hairline || theme.colors.selection
-            radius: Math.min(12, theme.radius)
+            radius: Corners.settingsRow
 
             ColumnLayout {
                 id: feedbackContent
@@ -465,13 +474,12 @@ ColumnLayout {
                     title: qsTr("Tooltips")
                     caption: qsTr("The hint pill under the orb.")
 
-                    Switch {
+                    PillSwitch {
                         id: tooltipsSwitch
                         objectName: "tooltipsSwitch"
                         Layout.alignment: Qt.AlignLeft
                         Accessible.name: qsTr("Tooltips")
                         checked: root.tooltips
-                        Material.roundedScale: theme.radius
                         onCheckedChanged: {
                             if (checked !== root.tooltips)
                                 root.tooltipsChangeRequested(checked);
@@ -485,13 +493,12 @@ ColumnLayout {
                     title: qsTr("Sounds")
                     caption: qsTr("Tones when recording starts, stops, or finishes.")
 
-                    Switch {
+                    PillSwitch {
                         id: soundsSwitch
                         objectName: "soundsSwitch"
                         Layout.alignment: Qt.AlignLeft
                         Accessible.name: qsTr("Sounds")
                         checked: root.sounds
-                        Material.roundedScale: theme.radius
                         onCheckedChanged: {
                             if (checked === root.sounds)
                                 return;

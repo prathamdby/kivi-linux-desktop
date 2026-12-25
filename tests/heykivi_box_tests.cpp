@@ -237,6 +237,15 @@ private slots:
         QCOMPARE(field->property("radius").toInt(), 8);
     }
 
+    void theResultMarkIsACircle() {
+        Box box;
+        QVERIFY(box.show(boxOf(twoAnswers())));
+        QQuickItem *mark = box.find("resultMark");
+        QVERIFY(mark);
+        QCOMPARE(mark->property("radius").toDouble(), mark->width() / 2.0);
+        QCOMPARE(box.view.rootObject()->property("radius").toInt(), 8);
+    }
+
     void aButtonBackgroundFillsItsHeight() {
         Box box;
         QVERIFY(box.show(boxOf(oneAnswer("Paris."))));

@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import "Corners.js" as Corners
 
 Button {
     id: control
@@ -25,7 +26,7 @@ Button {
     ToolTip.text: control.hint
 
     background: Rectangle {
-        radius: 8
+        radius: Corners.narrationCancel
         color: control.primary ? (theme.colors.accentWash || theme.colors.surface2)
                                : control.hovered ? (theme.colors.surface2 || theme.background) : "transparent"
         border.width: control.primary ? 1 : 0

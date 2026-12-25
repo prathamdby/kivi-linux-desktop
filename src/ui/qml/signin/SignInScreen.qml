@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import ".."
+import "Corners.js" as Corners
 
 Item {
     id: screen
@@ -144,11 +145,12 @@ Item {
         y: Math.max(0, (screen.height - height * scale) / 2)
 
         Rectangle {
+            objectName: "authPaper"
             x: 48
             y: 42
             width: 436
             height: 676
-            radius: 28
+            radius: Corners.signInPaper
             color: theme.colors.surface1 || theme.background
 
             Image {
@@ -202,7 +204,7 @@ Item {
             width: 460
             height: 610
             contentWidth: width
-            contentHeight: form.y + form.height + (screen.step === "signIn" ? 48 : 48)
+            contentHeight: form.y + form.height + 48
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
@@ -238,7 +240,7 @@ Item {
                     visible: screen.partnerHeadline !== ""
                     width: form.width
                     implicitHeight: partnerColumn.implicitHeight + 24
-                    radius: 12
+                    radius: Corners.authBanner
                     color: theme.colors.accentWash || theme.colors.surface1
                     border.width: 1
                     border.color: theme.accent
@@ -298,7 +300,7 @@ Item {
                         rightInset: 0
                         onClicked: screen.googleRequested()
                         background: Rectangle {
-                            radius: 26
+                            radius: Corners.authField
                             color: theme.colors.surface2 || theme.background
                             border.width: 1
                             border.color: theme.colors.border1 || theme.foreground

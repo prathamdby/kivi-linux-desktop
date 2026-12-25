@@ -1,6 +1,8 @@
 <RCC>
     <qresource prefix="/">
         <file alias="pill/PillLook.js">../qml/pill/PillLook.js</file>
+        <file alias="pill/Corners.js">../qml/pill/Corners.js</file>
+        <file alias="pill/PillSwitch.qml">../qml/pill/PillSwitch.qml</file>
         <file alias="pill/PillOrb.qml">../qml/pill/PillOrb.qml</file>
         <file alias="pill/PillSurface.qml">../qml/pill/PillSurface.qml</file>
         <file alias="pill/PillSegmented.qml">../qml/pill/PillSegmented.qml</file>

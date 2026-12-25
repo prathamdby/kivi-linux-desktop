@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import "Corners.js" as Corners
 
 Item {
     id: root
@@ -143,8 +144,9 @@ Item {
     }
 
     Rectangle {
+        objectName: "stagePlate"
         anchors.fill: parent
-        radius: Math.min(16, Math.max(0, theme.radius))
+        radius: Corners.orbStage
         gradient: Gradient {
             GradientStop { position: 0.0; color: theme.colors.background }
             GradientStop { position: 0.56; color: theme.colors.surface1 || theme.background }

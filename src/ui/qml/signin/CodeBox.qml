@@ -1,4 +1,5 @@
 import QtQuick
+import "Corners.js" as Corners
 
 Item {
     id: box
@@ -40,7 +41,7 @@ Item {
             Rectangle {
                 width: 48
                 height: 58
-                radius: 26
+                radius: Corners.otpCell
                 color: theme.colors.surface1 || theme.background
                 border.width: input.activeFocus && index === Math.min(box.text.length, box.cells - 1) ? 2 : 1
                 border.color: border.width === 2 ? (theme.accent || theme.foreground) : (theme.colors.border1 || theme.foreground)

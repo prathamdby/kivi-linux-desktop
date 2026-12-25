@@ -1,5 +1,6 @@
 <RCC>
     <qresource prefix="/signin">
+        <file>Corners.js</file>
         <file>AuthField.qml</file>
         <file>PasswordField.qml</file>
         <file>CodeBox.qml</file>

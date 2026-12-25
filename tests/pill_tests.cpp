@@ -20,6 +20,8 @@
 #include "ui/pill/pillplacement.h"
 #include "ui/theme.h"
 
+#include "support/rounded_compositor.h"
+
 using namespace kivi::ui::pill;
 using kivi::ui::Theme;
 
@@ -1169,6 +1171,43 @@ private slots:
         QCOMPARE(requested.count(), 1);
         QCOMPARE(requested.first().at(0).toString(), QStringLiteral("top"));
         QVERIFY2(qml.warnings.isEmpty(), qPrintable(qml.warnings.join('\n')));
+    }
+
+    void windowsCornersIgnoreTheDesktopRadius() {
+        QTemporaryDir dir;
+        support::RoundedCompositor compositor;
+        Theme theme(dir.path(), &compositor);
+        QTRY_COMPARE(theme.radius(), 14);
+
+        QmlView settings(theme);
+        QVERIFY2(settings.load(QUrl(QStringLiteral("qrc:/pill/PillSettings.qml"))),
+                 qPrintable(settings.warnings.join('\n')));
+        settings.root()->setProperty("width", 720);
+        settings.root()->setHeight(settings.root()->property("implicitHeight").toReal());
+        QCOMPARE(settings.item("shapeCard")->property("radius").toDouble(), 10.0);
+        QCOMPARE(settings.item("feedbackCard")->property("radius").toDouble(), 10.0);
+        QCOMPARE(settings.item("showOrbControl")->property("radius").toDouble(), 9.0);
+        QQuickItem *thumb = settings.item("showOrbControl")->childItems().constFirst()->childItems().constFirst();
+        QVERIFY(thumb);
+        QQuickItem *thumbFill = thumb->property("background").value<QQuickItem *>();
+        QVERIFY(thumbFill);
+        QCOMPARE(thumbFill->property("radius").toDouble(), 7.0);
+        QCOMPARE(settings.item("stagePlate")->property("radius").toDouble(), 16.0);
+        QQuickItem *menu = settings.item("positionBox")->property("background").value<QQuickItem *>();
+        QVERIFY(menu);
+        QCOMPARE(menu->property("radius").toDouble(), 17.0);
+        QQuickItem *track = settings.item("pasteVisibilityBoxSwitch")->property("indicator").value<QQuickItem *>();
+        QVERIFY(track);
+        QCOMPARE(track->property("radius").toDouble(), 9.0);
+        QQuickItem *reset = settings.item("pillSizeResetButton")->property("background").value<QQuickItem *>();
+        QVERIFY(reset);
+        QCOMPARE(reset->property("radius").toDouble(), 0.0);
+        QQuickItem *swatch = settings.item("accentSwatches")->childItems().constFirst();
+        QVERIFY(swatch);
+        QQuickItem *dot = swatch->childItems().constFirst()->childItems().constFirst();
+        QVERIFY(dot);
+        QCOMPARE(dot->property("radius").toDouble(), dot->width() / 2.0);
+        QVERIFY2(settings.warnings.isEmpty(), qPrintable(settings.warnings.join('\n')));
     }
 };
 

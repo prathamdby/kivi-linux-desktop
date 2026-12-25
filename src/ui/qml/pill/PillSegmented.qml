@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
+import "Corners.js" as Corners
 
 Rectangle {
     id: root
@@ -13,7 +14,7 @@ Rectangle {
 
     implicitWidth: row.implicitWidth
     implicitHeight: 36
-    radius: Math.min(8, Math.max(0, theme.radius))
+    radius: Corners.segmented
     color: theme.colors.surface2 || theme.background
     border.width: 1
     border.color: theme.colors.border1 || theme.colors.hairline || theme.colors.selection
@@ -39,9 +40,9 @@ Rectangle {
                 topInset: 0
                 bottomInset: 0
                 focusPolicy: Qt.StrongFocus
-                Material.roundedScale: Math.min(6, theme.radius)
+                Material.roundedScale: Corners.segmentedThumb
                 background: Rectangle {
-                    radius: Math.min(6, Math.max(0, theme.radius))
+                    radius: Corners.segmentedThumb
                     color: segment.selected ? theme.accent
                            : segment.hovered ? (theme.colors.sideRowHover || theme.colors.surface1 || "transparent")
                                              : "transparent"
