@@ -45,17 +45,18 @@ node scripts/check-commit-messages.mjs --base origin/main --head HEAD
 `scripts/check-commit-messages.mjs` validates every non-merge commit on a pull request. Follow these rules:
 
 - Format subjects as `type: description` with no scope notation. Allowed types are `feat`, `fix`, `refactor`, `docs`, `test`, `chore`, `style`, and `perf`.
-- Keep subjects at most 50 characters, imperative, lowercase after the type except for proper names and all-caps initialisms, and without a trailing period.
+- Keep subjects at most 50 characters, imperative, lowercase after the type (all-caps initialisms such as LLM stay capped), and without a trailing period.
 - Add a body only when needed. Write 1 to 5 capitalized `- ` bullets wrapped at 72 characters with two-space continuations and no blank lines between bullets.
 - Do not add `Co-authored-by`, `Signed-off-by`, or `Made-with` trailers.
+- Do not add ticket IDs, `#` issue references, or review-session phrases to commit messages.
 
-Dependabot pull requests use the `chore` prefix, so their generated subjects start with `chore: bump`. The checker validates only their subject because Dependabot writes its own body and `Signed-off-by` trailer.
+Dependabot pull requests use the `chore` prefix, so their generated subjects start with `chore: bump`. For pull requests authored by `dependabot[bot]`, the workflow passes `--dependabot` and the checker validates only the generated subject because Dependabot writes its own body and `Signed-off-by` trailer.
 
 The weekly release workflow computes version bumps and updates [CHANGELOG.md](CHANGELOG.md) from commits that touch shipped paths (`src/`, `share/`, `packaging/`, `CMakeLists.txt`, `README.md`, `LICENSE`, and `NOTICE`):
 
 - `feat:` triggers a minor release and appears under `Added`.
 - `fix:` and `perf:` trigger a patch release and appear under `Fixed` and `Performance`.
-- `refactor:`, `chore:`, and shipped `docs:` commits ride along in the next release without triggering one on their own.
+- `refactor:`, `chore:`, `test:`, `style:`, and shipped `docs:` commits ride along in the next release without triggering one on their own.
 
 Add designated body bullets when users need release callouts:
 

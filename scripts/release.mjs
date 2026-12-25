@@ -595,6 +595,8 @@ export function classifyCommit(commit) {
       primarySection = "Maintenance";
     } else if (parsed.type === "docs") {
       primarySection = "Documentation";
+    } else if (parsed.type === "test" || parsed.type === "style") {
+      primarySection = "Maintenance";
     }
   } else {
     primarySection = "Changed";

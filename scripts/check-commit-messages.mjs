@@ -41,7 +41,7 @@ const HEX_COLOR = /#[0-9a-fA-F]{6}\b/;
 
 function usage() {
   return [
-    "usage: node scripts/check-commit-messages.mjs [--base <ref>] [--head <ref>]",
+    "usage: node scripts/check-commit-messages.mjs [--base <ref>] [--head <ref>] [--dependabot]",
     "",
     "Checks every non-merge commit in <base>..<head> against the repository's",
     "conventional style. Defaults: --base origin/main --head HEAD.",
@@ -49,12 +49,16 @@ function usage() {
 }
 
 function parseArgs(argv) {
-  const args = { base: "origin/main", head: "HEAD" };
+  const args = { base: "origin/main", head: "HEAD", dependabot: false };
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i];
     if (flag === "--help" || flag === "-h") {
       console.log(usage());
       process.exit(0);
+    }
+    if (flag === "--dependabot") {
+      args.dependabot = true;
+      continue;
     }
     if ((flag === "--base" || flag === "--head") && i + 1 < argv.length) {
       args[flag.slice(2)] = argv[++i];
@@ -85,13 +89,6 @@ function listPrCommits(base, head) {
 function firstWordLower(text) {
   const match = text.match(/[A-Za-z]+/);
   return match ? match[0].toLowerCase() : "";
-}
-
-export function isDependabotAuthor(name, email) {
-  return (
-    name === "dependabot[bot]" ||
-    (typeof email === "string" && email.toLowerCase().includes("dependabot[bot]@"))
-  );
 }
 
 export function validateCommit(raw, options = {}) {
@@ -228,7 +225,7 @@ function subjectOnly(options) {
 }
 
 function main() {
-  const { base, head } = parseArgs(process.argv.slice(2));
+  const { base, head, dependabot } = parseArgs(process.argv.slice(2));
   const { mergeBase, shas } = listPrCommits(base, head);
   if (shas.length === 0) {
     console.log(`Commit-message check passed: no non-merge commits in ${base}..${head}.`);
@@ -239,9 +236,6 @@ function main() {
   for (const sha of shas) {
     const raw = git(["log", "-1", "--format=%B", sha]);
     const short = git(["log", "-1", "--format=%s", sha]).trim();
-    const authorRaw = git(["log", "-1", "--format=%an%x00%ae", sha]).replace(/\n$/, "");
-    const [authorName = "", authorEmail = ""] = authorRaw.split("\0");
-    const dependabot = isDependabotAuthor(authorName, authorEmail);
     const errors = validateCommit(raw, { subjectOnly: dependabot });
     if (errors.length === 0) {
       console.log(`ok ${sha.slice(0, 8)} ${short}`);

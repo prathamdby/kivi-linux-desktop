@@ -46,7 +46,7 @@ Stable versions follow `X.Y.Z` with Git tags `vX.Y.Z`. The highest bump signal a
 | `- Security:` or `- Upgrade:` bullet | At least patch | At least patch    |
 | No release signal                    | Skip           | Skip              |
 
-Pre-1.0 automation never promotes to `1.0.0` on its own. A manual `bump` of `patch`, `minor`, or `major` sets a minimum bump without downgrading a detected feature or breaking change. It can also release deferred changes such as `refactor:`, `chore:`, or shipped `docs:` commits. Manual bumps reject an empty release range outside first-release mode.
+Pre-1.0 automation never promotes to `1.0.0` on its own. A manual `bump` of `patch`, `minor`, or `major` sets a minimum bump without downgrading a detected feature or breaking change. It can also release deferred changes such as `refactor:`, `chore:`, `test:`, `style:`, or shipped `docs:` commits. Manual bumps reject an empty release range outside first-release mode.
 
 ## Promotion to 1.0.0
 
@@ -71,7 +71,7 @@ The parser reads designated commit body bullets with two-space continuations:
 - `- Security: <note>` enters `Security`.
 - `- Upgrade: <note>` enters `Upgrade notes`.
 
-Empty designated bullets fail planning instead of publishing blank entries. Nonconforming direct-push subjects on shipped paths land under `Changed` and appear in the workflow summary without crashing the run. Pull requests run `scripts/check-commit-messages.mjs` against every non-merge commit in the PR range; Dependabot commits check only their generated subject because Dependabot writes its own body and Signed-off-by trailer.
+Empty designated bullets fail planning instead of publishing blank entries. Nonconforming direct-push subjects on shipped paths land under `Changed` and appear in the workflow summary without crashing the run. Pull requests run `scripts/check-commit-messages.mjs` against every non-merge commit in the PR range. When the pull request author is `dependabot[bot]`, the workflow passes `--dependabot` so Dependabot commits check only their generated subject because Dependabot writes its own body and Signed-off-by trailer.
 
 ## Changelog generation
 

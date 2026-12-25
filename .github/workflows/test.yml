@@ -93,6 +93,12 @@ jobs:
 
       - name: Check PR commit messages
         if: github.event_name == 'pull_request'
-        run: node scripts/check-commit-messages.mjs --base "origin/$BASE_REF" --head HEAD
         env:
           BASE_REF: ${{ github.base_ref }}
+          DEPENDABOT_PR: ${{ github.event.pull_request.user.login == 'dependabot[bot]' }}
+        run: |
+          args=(--base "origin/$BASE_REF" --head HEAD)
+          if [ "$DEPENDABOT_PR" = "true" ]; then
+            args+=(--dependabot)
+          fi
+          node scripts/check-commit-messages.mjs "${args[@]}"

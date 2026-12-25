@@ -134,6 +134,47 @@ function createReleaseFixture(options = {}) {
   };
 }
 
+function withReleaseFixture(options, fn) {
+  const fixture = createReleaseFixture(options);
+  try {
+    fn(fixture);
+  } finally {
+    fixture.cleanup();
+  }
+}
+
+function expectVerifyError(fixture, options, pattern) {
+  assert.throws(
+    () =>
+      releaseFns.verifyTaggedReleaseCommit({
+        repoDir: fixture.dir,
+        tag: "v0.1.0",
+        mainRef: "HEAD",
+        ...options,
+      }),
+    pattern,
+  );
+}
+
+function commitValidReleaseTag(fixture, releaseDate = "2026-12-17") {
+  const plan = callReleaseModule("planRelease", [
+    { repoDir: fixture.dir, firstRelease: true, releaseDate },
+  ]);
+  assert.equal(plan.ok, true);
+  if (!plan.ok) throw new Error(plan.error);
+  const applied = callReleaseModule("applyRelease", [
+    { repoDir: fixture.dir, plan: plan.value },
+  ]);
+  assert.equal(applied.ok, true);
+  fixture.git(["add", "-A"]);
+  const tree = fixture.git(["write-tree"]);
+  fixture.git(["commit", "-m", `chore: release ${plan.value.tag}`]);
+  const parent = fixture.git(["rev-parse", "HEAD^"]);
+  const sha = fixture.git(["rev-parse", "HEAD"]);
+  fixture.git(["tag", "-a", plan.value.tag, "-m", `Release ${plan.value.tag}`]);
+  return { plan: plan.value, parent, tree, sha };
+}
+
 function callReleaseModule(fnName, args) {
   try {
     const fn = releaseFns[fnName];
@@ -219,7 +260,7 @@ test("collects constituent commits across merge commits once in deterministic or
   try {
     fixture.git(["checkout", "-b", "pr-one"]);
     const c1 = fixture.commitFiles(
-      { "src/a.cpp": "int a = 1;\n" },
+      { "src/a.cpp": "int a = 1;\n", "src/shared.txt": "shared fixture text\n" },
       "feat: add first module",
     );
     fixture.git(["checkout", "main"]);
@@ -257,6 +298,15 @@ test("collects constituent commits across merge commits once in deterministic or
       "Merge pull request #3 from example/pr-three",
     ]);
 
+    const c4 = fixture.commitFiles(
+      { "src/shared.txt": null, "docs/shared.txt": "shared fixture text\n" },
+      "refactor: move shipped fixture to docs",
+    );
+    const c5 = fixture.commitFiles(
+      { "docs/shared.txt": null, "src/shared.txt": "shared fixture text\n" },
+      "refactor: restore shipped fixture file",
+    );
+
     fixture.git(["tag", "unrelated-tag"]);
 
     const planned = callReleaseModule("planRelease", [
@@ -265,10 +315,14 @@ test("collects constituent commits across merge commits once in deterministic or
     assert.equal(planned.ok, true);
     if (planned.ok) {
       assert.equal(planned.value.shouldRelease, true);
-      assert.equal(planned.value.relevantCommitCount, 3);
+      assert.equal(planned.value.relevantCommitCount, 5);
       assert.ok(planned.value.notes.includes(c1.slice(0, 7)));
       assert.ok(planned.value.notes.includes(c2.slice(0, 7)));
       assert.ok(planned.value.notes.includes(c3.slice(0, 7)));
+      assert.ok(planned.value.notes.includes(c4.slice(0, 7)));
+      assert.ok(planned.value.notes.includes(c5.slice(0, 7)));
+      assert.ok(planned.value.notes.includes("Move shipped fixture to docs"));
+      assert.ok(planned.value.notes.includes("Restore shipped fixture file"));
       assert.ok(!planned.value.notes.includes("Merge pull request"));
       assert.equal(planned.value.notes.split(c1).length - 1, 1);
     }
@@ -362,6 +416,36 @@ test("filters unshipped paths while including mixed, documentation, and metadata
   } finally {
     fixture.cleanup();
   }
+});
+
+test("treats shipped test and style commits as deferred maintenance notes", () => {
+  withReleaseFixture({ version: "0.2.0" }, (fixture) => {
+    fixture.git(["tag", "-a", "v0.2.0", "-m", "Release v0.2.0"]);
+    fixture.commitFiles({ "src/style.cpp": "int s = 1;\n" }, "style: format shipped startup path");
+    fixture.commitFiles({ "tests/helper.cpp": "int h = 1;\n" }, "test: add helper coverage");
+
+    const auto = callReleaseModule("planRelease", [
+      { repoDir: fixture.dir, releaseDate: "2026-12-24" },
+    ]);
+    assert.equal(auto.ok, true);
+    if (auto.ok) {
+      assert.equal(auto.value.shouldRelease, false);
+      assert.equal(auto.value.relevantCommitCount, 1);
+    }
+
+    const manual = callReleaseModule("planRelease", [
+      { repoDir: fixture.dir, bump: "patch", releaseDate: "2026-12-24" },
+    ]);
+    assert.equal(manual.ok, true);
+    if (manual.ok) {
+      assert.equal(manual.value.shouldRelease, true);
+      assert.equal(manual.value.version, "0.2.1");
+      assert.ok(manual.value.notes.includes("### Maintenance"));
+      assert.ok(manual.value.notes.includes("Format shipped startup path"));
+      assert.ok(!manual.value.notes.includes("add helper coverage"));
+      assert.ok(manual.value.changelog.includes("## [0.2.1] - 2026-12-24"));
+    }
+  });
 });
 
 test("applies pre-1.0 vs 1.0+ semver rules, special bullets, deferred commits, nonconforming commits, and manual bump bounds", () => {
@@ -1044,4 +1128,99 @@ test("enforces atomic detached publication, tree hash matching, interrupted-rele
     fixture.cleanup();
     fs.rmSync(remoteDir, { recursive: true, force: true });
   }
+});
+
+test("rejects invalid, missing, non-ancestor, mislabeled, merge, and unexpected-file release tags", () => {
+  withReleaseFixture({}, (fixture) => {
+    expectVerifyError(fixture, { tag: "latest" }, /Invalid stable release tag/);
+    expectVerifyError(fixture, {}, /Tag does not exist/);
+
+    fixture.commitFiles({ "CHANGELOG.md": "# Changelog\n\n## [Unreleased]\n" }, "fix: touch changelog");
+    fixture.git(["tag", "-a", "v0.1.0", "-m", "Release v0.1.0"]);
+    expectVerifyError(fixture, {}, /does not match expected 'chore: release v0\.1\.0'/);
+  });
+
+  withReleaseFixture({}, (fixture) => {
+    fixture.git(["checkout", "-b", "side"]);
+    fixture.commitFiles({ "CHANGELOG.md": "# Changelog\n\n## [Unreleased]\n" }, "chore: release v0.1.0");
+    fixture.git(["tag", "-a", "v0.1.0", "-m", "Release v0.1.0"]);
+    fixture.git(["checkout", "main"]);
+    expectVerifyError(fixture, {}, /is not an ancestor of HEAD/);
+  });
+
+  withReleaseFixture({}, (fixture) => {
+    fixture.git(["checkout", "-b", "side"]);
+    fixture.commitFiles({ "src/side.cpp": "int side = 1;\n" }, "feat: add side work");
+    fixture.git(["checkout", "main"]);
+    fixture.git(["merge", "--no-ff", "side", "-m", "chore: release v0.1.0"]);
+    fixture.git(["tag", "-a", "v0.1.0", "-m", "Release v0.1.0"]);
+    expectVerifyError(fixture, {}, /must have exactly one parent/);
+  });
+
+  withReleaseFixture({}, (fixture) => {
+    fixture.commitFiles({ "src/extra.cpp": "int extra = 1;\n" }, "chore: release v0.1.0");
+    fixture.git(["tag", "-a", "v0.1.0", "-m", "Release v0.1.0"]);
+    expectVerifyError(fixture, {}, /changed unexpected files: src\/extra\.cpp/);
+  });
+});
+
+test("rejects release tags missing changelog data or disagreeing with version, pkgrel, parent, or tree", () => {
+  withReleaseFixture({}, (fixture) => {
+    fixture.commitFiles(
+      { "packaging/PKGBUILD": makeBasePkgbuild("0.1.0", "2") },
+      "chore: release v0.1.0",
+    );
+    fixture.git(["tag", "-a", "v0.1.0", "-m", "Release v0.1.0"]);
+    expectVerifyError(fixture, {}, /did not update CHANGELOG\.md/);
+  });
+
+  withReleaseFixture({}, (fixture) => {
+    const changelog = fs.readFileSync(path.join(fixture.dir, "CHANGELOG.md"), "utf8");
+    fixture.commitFiles(
+      {
+        "CHANGELOG.md": `${changelog}\n## [0.1.1] - 2026-12-25\n\n### Fixed\n\n- Wrong version\n`,
+      },
+      "chore: release v0.1.1",
+    );
+    fixture.git(["tag", "-a", "v0.1.1", "-m", "Release v0.1.1"]);
+    assert.throws(
+      () =>
+        releaseFns.verifyTaggedReleaseCommit({
+          repoDir: fixture.dir,
+          tag: "v0.1.1",
+          mainRef: "HEAD",
+        }),
+      /version \(0\.1\.0\) does not match tag v0\.1\.1/,
+    );
+  });
+
+  withReleaseFixture({}, (fixture) => {
+    const changelog = fs.readFileSync(path.join(fixture.dir, "CHANGELOG.md"), "utf8");
+    fixture.commitFiles(
+      {
+        "CHANGELOG.md": `${changelog}\n## [0.1.0] - 2026-12-17\n\n### Added\n\n- First release\n`,
+        "packaging/PKGBUILD": makeBasePkgbuild("0.1.0", "2"),
+      },
+      "chore: release v0.1.0",
+    );
+    fixture.git(["tag", "-a", "v0.1.0", "-m", "Release v0.1.0"]);
+    expectVerifyError(fixture, {}, /pkgrel 2, expected 1/);
+  });
+
+  withReleaseFixture({}, (fixture) => {
+    const valid = commitValidReleaseTag(fixture);
+    const wrongSha = "0".repeat(40);
+    expectVerifyError(fixture, { expectedParent: wrongSha }, /does not match expected parent/);
+    expectVerifyError(fixture, { expectedTree: wrongSha }, /does not match expected verified tree/);
+    const verified = releaseFns.verifyTaggedReleaseCommit({
+      repoDir: fixture.dir,
+      tag: "v0.1.0",
+      mainRef: "HEAD",
+      expectedParent: valid.parent,
+      expectedTree: valid.tree,
+    });
+    assert.equal(verified.valid, true);
+    assert.equal(verified.parentSha, valid.parent);
+    assert.equal(verified.treeSha, valid.tree);
+  });
 });
