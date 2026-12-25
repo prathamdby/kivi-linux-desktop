@@ -47,6 +47,8 @@ public:
     bool own(const Formats &formats) override {
         ++ownCount;
         lastOwned = formats;
+        if (onOwn)
+            onOwn();
         if (!ownOk)
             return false;
         owned = formats;
@@ -74,6 +76,7 @@ public:
     Formats owned;
     Formats lastOwned;
     std::optional<QString> currentText;
+    std::function<void()> onOwn;
     bool owner = false;
     bool ownOk = true;
     bool reportRequests = true;
@@ -465,6 +468,53 @@ private slots:
         const DeliveryResult result = fixture.paster.deliver(delivery);
         QCOMPARE(fixture.reader.probes, 1);
         QVERIFY(!result.ok);
+        QVERIFY(fixture.keys.pastes.isEmpty());
+    }
+
+    // Typing blind could put the text into a password field.
+    void anUnknownOrKiviWindowIsNeverTypedInto_data() {
+        QTest::addColumn<bool>("kivi");
+        QTest::newRow("unknown") << false;
+        QTest::newRow("kivi") << true;
+    }
+
+    void anUnknownOrKiviWindowIsNeverTypedInto() {
+        QFETCH(bool, kivi);
+        Fixture fixture;
+        if (kivi)
+            fixture.windows.shown = window("kivi", "Kivi", "0x1", 7);
+        else
+            fixture.windows.shown = std::nullopt;
+        fixture.keys.onPaste = [&] { fixture.clipboard.readByApp(); };
+        Delivery delivery;
+        delivery.text = QStringLiteral("dictated");
+        DeliveryResult result = fixture.paster.deliver(delivery);
+        QVERIFY(!result.ok);
+        QCOMPARE(english(result), QStringLiteral("Copied. Press Ctrl+V."));
+        QCOMPARE(fixture.clipboard.lastOwned, textFormats(QStringLiteral("dictated")));
+        QVERIFY(fixture.keys.pastes.isEmpty());
+
+        delivery = {};
+        delivery.pressReturn = true;
+        delivery.target = fixture.windows.shown;
+        result = fixture.paster.deliver(delivery);
+        QVERIFY(!result.submitted);
+        QCOMPARE(fixture.keys.returns, 0);
+        const CopyProbe probe = fixture.paster.copySelection(window("kivi", "Kivi", "0x1", 7), true, 30);
+        QCOMPARE(probe.outcome, CopyProbe::Unknown);
+        QVERIFY(fixture.keys.copies.isEmpty());
+    }
+
+    void aWindowLostBeforeTypingKeepsTheText() {
+        Fixture fixture;
+        fixture.keys.onPaste = [&] { fixture.clipboard.readByApp(); };
+        fixture.clipboard.onOwn = [&] { fixture.windows.shown = std::nullopt; };
+        Delivery delivery;
+        delivery.text = QStringLiteral("dictated");
+        delivery.target = fixture.windows.shown;
+        const DeliveryResult result = fixture.paster.deliver(delivery);
+        QCOMPARE(english(result), QStringLiteral("Copied. Press Ctrl+V."));
+        QCOMPARE(fixture.clipboard.lastOwned, textFormats(QStringLiteral("dictated")));
         QVERIFY(fixture.keys.pastes.isEmpty());
     }
 

@@ -40,6 +40,15 @@ DeliveryResult delivered() {
     return result;
 }
 
+const char *const kSensitiveBefore = QT_TRANSLATE_NOOP(
+    "Desktop", "Kivi won't paste into a password or sensitive field. Copy it from Kivi if you need it.");
+
+// Typing with no window to check, or with Kivi's own in front, could put the
+// text anywhere, a password field included.
+bool mayTypeInto(const std::optional<FocusedWindow> &current) {
+    return current && !isKiviApp(current->appId);
+}
+
 } // namespace
 
 Formats textFormats(const QString &text, bool transient) {
@@ -92,10 +101,22 @@ DeliveryResult Paster::deliver(const Delivery &delivery) {
     }
 
     const std::optional<FocusedWindow> current = m_windows.current();
+    if (!mayTypeInto(current))
+        return passwordFocused(current) ? failed(kSensitiveBefore) : leaveUntyped(delivery);
     DeliveryResult refusal;
     if (refused(delivery, current, Stage::BeforePaste, &refusal))
         return refusal;
     return hasText ? pasteText(delivery, current) : pressReturnOnly(delivery, current);
+}
+
+bool Paster::passwordFocused(const std::optional<FocusedWindow> &current) {
+    return m_reader.sensitivity(current, m_timings.sensitiveFocus) == Kivi::SensitiveFocus::Sensitive;
+}
+
+DeliveryResult Paster::leaveUntyped(const Delivery &delivery) {
+    if (delivery.text.isEmpty())
+        return failed(QT_TRANSLATE_NOOP("Desktop", "Could not press Enter."));
+    return leaveOnClipboard(delivery.text);
 }
 
 bool Paster::refused(const Delivery &delivery, const std::optional<FocusedWindow> &current, Stage stage,
@@ -123,12 +144,10 @@ bool Paster::refused(const Delivery &delivery, const std::optional<FocusedWindow
         }
     }
 
-    const char *sensitiveBefore = QT_TRANSLATE_NOOP(
-        "Desktop", "Kivi won't paste into a password or sensitive field. Copy it from Kivi if you need it.");
     const char *sensitiveAfter = QT_TRANSLATE_NOOP(
         "Desktop", "Kivi pasted the text but did not press Enter in a password or sensitive field.");
     if (current && isSensitiveWindow(*current))
-        return refuse(sensitiveBefore, sensitiveAfter);
+        return refuse(kSensitiveBefore, sensitiveAfter);
 
     const bool terminal = current && isTerminalApp(current->appId);
     if (delivery.pressReturn && terminal && !delivery.allowTerminalReturn) {
@@ -141,7 +160,7 @@ bool Paster::refused(const Delivery &delivery, const std::optional<FocusedWindow
         return false;
     switch (m_reader.sensitivity(current, m_timings.sensitiveFocus)) {
     case Kivi::SensitiveFocus::Sensitive:
-        return refuse(sensitiveBefore, sensitiveAfter);
+        return refuse(kSensitiveBefore, sensitiveAfter);
     case Kivi::SensitiveFocus::Unknown:
         if (strict && !delivery.allowUnverifiedFocus) {
             return refuse(
@@ -195,6 +214,12 @@ DeliveryResult Paster::pasteText(const Delivery &delivery, std::optional<Focused
 
     // Everything above took time, so look again right before typing.
     current = m_windows.current();
+    if (!mayTypeInto(current)) {
+        if (!passwordFocused(current))
+            return leaveUntyped(delivery);
+        restore(previous);
+        return failed(kSensitiveBefore);
+    }
     DeliveryResult refusal;
     if (refused(delivery, current, Stage::BeforePaste, &refusal)) {
         restore(previous);
@@ -241,6 +266,8 @@ DeliveryResult Paster::pressReturnOnly(const Delivery &delivery, const std::opti
     if (!current || !m_keys.ready(&why) || !waitForKeys(m_timings.shortcutHeld))
         return failed(QT_TRANSLATE_NOOP("Desktop", "Could not press Enter."));
     const std::optional<FocusedWindow> latest = m_windows.current();
+    if (!mayTypeInto(latest))
+        return passwordFocused(latest) ? failed(kSensitiveBefore) : leaveUntyped(delivery);
     DeliveryResult refusal;
     if (refused(delivery, latest, Stage::BeforePaste, &refusal))
         return refusal;
@@ -268,7 +295,7 @@ CopyProbe Paster::copySelection(const FocusedWindow &window, bool allowTerminal,
     const bool terminal = isTerminalApp(window.appId);
     Message why;
     // A probe is for what is selected now, so it does not wait out a held shortcut.
-    if (isSensitiveWindow(window) || (terminal && !allowTerminal) || !m_keys.ready(&why)
+    if (!mayTypeInto(window) || isSensitiveWindow(window) || (terminal && !allowTerminal) || !m_keys.ready(&why)
         || !waitForKeys(m_timings.keyRelease))
         return probe;
     const std::optional<FocusedWindow> current = m_windows.current();
