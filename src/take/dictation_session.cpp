@@ -115,12 +115,13 @@ void DictationSession::onCaptured(const QByteArray &pcm) {
         return;
     m_audio.append(pcm);
     sendNewAudio();
-    if (m_generation == 1 && !m_link->isReady() && m_audio.frameCount() > kMaxFramesBeforeReady)
+    if (m_generation == 1 && !m_wasReady && m_audio.frameCount() > kMaxFramesBeforeReady)
         fail(u"AUDIO_BACKLOG"_s, {QT_TRANSLATE_NOOP("Kivi", "Kivi took too long to connect.")});
 }
 
 void DictationSession::onReady() {
     m_reconnects = 0;
+    m_wasReady = true;
     emit listening();
     sendNewAudio();
     if (m_audio.isFinished())

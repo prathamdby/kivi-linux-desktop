@@ -70,6 +70,7 @@ private:
     QString m_partial;
     quint32 m_generation = 0;
     int m_reconnects = 0;
+    bool m_wasReady = false;
     bool m_ended = false;
 
     // What the server on the current link has.
