@@ -120,8 +120,13 @@ void DeletionCoordinator::reconcile() {
         record.stylePreset = text("stylePreset");
         record.durationMs = static_cast<qint64>(kept.value(QStringLiteral("durationMs")).toDouble());
         record.error = text("error");
+        // A recording that says no workspace belongs to the one in use.
         record.orgId = text("orgId");
         record.workspaceId = text("workspaceId");
+        if (m_scope && record.orgId.isEmpty())
+            record.orgId = m_scope->orgId;
+        if (m_scope && record.workspaceId.isEmpty())
+            record.workspaceId = m_scope->workspaceId;
         if (m_history.add(record)) {
             known[record.ownerId].insert(record.id);
             changed = true;
