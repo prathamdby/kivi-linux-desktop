@@ -132,9 +132,12 @@ public:
         connect(m_watcher.get(), &QProcess::finished, this, [this] {
             watchEnded(QT_TRANSLATE_NOOP("Desktop", "Clipboard capture stopped. Turn it off and on to retry."));
         });
+        // A capture that hangs must not hold back the next copy.
+        const QString captureLimit =
+            QStringLiteral("%1s").arg(Kivi::kTimings.desktop.clipboardCapture / 1000.0);
         m_watcher->start(QStringLiteral("wl-paste"),
                          {QStringLiteral("--type"), QStringLiteral("text"), QStringLiteral("--watch"),
-                          QStringLiteral("timeout"), QStringLiteral("2s"), QCoreApplication::applicationFilePath(),
+                          QStringLiteral("timeout"), captureLimit, QCoreApplication::applicationFilePath(),
                           QStringLiteral("--clipboard-capture")});
     }
 

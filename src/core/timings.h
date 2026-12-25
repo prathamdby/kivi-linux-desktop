@@ -149,6 +149,7 @@ struct Timings {
         int kwinReport = 2000;
         int x11StalledTransfer = 5000; // a transfer the requestor stops reading is dropped
         int x11RemapSettle = 30;       // for apps to read a keymap changed for one key
+        int clipboardCapture = 2000;   // a clipboard capture command running longer is ended
     } desktop;
     struct {
         int holdToSubmit = 420;

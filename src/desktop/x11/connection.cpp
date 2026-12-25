@@ -135,7 +135,8 @@ QByteArray X11Connection::property(xcb_window_t window, xcb_atom_t property, xcb
             *type = reply->type;
         const int length = xcb_get_property_value_length(reply);
         value.append(static_cast<const char *>(xcb_get_property_value(reply)), length);
-        const bool more = reply->bytes_after > 0;
+        // An empty chunk would never move the offset on.
+        const bool more = reply->bytes_after > 0 && length > 0;
         std::free(reply);
         if (!more)
             break;
