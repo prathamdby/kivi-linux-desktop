@@ -52,6 +52,8 @@ void AnswerWrite::replaceIn(const FocusedWindow &window, const FieldState &field
 
 void AnswerWrite::insert(std::function<void(Written)> done) {
     m_done = std::move(done);
+    if (m_target.held)
+        m_target.held->restore(); // new writing does not go over what Kivi selected
     m_desktop.focusedWindow(this, [this](const std::optional<FocusedWindow> &window) {
         if (!window || m_desktop.isKivi(*window))
             keep(Keep::Nowhere);

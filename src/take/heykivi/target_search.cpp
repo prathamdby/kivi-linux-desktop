@@ -156,8 +156,13 @@ void TargetSearch::tryLastDictation(Target target, const FieldState &field) {
         writingHere(target, field);
         return;
     }
-    const bool verified = !last->fieldId.isEmpty();
-    if ((verified && (field.id != last->fieldId || value != last->valueAfter))
+    if (!last->fieldId.isEmpty() && field.id != last->fieldId) {
+        m_recent.dictations().forget(window.appId);
+        refuse(target, field, Keep::CouldNotPut);
+        return;
+    }
+    const bool verified = !last->valueAfter.isEmpty();
+    if ((verified && value != last->valueAfter)
         || (!verified && surfaceOf(window.appId, window.title) == Surface::Canvas)) {
         m_recent.dictations().forget(window.appId);
         writingHere(target, field);
@@ -239,7 +244,7 @@ void TargetSearch::finish(Target target, const FieldState &field) {
         target.label = tr("ask kivi");
     if (target.window && !refused && field.answered && !field.secure && field.value) {
         const auto last = m_recent.dictations().find(target.window->appId, QDateTime::currentMSecsSinceEpoch());
-        if (last && !last->raw.isEmpty() && !last->fieldId.isEmpty() && field.id == last->fieldId
+        if (last && !last->raw.isEmpty() && !last->valueAfter.isEmpty() && field.id == last->fieldId
             && *field.value == last->valueAfter) {
             target.openingRaw = last->raw;
             target.openingPasted = last->pasted;

@@ -380,6 +380,32 @@ private slots:
         QVERIFY(rig.account.bodies.constLast().value("target_kind").toString() != "active_host_selection");
     }
 
+    void aDictationKiviSelectedDoesNotBlockNewWriting() {
+        Rig rig;
+        rig.desktop.field.set("See you at five.");
+        rig.kivi.dictationDelivered(*rig.desktop.window, "see you at five", "See you at five.");
+        QTest::qWait(10);
+        rig.account.envelope = authorEnvelope("new", " Bring snacks.", "insert_at_caret");
+        rig.say("add that they should bring snacks");
+        QVERIFY(rig.settled());
+        QTRY_COMPARE(rig.desktop.field.value, "See you at five. Bring snacks.");
+    }
+
+    void aDictationNotReadBackIsLeftAloneInAnotherField() {
+        Rig rig;
+        rig.desktop.field.set("");
+        rig.kivi.dictationDelivered(*rig.desktop.window, "six", "Six.");
+        QTest::qWait(10);
+        rig.desktop.field.id = "other-field";
+        rig.desktop.field.set("Six.");
+        rig.account.envelope = authorEnvelope("new", "Seven.", "replace_target", "edit");
+        rig.say("make it seven");
+        QVERIFY(rig.settled());
+        QTest::qWait(20);
+        QCOMPARE(rig.desktop.field.value, "Six.");
+        QCOMPARE(rig.desktop.field.selection(), "");
+    }
+
     void cancellingAnUndoUnderWayLeavesNothingSelected() {
         Rig rig;
         rig.rewriteSelection();

@@ -15,10 +15,11 @@ void Recent::dictated(const FocusedWindow &window, const QString &raw, const QSt
             return;
         if (field.secure || field.terminal) {
             m_dictations.forget(dictation.appId);
-        } else if (field.answered && field.value && field.value->contains(dictation.pasted)) {
+        } else if (field.answered) {
             Dictation read = dictation;
             read.fieldId = field.id;
-            read.valueAfter = *field.value;
+            if (field.value && field.value->contains(dictation.pasted))
+                read.valueAfter = *field.value;
             m_dictations.remember(read);
         }
     });

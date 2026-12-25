@@ -106,10 +106,13 @@ private slots:
         const Applied asked = exchange({}, ask("email Sam"), clarifyEnvelope("new", "Which Sam?"));
         QJsonObject reply = authorEnvelope("continue", "Dear Sam Lee", "orb");
         reply.insert("exchange_id", "exchange-1");
-        const Applied answered = exchange(asked.conversation, ask("Sam Lee"), reply);
+        Ask elsewhere = ask("Sam Lee");
+        elsewhere.appId = "org.mozilla.firefox";
+        const Applied answered = exchange(asked.conversation, elsewhere, reply);
         QCOMPARE(answered.failure, "");
         QCOMPARE(answered.conversation.turns.size(), 1);
         QCOMPARE(answered.conversation.turns.first().relation, "new");
+        QCOMPARE(answered.conversation.turns.first().appId, asked.conversation.turns.first().appId);
     }
 
     void aLongSelectionIsSentWholeAndShownCut() {
