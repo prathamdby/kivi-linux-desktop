@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QByteArray>
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QJsonValue>
@@ -311,6 +312,8 @@ private:
     QByteArray m_buffer;
     QTimer m_reconnect;
     int m_nextId = 0;
+    // A daemon still running from before requestId answers item commands with the item id.
+    QHash<QString, int> m_itemRequestIds;
     bool m_wantsConnection = false;
     bool m_connected = false;
     bool m_signedIn = false;

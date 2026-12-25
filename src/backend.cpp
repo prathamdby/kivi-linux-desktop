@@ -98,7 +98,8 @@ void Backend::onReadyRead() {
                 emit micLevelChanged();
             }
         } else if (object.contains(QStringLiteral("ok"))) {
-            const int replyId = object.value(QStringLiteral("id")).toInt();
+            const QJsonValue id = object.value(QStringLiteral("id"));
+            const int replyId = id.isString() ? m_itemRequestIds.take(id.toString()) : id.toInt();
             const bool shortcutReply = m_shortcutRequestIds.remove(replyId);
             const bool clipboardReply = m_clipboardRequestIds.remove(replyId);
             const bool memoryReply = m_memoryRequestIds.remove(replyId);
@@ -332,6 +333,8 @@ int Backend::sendCommand(const QString &command, const QJsonObject &extra) {
                        {QStringLiteral("command"), command}};
     for (auto it = extra.begin(); it != extra.end(); ++it)
         object.insert(it.key(), it.value());
+    if (extra.contains(QStringLiteral("id")))
+        m_itemRequestIds.insert(extra.value(QStringLiteral("id")).toString(), m_nextId);
     m_socket.write(QJsonDocument(object).toJson(QJsonDocument::Compact) + '\n');
     m_socket.flush();
     return m_nextId;

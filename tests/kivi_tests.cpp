@@ -2589,6 +2589,26 @@ private slots:
         QCOMPARE(backend.error(), QString());
     }
 
+    void itemEditFinishesAgainstDaemonWithoutRequestIds() {
+        QTemporaryDir dir;
+        const QString socketPath = dir.path() + "/control.sock";
+        ScopedEnv socketEnv("KIVI_SOCKET_PATH", socketPath.toUtf8());
+        QLocalServer daemon;
+        QVERIFY(daemon.listen(socketPath));
+        Backend backend;
+        QSignalSpy finished(&backend, &Backend::requestFinished);
+        backend.connectToDaemon();
+        QTRY_VERIFY_WITH_TIMEOUT(backend.connected() && daemon.hasPendingConnections(), 2000);
+        QLocalSocket *app = daemon.nextPendingConnection();
+
+        const int requestId = backend.updateShortcut(QStringLiteral("s1"), QStringLiteral("sign off"),
+                                                     QStringLiteral("Regards"), QString());
+        app->write("{\"id\":\"s1\",\"ok\":true,\"result\":{}}\n");
+
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 2000);
+        QCOMPARE(finished.first().at(0).toInt(), requestId);
+    }
+
     void unrelatedRefreshKeepsPendingForm_data() {
         QTest::addColumn<int>("page");
         QTest::addColumn<QString>("pageName");
