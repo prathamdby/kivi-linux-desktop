@@ -15,12 +15,11 @@ bool hasWindow(const std::optional<FocusedWindow> &window) {
 
 } // namespace
 
-PasteLast::PasteLast(store::TextRing &ring, const SettingsStore &settings, DesktopPort &desktop,
-                     std::function<bool()> allowed, QObject *parent)
-    : QObject(parent), m_ring(ring), m_settings(settings), m_desktop(desktop), m_allowed(std::move(allowed)) {}
+PasteLast::PasteLast(store::TextRing &ring, DesktopPort &desktop, std::function<bool()> allowed, QObject *parent)
+    : QObject(parent), m_ring(ring), m_desktop(desktop), m_allowed(std::move(allowed)) {}
 
 void PasteLast::paste() {
-    if (m_stage != Stage::Idle || m_settings.current().pasteLastChord.isEmpty())
+    if (m_stage != Stage::Idle)
         return;
     if (m_allowed && !m_allowed())
         return;
@@ -38,6 +37,10 @@ void PasteLast::paste() {
 void PasteLast::focused(const QString &text, const std::optional<FocusedWindow> &window) {
     if (m_stage != Stage::Looking)
         return;
+    if (m_allowed && !m_allowed()) {
+        m_stage = Stage::Idle;
+        return;
+    }
     if (!hasWindow(window) || m_desktop.isKivi(*window)) {
         m_stage = Stage::Idle;
         return;
@@ -47,6 +50,7 @@ void PasteLast::focused(const QString &text, const std::optional<FocusedWindow> 
     delivery.text = text;
     delivery.target = window;
     delivery.autoPaste = true;
+    delivery.requireSameWindow = true;
     QPointer<PasteLast> self(this);
     m_desktop.deliver(delivery, [self](DeliveryResult result) {
         if (self)
@@ -56,8 +60,8 @@ void PasteLast::focused(const QString &text, const std::optional<FocusedWindow> 
 
 void PasteLast::delivered(const DeliveryResult &result) {
     m_stage = Stage::Idle;
-    const Message next = result.ok ? Message{} : couldNotPaste();
-    if (next.english() == m_error.english())
+    const Message next = result.ok ? Message{} : (result.error.isEmpty() ? couldNotPaste() : result.error);
+    if (next.source == m_error.source && next.args == m_error.args && next.raw == m_error.raw)
         return;
     m_error = next;
     emit errorChanged();

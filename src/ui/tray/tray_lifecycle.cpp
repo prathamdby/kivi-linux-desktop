@@ -19,12 +19,20 @@ void QuitSequence::run() {
         return;
     m_started = true;
     for (const auto *step : {&m_steps.cancelActiveTake, &m_steps.flushState, &m_steps.stopClipboardCapture,
-                             &m_steps.stopPill, &m_steps.releaseHotkeys, &m_steps.stopGui, &m_steps.stopService}) {
+                             &m_steps.stopPill, &m_steps.releaseHotkeys, &m_steps.stopGui}) {
         if (*step)
             (*step)();
     }
-    if (m_steps.exit)
-        m_steps.exit(0);
+    const auto exit = m_steps.exit;
+    if (!m_steps.stopService) {
+        if (exit)
+            exit(0);
+        return;
+    }
+    m_steps.stopService([exit] {
+        if (exit)
+            exit(0);
+    });
 }
 
 void shutdownService(QObject *context, std::function<void(bool accepted)> done) {
@@ -46,7 +54,7 @@ void shutdownService(QObject *context, std::function<void(bool accepted)> done) 
             done(accepted);
         client->deleteLater();
     };
-    QObject::connect(timer, &QTimer::timeout, client, [finish] { finish(true); });
+    QObject::connect(timer, &QTimer::timeout, client, [finish] { finish(false); });
     QObject::connect(client, &kivi::ipc::Client::connectedChanged, client, [client, finish] {
         if (!client->connected())
             return;

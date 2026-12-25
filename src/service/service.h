@@ -8,6 +8,7 @@
 #include "ipc/server.h"
 #include "service/clipboard_sync.h"
 #include "service/keyboard.h"
+#include "service/last_text.h"
 #include "service/paste_last.h"
 #include "store/clipboard.h"
 #include "store/history.h"
@@ -30,6 +31,7 @@ struct AccountParts {
     Kivi::RetainedAudioStore &recordings;
     Kivi::ClipboardHistory &clipboard;
     Notices &notices;
+    store::TextRing &textRing; // purged with the clipboard history
 };
 
 // What take/ is built from.
@@ -88,7 +90,6 @@ private:
     void applySettings(const QJsonObject &changes);
     void applyScope();
     bool pasteLastAllowed() const;
-    void rememberLatest();
 
     const Config m_config;
     SettingsStore m_settings;
@@ -101,6 +102,7 @@ private:
     std::unique_ptr<DesktopPort> m_desktop;
     std::unique_ptr<store::TextRing> m_textRing;
     std::unique_ptr<PasteLast> m_pasteLast;
+    std::unique_ptr<LastText> m_lastText;
     std::unique_ptr<AccountModule> m_account;
     std::unique_ptr<TakePort> m_take;
     std::unique_ptr<ClipboardSync> m_clipboardSync;

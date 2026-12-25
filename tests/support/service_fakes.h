@@ -30,7 +30,8 @@ public:
     FakeDesktop &operator=(const FakeDesktop &) = delete;
 
     void focusedWindow(QObject *context, std::function<void(std::optional<FocusedWindow>)> done) override {
-        post(context, [done] { done(std::nullopt); });
+        const std::optional<FocusedWindow> window = focused;
+        post(context, [done, window] { done(window); });
     }
     void selection(const std::optional<FocusedWindow> &, QObject *context,
                    std::function<void(Selection)> done) override {
@@ -44,8 +45,11 @@ public:
                      std::function<void(Kivi::SensitiveFocus)> done) override {
         post(context, [done] { done({}); });
     }
-    void deliver(const Delivery &, std::function<void(DeliveryResult)> done) override {
-        post(&m_calls, [done] { done({}); });
+    void deliver(const Delivery &delivery, std::function<void(DeliveryResult)> done) override {
+        pasted.append(delivery.text);
+        requireSameWindow = delivery.requireSameWindow;
+        const DeliveryResult result = deliveryResult;
+        post(&m_calls, [done, result] { done(result); });
     }
     void copy(const QString &text, std::function<void(bool ok)> done) override {
         copied.append(text);
@@ -97,6 +101,10 @@ public:
     bool escapeGrabs = false;
     std::function<void(QList<BoundShortcut>)> onBound;
     bool copyOk = true;
+    std::optional<FocusedWindow> focused;
+    DeliveryResult deliveryResult;
+    QStringList pasted;
+    bool requireSameWindow = false;
     bool watching = false;
     int watchCalls = 0;
     int hotkeyCalls = 0;

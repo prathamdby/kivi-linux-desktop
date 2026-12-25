@@ -20,7 +20,9 @@ public:
     void setIncognito(bool incognito);
 
     // Ignored when signed out, incognito, or blank. Longer text is cut.
-    void remember(const QString &text);
+    // `at` is the take's own time; an invalid time means now. The same text
+    // at the same time is left as it is.
+    void remember(const QString &text, const QDateTime &at = {});
 
     // The newest text for the current account, including text remembered
     // before incognito. Empty when signed out.

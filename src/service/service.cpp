@@ -20,10 +20,10 @@ Service::Service(Config config, QObject *parent)
       m_clipboard(std::make_unique<Kivi::ClipboardHistory>(KiviPaths::dataDir() + u"/clipboard-history.json"_s)) {
     m_desktop = m_config.makeDesktop();
     m_textRing = std::make_unique<store::TextRing>(KiviPaths::textRingFile());
-    m_pasteLast = std::make_unique<PasteLast>(*m_textRing, m_settings, *m_desktop, [this] { return pasteLastAllowed(); },
-                                              this);
+    m_pasteLast = std::make_unique<PasteLast>(*m_textRing, *m_desktop, [this] { return pasteLastAllowed(); }, this);
+    m_lastText = std::make_unique<LastText>(*m_textRing, *m_history);
     m_account = m_config.makeAccount(AccountParts{m_config.endpoints, m_config.timings, m_settings, *m_history,
-                                                  *m_recordings, *m_clipboard, *this});
+                                                  *m_recordings, *m_clipboard, *this, *m_textRing});
     m_take = m_config.makeTake(TakeParts{
         m_settings, *m_history, *m_recordings, *m_clipboard, *m_account, *m_desktop, *this, m_config.endpoints,
         m_config.timings, [this](CuePlayer::Cue cue) { m_cues.play(cue); },
@@ -59,7 +59,7 @@ void Service::publishChanges() {
     connect(&m_server, &ipc::Server::shutdownRequested, this, &Service::shutdownRequested);
     connect(m_take.get(), &TakePort::changed, this, [this] { m_server.publish(u"state"_s); });
     connect(m_take.get(), &TakePort::historyChanged, this, [this] {
-        rememberLatest();
+        m_lastText->remember();
         m_server.publish(u"history"_s);
     });
     connect(m_pasteLast.get(), &PasteLast::errorChanged, this, [this] { m_server.publish(u"state"_s); });
@@ -101,7 +101,7 @@ void Service::clearError() { m_error = {}; }
 QJsonObject Service::stateJson() const {
     const SignInState account = m_account->signInState();
     const TakeSnapshot take = m_take->snapshot();
-    return QJsonObject{
+    QJsonObject state{
         {u"signedIn"_s, account.signedIn},
         {u"email"_s, account.email},
         {u"name"_s, account.name},
@@ -120,8 +120,14 @@ QJsonObject Service::stateJson() const {
         {u"busy"_s, account.busy},
         {u"oauthPending"_s, account.oauthPending},
         {u"settings"_s, m_settings.current().toJson()},
-        {u"pasteLastError"_s, m_pasteLast->error().english()},
     };
+    const Message pasteError = m_pasteLast->error();
+    state.insert(u"pasteLastError"_s, pasteError.english());
+    if (pasteError.source) {
+        state.insert(u"pasteLastErrorSource"_s, QString::fromUtf8(pasteError.source));
+        state.insert(u"pasteLastErrorArgs"_s, QJsonArray::fromStringList(pasteError.args));
+    }
+    return state;
 }
 
 QJsonArray Service::historyItems(int limit, const QString &query) const {
@@ -173,6 +179,10 @@ void Service::registerCommands() {
     registerTakeCommand(u"edit_stop"_s, ipc::Access::Control, TakeCommand::EditStop);
     registerTakeCommand(u"edit_toggle"_s, ipc::Access::Control, TakeCommand::EditToggle);
     registerTakeCommand(u"edit_cancel"_s, ipc::Access::Control, TakeCommand::EditCancel);
+    m_server.on(u"paste_last"_s, ipc::Access::Control, [this](const QJsonObject &, Reply reply) {
+        m_pasteLast->paste();
+        reply(true, stateJson(), {});
+    });
     registerTakeCommand(u"take_retry"_s, ipc::Access::App, TakeCommand::Retry);
     registerTakeCommand(u"take_retry_all"_s, ipc::Access::App, TakeCommand::RetryAll);
 
@@ -260,7 +270,7 @@ void Service::applyScope() {
         m_history->setOwner(QString(), QString(), QString());
     }
     m_textRing->setScope(m_account->scope());
-    rememberLatest();
+    m_lastText->remember();
 }
 
 void Service::watchDesktop() {
@@ -276,27 +286,6 @@ bool Service::pasteLastAllowed() const {
         return false;
     const QString phase = m_take->snapshot().phase;
     return phase.isEmpty() || phase == QLatin1String("idle");
-}
-
-void Service::rememberLatest() {
-    const QVariantList rows = m_history->list(20);
-    for (const QVariant &value : rows) {
-        const QVariantMap row = value.toMap();
-        const QString mode = row.value(QStringLiteral("mode")).toString();
-        if (mode != QLatin1String("dictate") && mode != QLatin1String("edit")
-            && mode != QLatin1String("dictateEdit"))
-            continue;
-        const QString status = row.value(QStringLiteral("status")).toString();
-        if (status == QLatin1String("rawOnly") || status == QLatin1String("audioPending"))
-            continue;
-        const QString formatted = row.value(QStringLiteral("formatted_text")).toString();
-        const QString raw = row.value(QStringLiteral("raw_text")).toString();
-        const QString text = formatted.trimmed().isEmpty() ? raw : formatted;
-        if (text.trimmed().isEmpty())
-            continue;
-        m_textRing->remember(text);
-        return;
-    }
 }
 
 } // namespace kivi::service

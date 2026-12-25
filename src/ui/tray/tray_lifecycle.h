@@ -20,7 +20,8 @@ struct QuitSteps {
     std::function<void()> stopPill;
     std::function<void()> releaseHotkeys;
     std::function<void()> stopGui; // popover, window and tray icon
-    std::function<void()> stopService;
+    // Exit runs from this callback, after the service has stopped.
+    std::function<void(std::function<void()>)> stopService;
     std::function<void(int code)> exit;
 };
 
@@ -38,7 +39,8 @@ private:
 
 // Asks the service to shut down through the ipc client. `done` runs when the
 // service replies or the connection closes. A service that is not running has
-// nothing to stop, so `done(true)` runs at once.
+// nothing to stop, so `done(true)` runs at once. A wait that runs out reports
+// false.
 void shutdownService(QObject *context, std::function<void(bool accepted)> done);
 
 // Closing the window hides it while there is a tray to bring it back from, and

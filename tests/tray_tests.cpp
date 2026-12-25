@@ -19,6 +19,7 @@
 #include <QDBusMessage>
 #include <QDBusMetaType>
 #include <QDBusPendingCall>
+#include <QFile>
 #include <QFontDatabase>
 #include <QLocalServer>
 #include <QLocalSocket>
@@ -804,14 +805,53 @@ private slots:
         QStringList done;
         const auto step = [&](const char *name) { return [&done, name] { done << name; }; };
         QuitSteps steps{step("take"),    step("flush"), step("clipboard"), step("pill"),
-                        step("hotkeys"), step("gui"),   step("service"),
+                        step("hotkeys"), step("gui"),   {},
                         [&](int code) { done << QStringLiteral("exit %1").arg(code); }};
+        steps.stopService = [&](const std::function<void()> &finished) {
+            done << QStringLiteral("service");
+            finished();
+        };
         QuitSequence sequence(steps);
         sequence.run();
         sequence.run();
         QCOMPARE(done, (QStringList{"take", "flush", "clipboard", "pill", "hotkeys", "gui", "service", "exit 0"}));
         QuitSequence nothingRunning{QuitSteps{}};
         nothingRunning.run();
+    }
+
+    void quittingWaitsUntilTheServiceStops() {
+        QStringList done;
+        std::function<void()> finished;
+        QuitSteps steps;
+        steps.cancelActiveTake = [&] { done << QStringLiteral("take"); };
+        steps.stopService = [&](const std::function<void()> &doneStopping) {
+            done << QStringLiteral("service");
+            finished = doneStopping;
+        };
+        steps.exit = [&](int code) { done << QStringLiteral("exit %1").arg(code); };
+        QuitSequence sequence(steps);
+        sequence.run();
+        QCOMPARE(done, (QStringList{QStringLiteral("take"), QStringLiteral("service")}));
+        QVERIFY(finished);
+        finished();
+        QCOMPARE(done, (QStringList{QStringLiteral("take"), QStringLiteral("service"), QStringLiteral("exit 0")}));
+    }
+
+    void shutdownReportsFalseWhenTheWaitRunsOut() {
+        support::ServiceProfile profile;
+        QVERIFY(QDir().mkpath(profile.dir.path() + QStringLiteral("/run")));
+        QFile socket(KiviPaths::socketPath());
+        QVERIFY(socket.open(QIODevice::WriteOnly));
+        socket.close();
+
+        bool answered = false;
+        bool accepted = true;
+        shutdownService(this, [&](bool ok) {
+            accepted = ok;
+            answered = true;
+        });
+        QTRY_VERIFY_WITH_TIMEOUT(answered, 5000);
+        QVERIFY(!accepted);
     }
 
     void shuttingDownAServiceThatIsNotRunningSucceeds() {

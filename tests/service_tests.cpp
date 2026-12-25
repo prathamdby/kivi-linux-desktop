@@ -18,6 +18,7 @@
 #include "ipc/protocol.h"
 #include "store/history.h"
 #include "store/retainedaudio.h"
+#include "store/securestore.h"
 
 #include "support/files.h"
 #include "support/service_fakes.h"
@@ -41,14 +42,15 @@ constexpr int kQuietMs = 40;
 const QStringList kStatusKeys = {
     u"busy"_s,           u"email"_s,         u"error"_s,           u"lastRaw"_s,     u"lastTakeId"_s,
     u"lastTakeRetryable"_s, u"lastTakeStatus"_s, u"lastText"_s,    u"name"_s,        u"oauthPending"_s,
-    u"otpSent"_s,        u"outputWarning"_s, u"partial"_s,         u"pendingEmail"_s, u"phase"_s,
-    u"retrying"_s,       u"settings"_s,      u"signedIn"_s,
+    u"otpSent"_s,        u"outputWarning"_s, u"partial"_s,         u"pasteLastError"_s, u"pendingEmail"_s,
+    u"phase"_s,          u"retrying"_s,      u"settings"_s,        u"signedIn"_s,
 };
 
 const QStringList kSettingKeys = {
     u"appearance"_s,           u"audioWhenDictating"_s, u"autoPaste"_s,
     u"clipboardHistory"_s,     u"idleTimeoutSecs"_s,    u"incognito"_s,
-    u"inputDevice"_s,          u"languageHint"_s,       u"pillPosition"_s,
+    u"inputDevice"_s,          u"languageHint"_s,       u"pasteLastChord"_s,
+    u"pillPosition"_s,
     u"pillScale"_s,            u"pillVisibility"_s,     u"retainFailedTakeAudio"_s,
     u"screenContext"_s,        u"sounds"_s,             u"stylePreset"_s,
     u"voiceSendAllowTerminals"_s, u"voiceSendAllowUnverifiedFocus"_s, u"voiceSendAutoStop"_s,
@@ -67,6 +69,15 @@ QJsonObject goldenStatus() {
         .toObject()
         .value(u"result"_s)
         .toObject();
+}
+
+QJsonObject signedOutStatus() {
+    QJsonObject result = goldenStatus();
+    result.insert(u"pasteLastError"_s, u""_s);
+    QJsonObject settings = result.value(u"settings"_s).toObject();
+    settings.insert(u"pasteLastChord"_s, u""_s);
+    result.insert(u"settings"_s, settings);
+    return result;
 }
 
 QString sqlValue(const QString &path, const QString &statement) {
@@ -258,8 +269,8 @@ void expectStatusShape(const QJsonObject &result) {
     const QStringList keys = result.keys();
     QCOMPARE(QSet<QString>(keys.cbegin(), keys.cend()), QSet<QString>(kStatusKeys.cbegin(), kStatusKeys.cend()));
     const QStringList strings = {u"email"_s,     u"error"_s,      u"lastRaw"_s,   u"lastTakeId"_s, u"lastTakeStatus"_s,
-                                 u"lastText"_s,  u"name"_s,       u"outputWarning"_s, u"partial"_s, u"pendingEmail"_s,
-                                 u"phase"_s};
+                                 u"lastText"_s,  u"name"_s,       u"outputWarning"_s, u"partial"_s, u"pasteLastError"_s,
+                                 u"pendingEmail"_s, u"phase"_s};
     for (const QString &key : strings)
         QVERIFY2(result.value(key).isString(), qPrintable(key));
     for (const QString &key : {u"busy"_s, u"lastTakeRetryable"_s, u"oauthPending"_s, u"otpSent"_s, u"retrying"_s,
@@ -276,6 +287,33 @@ void expectStatusShape(const QJsonObject &result) {
 }
 
 const AccountScope kDemo{u"user-1"_s, u"org-1"_s, u"ws-1"_s};
+
+TakeRecord dictated(const QString &id, const QString &text, const QString &workspace, const QDateTime &at) {
+    TakeRecord row;
+    row.id = id;
+    row.createdAt = at;
+    row.mode = u"dictate"_s;
+    row.status = u"complete"_s;
+    row.formattedText = text;
+    row.ownerId = kDemo.userId;
+    row.orgId = kDemo.orgId;
+    row.workspaceId = workspace;
+    return row;
+}
+
+QJsonArray ringEntries() {
+    QFile file(KiviPaths::textRingFile());
+    if (!file.open(QIODevice::ReadOnly))
+        return {};
+    QByteArray raw = file.readAll();
+    if (Kivi::SecureStore::isEncrypted(raw)) {
+        QByteArray plain;
+        if (!Kivi::SecureStore::decrypt(raw, Kivi::SecureStore::dataKey(u"text-ring"_s), &plain))
+            return {};
+        raw = plain;
+    }
+    return QJsonDocument::fromJson(raw).array();
+}
 
 } // namespace
 
@@ -296,7 +334,7 @@ private slots:
         QVERIFY(reply.value(u"ok"_s).toBool());
         const QJsonObject result = statusOf(reply);
         expectStatusShape(result);
-        QCOMPARE(result, goldenStatus());
+        QCOMPARE(result, signedOutStatus());
         QCOMPARE(raw.events(u"state"_s).size(), 0);
 
         kivi::ipc::Client client(u"window"_s);
@@ -309,7 +347,7 @@ private slots:
             done = ok;
         });
         QTRY_VERIFY(done);
-        QCOMPARE(throughClient, goldenStatus());
+        QCOMPARE(throughClient, signedOutStatus());
     }
 
     void controlCommandNeedsNoHello() {
@@ -1116,6 +1154,115 @@ private slots:
         first.reset();
         QVERIFY(second.listen());
         QCOMPARE(secondFakes.account->startCalls, 1);
+    }
+
+    void theAccountCanPurgeThePasteText() {
+        Rig rig(true);
+        QVERIFY(rig.listen());
+        signIn(rig, kDemo);
+        const QDateTime at = QDateTime::fromString(u"2020-01-02T03:04:05.006Z"_s, Qt::ISODateWithMs);
+        QVERIFY(rig.fakes.take->parts.history.add(dictated(u"mine"_s, u"paste me"_s, kDemo.workspaceId, at)));
+        emit rig.fakes.take->historyChanged();
+        QCOMPARE(rig.fakes.account->parts.textRing.latest(), u"paste me"_s);
+
+        DeletionPurge purge;
+        purge.owner = kDemo.userId;
+        purge.orgId = kDemo.orgId;
+        purge.workspaceId = kDemo.workspaceId;
+        purge.beforeUtc = at.addSecs(1);
+        QVERIFY(rig.fakes.account->parts.textRing.purge(purge));
+        QVERIFY(rig.fakes.account->parts.textRing.latest().isEmpty());
+    }
+
+    void anotherWorkspaceIsNotThePasteText() {
+        Rig rig(true);
+        QVERIFY(rig.listen());
+        signIn(rig, kDemo);
+        const QDateTime older = QDateTime::fromString(u"2020-01-02T03:04:05.006Z"_s, Qt::ISODateWithMs);
+        HistoryStore &history = rig.fakes.take->parts.history;
+        QVERIFY(history.add(dictated(u"other"_s, u"other workspace"_s, u"ws-other"_s, older.addSecs(60))));
+        QVERIFY(history.add(dictated(u"mine"_s, u"mine"_s, kDemo.workspaceId, older)));
+        emit rig.fakes.take->historyChanged();
+
+        const QJsonArray entries = ringEntries();
+        QCOMPARE(entries.size(), 1);
+        QCOMPARE(entries.at(0).toObject().value(u"text"_s).toString(), u"mine"_s);
+    }
+
+    void thePasteTextKeepsTheTakesTime() {
+        Rig rig(true);
+        QVERIFY(rig.listen());
+        signIn(rig, kDemo);
+        const QDateTime at = QDateTime::fromString(u"2020-01-02T03:04:05.006Z"_s, Qt::ISODateWithMs);
+        QVERIFY(rig.fakes.take->parts.history.add(dictated(u"mine"_s, u"mine"_s, kDemo.workspaceId, at)));
+        emit rig.fakes.take->historyChanged();
+
+        const QJsonArray entries = ringEntries();
+        QCOMPARE(entries.size(), 1);
+        QCOMPARE(entries.at(0).toObject().value(u"at"_s).toString(), at.toUTC().toString(Qt::ISODateWithMs));
+    }
+
+    void aRepeatedHistoryChangeDoesNotRewriteTheRing() {
+        Rig rig(true);
+        QVERIFY(rig.listen());
+        signIn(rig, kDemo);
+        const QDateTime at = QDateTime::fromString(u"2020-01-02T03:04:05.006Z"_s, Qt::ISODateWithMs);
+        QVERIFY(rig.fakes.take->parts.history.add(dictated(u"mine"_s, u"mine"_s, kDemo.workspaceId, at)));
+        emit rig.fakes.take->historyChanged();
+
+        QFile file(KiviPaths::textRingFile());
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QByteArray first = file.readAll();
+        file.close();
+        emit rig.fakes.take->historyChanged();
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), first);
+    }
+
+    void pasteLastCommandPastesTheNewestText() {
+        Rig rig(true);
+        QVERIFY(rig.listen());
+        signIn(rig, kDemo);
+        const QDateTime at = QDateTime::fromString(u"2020-01-02T03:04:05.006Z"_s, Qt::ISODateWithMs);
+        QVERIFY(rig.fakes.take->parts.history.add(dictated(u"mine"_s, u"paste me"_s, kDemo.workspaceId, at)));
+        emit rig.fakes.take->historyChanged();
+        rig.fakes.desktop->focused = FocusedWindow{u"notes"_s, u"Notes"_s, u"w1"_s, 42};
+
+        Lines raw;
+        QVERIFY(raw.open());
+        const QJsonObject reply = raw.request(u"paste_last"_s);
+        QVERIFY(reply.value(u"ok"_s).toBool());
+        QTRY_COMPARE(rig.fakes.desktop->pasted, QStringList{u"paste me"_s});
+        QVERIFY(rig.fakes.desktop->requireSameWindow);
+    }
+
+    void thePasteErrorKeepsTheDesktopsMessage() {
+        Rig rig(true);
+        QFile settingsFile(rig.profile.dir.path() + u"/config/settings.json"_s);
+        QVERIFY(settingsFile.open(QIODevice::ReadOnly));
+        QJsonObject settings = QJsonDocument::fromJson(settingsFile.readAll()).object();
+        settingsFile.close();
+        settings.insert(u"pasteLastChord"_s, u"Ctrl+Alt+P"_s);
+        QVERIFY(write(rig.profile.dir.path() + u"/config/settings.json"_s, QJsonDocument(settings).toJson()));
+        QVERIFY(rig.listen());
+        signIn(rig, kDemo);
+        const QDateTime at = QDateTime::fromString(u"2020-01-02T03:04:05.006Z"_s, Qt::ISODateWithMs);
+        QVERIFY(rig.fakes.take->parts.history.add(dictated(u"mine"_s, u"paste me"_s, kDemo.workspaceId, at)));
+        emit rig.fakes.take->historyChanged();
+        rig.fakes.desktop->focused = FocusedWindow{u"notes"_s, u"Notes"_s, u"w1"_s, 42};
+        rig.fakes.desktop->deliveryResult =
+            DeliveryResult{false, false, Message{QT_TRANSLATE_NOOP("Kivi", "The window refused the paste."), {}, {}}};
+
+        Lines raw;
+        QVERIFY(raw.open());
+        QVERIFY(raw.hello());
+        raw.forget();
+        rig.fakes.desktop->onHotkey(HotkeyEvent{HotkeyEvent::PasteLast, true});
+        QVERIFY(raw.until([&] { return !raw.events(u"state"_s).isEmpty(); }));
+        const QJsonObject state = raw.events(u"state"_s).last().value(u"state"_s).toObject();
+        QCOMPARE(state.value(u"pasteLastError"_s).toString(), u"The window refused the paste."_s);
+        QCOMPARE(state.value(u"pasteLastErrorSource"_s).toString(), u"The window refused the paste."_s);
+        QCOMPARE(state.value(u"pasteLastErrorArgs"_s).toArray().size(), 0);
     }
 
     void shutdownAsksTheServiceToStop() {

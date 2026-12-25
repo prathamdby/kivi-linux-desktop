@@ -2,7 +2,7 @@
 #include "store/text_ring.h"
 
 #include <QDir>
-#include <QJsonObject>
+#include <QFile>
 #include <QPointer>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -14,6 +14,10 @@ namespace {
 class FakeDesktop : public DesktopPort {
 public:
     void focusedWindow(QObject *, std::function<void(std::optional<FocusedWindow>)> done) override {
+        if (holdFocus) {
+            pendingFocus = std::move(done);
+            return;
+        }
         if (done)
             done(focused);
     }
@@ -25,6 +29,7 @@ public:
     void deliver(const Delivery &delivery, std::function<void(DeliveryResult)> done) override {
         pasted.append(delivery.text);
         autoPaste = delivery.autoPaste;
+        requireSameWindow = delivery.requireSameWindow;
         pending = std::move(done);
     }
     void copy(const QString &, std::function<void(bool)>) override {}
@@ -45,11 +50,20 @@ public:
         done(result);
     }
 
+    void releaseFocus() {
+        auto done = std::move(pendingFocus);
+        if (done)
+            done(focused);
+    }
+
     QStringList pasted;
     bool autoPaste = true;
     bool ownWindow = false;
+    bool holdFocus = false;
+    bool requireSameWindow = false;
     std::optional<FocusedWindow> focused = FocusedWindow{u"notes"_s, u"Notes"_s, u"w1"_s, 42};
     std::function<void(DeliveryResult)> pending;
+    std::function<void(std::optional<FocusedWindow>)> pendingFocus;
     std::function<void(HotkeyEvent)> onHotkey;
     QPointer<QObject> hotkeyContext;
 };
@@ -141,18 +155,39 @@ private slots:
         QVERIFY(again.latest().isEmpty());
     }
 
+    void theStoredTimeIsTheTakesTime() {
+        QTemporaryDir dir;
+        const QString path = dir.filePath(u"ring"_s);
+        kivi::store::TextRing ring(path);
+        ring.setScope(scope(u"ada"_s));
+        const QDateTime at = QDateTime::fromString(u"2020-01-02T03:04:05.006Z"_s, Qt::ISODateWithMs);
+        ring.remember(u"same"_s, at);
+
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QByteArray first = file.readAll();
+        file.close();
+        ring.remember(u"same"_s, at);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), first);
+
+        DeletionPurge purge;
+        purge.owner = u"ada"_s;
+        purge.orgId = u"org"_s;
+        purge.workspaceId = u"workspace"_s;
+        purge.beforeUtc = at.addSecs(1);
+        QVERIFY(ring.purge(purge));
+        QVERIFY(ring.latest().isEmpty());
+    }
+
     void hotkeyPastesTheLatestText() {
         QTemporaryDir dir;
-        qputenv("KIVI_CONFIG_DIR", dir.filePath(u"config"_s).toUtf8());
-        QDir().mkpath(dir.filePath(u"config"_s));
-        SettingsStore settings;
-        settings.apply(QJsonObject{{u"pasteLastChord"_s, u"Ctrl+Alt+P"_s}});
 
         kivi::store::TextRing ring(dir.filePath(u"ring"_s));
         ring.setScope(scope(u"ada"_s));
         ring.remember(u"paste me"_s);
         FakeDesktop desktop;
-        kivi::service::PasteLast paste(ring, settings, desktop);
+        kivi::service::PasteLast paste(ring, desktop);
         QVERIFY(!desktop.onHotkey);
         paste.paste();
         QCOMPARE(desktop.pasted, QStringList{u"paste me"_s});
@@ -165,36 +200,24 @@ private slots:
         QCOMPARE(desktop.pasted.size(), 2);
     }
 
-    void unboundOrEmptyDoesNotPaste() {
+    void signedOutDoesNotPaste() {
         QTemporaryDir dir;
-        qputenv("KIVI_CONFIG_DIR", dir.filePath(u"config"_s).toUtf8());
-        QDir().mkpath(dir.filePath(u"config"_s));
-        SettingsStore settings;
         kivi::store::TextRing ring(dir.filePath(u"ring"_s));
-        ring.setScope(scope(u"ada"_s));
+        ring.setScope(std::nullopt);
         ring.remember(u"ready"_s);
         FakeDesktop desktop;
-        kivi::service::PasteLast paste(ring, settings, desktop);
-        paste.paste();
-        QVERIFY(desktop.pasted.isEmpty());
-
-        settings.apply(QJsonObject{{u"pasteLastChord"_s, u"Ctrl+Alt+P"_s}});
-        ring.setScope(std::nullopt);
+        kivi::service::PasteLast paste(ring, desktop);
         paste.paste();
         QVERIFY(desktop.pasted.isEmpty());
     }
 
     void aReplyAfterDestructionDoesNotTouchTheObject() {
         QTemporaryDir dir;
-        qputenv("KIVI_CONFIG_DIR", dir.filePath(u"config"_s).toUtf8());
-        QDir().mkpath(dir.filePath(u"config"_s));
-        SettingsStore settings;
-        settings.apply(QJsonObject{{u"pasteLastChord"_s, u"Ctrl+Alt+P"_s}});
         kivi::store::TextRing ring(dir.filePath(u"ring"_s));
         ring.setScope(scope(u"ada"_s));
         ring.remember(u"gone"_s);
         FakeDesktop desktop;
-        auto *paste = new kivi::service::PasteLast(ring, settings, desktop);
+        auto *paste = new kivi::service::PasteLast(ring, desktop);
         paste->paste();
         delete paste;
         desktop.finishPaste();
@@ -225,16 +248,12 @@ private slots:
 
     void doesNotPasteIntoKiviOrNowhere() {
         QTemporaryDir dir;
-        qputenv("KIVI_CONFIG_DIR", dir.filePath(u"config"_s).toUtf8());
-        QDir().mkpath(dir.filePath(u"config"_s));
-        SettingsStore settings;
-        settings.apply(QJsonObject{{u"pasteLastChord"_s, u"Ctrl+Alt+P"_s}, {u"autoPaste"_s, false}});
         kivi::store::TextRing ring(dir.filePath(u"ring"_s));
         ring.setScope(scope(u"ada"_s));
         ring.remember(u"paste me"_s);
         FakeDesktop desktop;
         desktop.ownWindow = true;
-        kivi::service::PasteLast paste(ring, settings, desktop);
+        kivi::service::PasteLast paste(ring, desktop);
         paste.paste();
         QVERIFY(desktop.pasted.isEmpty());
 
@@ -251,23 +270,72 @@ private slots:
 
     void aFailedPasteKeepsTheSettingsError() {
         QTemporaryDir dir;
-        qputenv("KIVI_CONFIG_DIR", dir.filePath(u"config"_s).toUtf8());
-        QDir().mkpath(dir.filePath(u"config"_s));
-        SettingsStore settings;
-        settings.apply(QJsonObject{{u"pasteLastChord"_s, u"Ctrl+Alt+P"_s}});
         kivi::store::TextRing ring(dir.filePath(u"ring"_s));
         ring.setScope(scope(u"ada"_s));
         ring.remember(u"paste me"_s);
         FakeDesktop desktop;
-        kivi::service::PasteLast paste(ring, settings, desktop, [] { return false; });
+        kivi::service::PasteLast paste(ring, desktop, [] { return false; });
         paste.paste();
         QVERIFY(desktop.pasted.isEmpty());
 
-        kivi::service::PasteLast allowed(ring, settings, desktop);
+        kivi::service::PasteLast allowed(ring, desktop);
         allowed.paste();
         desktop.finishPaste(DeliveryResult{false, false, {}});
         QCOMPARE(allowed.error().english(),
                  u"Couldn’t paste here — focus an editable field and try again."_s);
+    }
+
+    void aSignOutWhileLookingDoesNotPaste() {
+        QTemporaryDir dir;
+        kivi::store::TextRing ring(dir.filePath(u"ring"_s));
+        ring.setScope(scope(u"ada"_s));
+        ring.remember(u"paste me"_s);
+        FakeDesktop desktop;
+        desktop.holdFocus = true;
+        bool allowed = true;
+        kivi::service::PasteLast paste(ring, desktop, [&] { return allowed; });
+        paste.paste();
+        QVERIFY(desktop.pasted.isEmpty());
+        allowed = false;
+        desktop.releaseFocus();
+        QVERIFY(desktop.pasted.isEmpty());
+    }
+
+    void pasteRequiresTheSameWindow() {
+        QTemporaryDir dir;
+        kivi::store::TextRing ring(dir.filePath(u"ring"_s));
+        ring.setScope(scope(u"ada"_s));
+        ring.remember(u"paste me"_s);
+        FakeDesktop desktop;
+        kivi::service::PasteLast paste(ring, desktop);
+        paste.paste();
+        QVERIFY(desktop.requireSameWindow);
+    }
+
+    void aDeliveryErrorIsShownAsGiven() {
+        QTemporaryDir dir;
+        kivi::store::TextRing ring(dir.filePath(u"ring"_s));
+        ring.setScope(scope(u"ada"_s));
+        ring.remember(u"paste me"_s);
+        FakeDesktop desktop;
+        kivi::service::PasteLast paste(ring, desktop);
+        paste.paste();
+        const Message refused{QT_TRANSLATE_NOOP("Kivi", "The window refused the paste."), {}, {}};
+        desktop.finishPaste(DeliveryResult{false, false, refused});
+        QCOMPARE(paste.error().source, refused.source);
+        QCOMPARE(paste.error().args, refused.args);
+        QCOMPARE(paste.error().english(), refused.english());
+    }
+
+    void aPressedKeyPastesEvenWhenTheChordIsEmpty() {
+        QTemporaryDir dir;
+        kivi::store::TextRing ring(dir.filePath(u"ring"_s));
+        ring.setScope(scope(u"ada"_s));
+        ring.remember(u"ready"_s);
+        FakeDesktop desktop;
+        kivi::service::PasteLast paste(ring, desktop);
+        paste.paste();
+        QCOMPARE(desktop.pasted, QStringList{u"ready"_s});
     }
 };
 

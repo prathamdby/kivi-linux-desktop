@@ -50,11 +50,16 @@ void TextRing::setIncognito(bool incognito) {
     m_incognito = incognito;
 }
 
-void TextRing::remember(const QString &text) {
+void TextRing::remember(const QString &text, const QDateTime &at) {
     if (!m_scope.has_value() || m_incognito || text.trimmed().isEmpty())
         return;
     const QString kept = text.left(kMaxChars);
-    Entry next{*m_scope, kept, QDateTime::currentDateTimeUtc()};
+    const QDateTime when = at.isValid() ? at.toUTC() : QDateTime::currentDateTimeUtc();
+    for (const Entry &entry : m_entries) {
+        if (entry.scope == *m_scope && entry.text == kept && entry.at.toUTC() == when)
+            return;
+    }
+    Entry next{*m_scope, kept, when};
     bool replaced = false;
     for (Entry &entry : m_entries) {
         if (!(entry.scope == *m_scope))
