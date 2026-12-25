@@ -12,10 +12,8 @@
 #include <QtTest>
 
 #include "store/clipboard.h"
-#include "service/daemon.h"
 #include "store/deletion.h"
 #include "store/history.h"
-#include "take/protocol.h"
 #include "store/retainedaudio.h"
 #include "store/sealed_file.h"
 #include "store/securestore.h"
@@ -119,7 +117,7 @@ private slots:
         QCOMPARE(copies, QStringList({"kivi: a transcript kept from before", "general: a copy kept from before"}));
 
         QVERIFY(rows.at(0).toObject().value("canRetry").toBool());
-        QVERIFY(harness.call("take_retry", {{"id", "take-failed"}}));
+        QVERIFY(harness.call("take_retry", {{"takeId", "take-failed"}}));
         QTRY_COMPARE_WITH_TIMEOUT(harness.history().at(0).toObject().value("formatted_text").toString(),
                                   QString("Said again."), 5000);
     }
@@ -154,10 +152,15 @@ private slots:
         QVERIFY(harness.call("sign_out"));
         QVERIFY(!QFile::exists(entry));
 
+        // Sign-out may still be with the keyring; stopping the service finishes it.
+        QVERIFY(harness.restart());
+        QVERIFY(!signedIn());
+
         // A session file from a machine that had no keyring moves into it.
         QVERIFY(writeDemoSession(dir + "/data"));
         QVERIFY(harness.restart());
         QVERIFY(signedIn());
+        QTRY_VERIFY(!QFile::exists(file)); // the move does not hold up the start
         QCOMPARE(object(entry).value("sessionToken").toString(), QString("session-token"));
         QVERIFY(!QFile::exists(file));
     }
@@ -454,7 +457,7 @@ private slots:
                  QStringLiteral("legacy"));
 
         Kivi::RetainedAudioStore audio(dir.path() + "/retained");
-        const QByteArray pcm(Kivi::kFrameBytes * 2, 'x');
+        const QByteArray pcm(kivi::take::kFrameBytes * 2, 'x');
         QVERIFY(audio.save(QStringLiteral("take-old"), QStringLiteral("user-a"), pcm, 16000, 1,
                            QJsonObject{{QStringLiteral("createdAt"), QStringLiteral("2026-12-24T10:00:00.000Z")}}));
         QVERIFY(audio.save(QStringLiteral("take-new"), QStringLiteral("user-a"), pcm, 16000, 1,

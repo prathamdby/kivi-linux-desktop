@@ -43,13 +43,8 @@ endforeach()
 # Each tests/*_tests.cpp is its own program.
 enable_testing()
 file(GLOB test_sources CONFIGURE_DEPENDS tests/*_tests.cpp)
-# Still written against the classes the rewrite replaced. Not built until moved over.
-set(unported_tests store_tests)
 foreach(test_source ${test_sources})
   get_filename_component(test_name ${test_source} NAME_WE)
-  if(test_name IN_LIST unported_tests)
-    continue()
-  endif()
   add_executable(${test_name} ${test_source})
   target_link_libraries(${test_name} PRIVATE kivi_core kivi_resources Qt6::Test Qt6::Widgets)
   # The tests are mostly Qt template instantiations; unoptimized builds cut compile time.
