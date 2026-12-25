@@ -1,14 +1,10 @@
 #include "ipc/client.h"
 
 #include <QCoreApplication>
-#include <QFileInfo>
 #include <QVersionNumber>
 
-#include <csignal>
-#include <sys/socket.h>
-#include <unistd.h>
-
 #include "core/paths.h"
+#include "ipc/peer.h"
 
 using namespace Qt::StringLiterals;
 
@@ -22,24 +18,8 @@ bool idle(const QJsonObject &event) {
            && !state.value(u"oauthPending"_s).toBool();
 }
 
-// The service of an earlier release has no `shutdown`, so it gets SIGTERM, but
-// only once the socket's other end proves to be this user's kivi.
-bool terminatePeer(const QLocalSocket &socket) {
-    ucred peer{};
-    socklen_t size = sizeof(peer);
-    if (::getsockopt(int(socket.socketDescriptor()), SOL_SOCKET, SO_PEERCRED, &peer, &size) != 0
-        || peer.uid != ::getuid() || peer.pid <= 1)
-        return false;
-    char target[4096];
-    const ssize_t length = ::readlink(QByteArray("/proc/" + QByteArray::number(peer.pid) + "/exe").constData(), target,
-                                      sizeof(target));
-    if (length <= 0)
-        return false;
-    QString program = QString::fromLocal8Bit(target, int(length));
-    if (program.endsWith(" (deleted)"_L1))
-        program.chop(10);
-    return QFileInfo(program).fileName() == "kivi"_L1 && ::kill(peer.pid, SIGTERM) == 0;
-}
+// The service of an earlier release has no `shutdown`, so it gets SIGTERM.
+bool terminatePeer(const QLocalSocket &socket) { return terminateKivi(peerProcess(socket)); }
 
 QString notRunning() { return QCoreApplication::translate("Kivi", QT_TRANSLATE_NOOP("Kivi", "Kivi is not running.")); }
 
