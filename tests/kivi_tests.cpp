@@ -751,6 +751,7 @@ public:
         int status = 200;
         QByteArray body = "{}";
         int delayMs = 0;
+        bool hold = false;
     };
 
     class ProxyFactory : public QNetworkProxyFactory {
@@ -808,8 +809,14 @@ public:
         return found;
     }
 
+    void release() {
+        for (const auto &send : std::exchange(held, {}))
+            send();
+    }
+
     QList<Request> requests;
     std::function<Response(const Request &)> respond;
+    QList<std::function<void()>> held;
 
 protected:
     void incomingConnection(qintptr descriptor) override {
@@ -852,10 +859,14 @@ protected:
                                    + " Status\r\nContent-Type: application/json\r\nContent-Length: "
                                    + QByteArray::number(response.body.size()) + "\r\nConnection: close\r\n\r\n"
                                    + response.body;
-            QTimer::singleShot(response.delayMs, socket, [socket, raw] {
+            const auto send = [socket, raw] {
                 socket->write(raw);
                 socket->disconnectFromHost();
-            });
+            };
+            if (response.hold)
+                held.append(send);
+            else
+                QTimer::singleShot(response.delayMs, socket, send);
         });
     }
 
@@ -3101,6 +3112,174 @@ private slots:
                      .value(QStringLiteral("heard_form")).toString(),
                  QStringLiteral("Corvin"));
         QTRY_COMPARE_WITH_TIMEOUT(wrongForm->property("text").toString(), QString(), 2000);
+    }
+
+    void rejectedItemEditsReportOnTheirOwnPage() {
+        DaemonHarness app;
+        QVERIFY(writeDemoSession(app.dir.path() + "/data"));
+        QVERIFY(app.start());
+        Backend backend;
+        backend.connectToDaemon();
+        QTRY_VERIFY_WITH_TIMEOUT(backend.signedIn(), 2000);
+
+        backend.updateShortcut(QStringLiteral("s1"), QString(121, QLatin1Char('a')), QStringLiteral("x"), QString());
+        QTRY_VERIFY_WITH_TIMEOUT(!backend.shortcutsLoading(), 2000);
+        QVERIFY(!backend.shortcutsError().isEmpty());
+        QCOMPARE(backend.error(), QString());
+
+        backend.updateDictionaryTerm(QStringLiteral("obj-1"), QString(), QString(), QStringLiteral("other"));
+        QTRY_VERIFY_WITH_TIMEOUT(!backend.memoryLoading(), 2000);
+        QCOMPARE(backend.memoryError(), QStringLiteral("Add a word or name first."));
+        QCOMPARE(backend.error(), QString());
+    }
+
+    void daemonAnswersItemCommandsWithTheRequestId() {
+        DaemonHarness app;
+        QVERIFY(app.start());
+        QJsonObject response;
+        QVERIFY(app.call(QStringLiteral("history_delete"), {{"id", "take-1"}, {"requestId", 7}}, &response));
+        QCOMPARE(response.value(QStringLiteral("id")).toInt(), 7);
+        QVERIFY(app.call(QStringLiteral("history_delete"), {{"id", "take-1"}}, &response));
+        QCOMPARE(response.value(QStringLiteral("id")).toString(), QStringLiteral("take-1"));
+    }
+
+    void itemEditFinishesAgainstDaemonWithoutRequestIds() {
+        QTemporaryDir dir;
+        const QString socketPath = dir.path() + "/control.sock";
+        ScopedEnv socketEnv("KIVI_SOCKET_PATH", socketPath.toUtf8());
+        QLocalServer daemon;
+        QVERIFY(daemon.listen(socketPath));
+        Backend backend;
+        QSignalSpy finished(&backend, &Backend::requestFinished);
+        backend.connectToDaemon();
+        QTRY_VERIFY_WITH_TIMEOUT(backend.connected() && daemon.hasPendingConnections(), 2000);
+        QLocalSocket *app = daemon.nextPendingConnection();
+
+        const int requestId = backend.updateShortcut(QStringLiteral("s1"), QStringLiteral("sign off"),
+                                                     QStringLiteral("Regards"), QString());
+        app->write("{\"id\":\"s1\",\"ok\":true,\"result\":{}}\n");
+
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 2000);
+        QCOMPARE(finished.first().at(0).toInt(), requestId);
+    }
+
+    void supersededSaveReplyKeepsPendingForm() {
+        DaemonHarness app;
+        QVERIFY(writeDemoSession(app.dir.path() + "/data"));
+        app.sarvam.respond = [](const FakeSarvam::Request &request) {
+            FakeSarvam::Response response;
+            response.hold = request.method == "PATCH";
+            return response;
+        };
+        QVERIFY(app.start());
+
+        AppWindow ui(app.dir.path());
+        QVERIFY(ui.open());
+        QTRY_VERIFY_WITH_TIMEOUT(ui.backend.signedIn(), 2000);
+        ui.window->setProperty("page", 3);
+        QTRY_VERIFY_WITH_TIMEOUT(!ui.backend.shortcutsLoading(), 4000);
+
+        auto *form = item(ui.window->contentItem(), QStringLiteral("shortcutsPage"));
+        QVERIFY(form);
+        const QVariantMap saved{
+            {QStringLiteral("id"), QStringLiteral("item-1")},
+            {QStringLiteral("trigger"), QStringLiteral("my sign off")},
+            {QStringLiteral("replacement"), QStringLiteral("Regards")},
+        };
+        QVERIFY(QMetaObject::invokeMethod(form, "beginEdit", Q_ARG(QVariant, saved)));
+        QVERIFY(QMetaObject::invokeMethod(form, "submitForm"));
+        QTRY_COMPARE_WITH_TIMEOUT(app.sarvam.held.size(), 1, 2000);
+        QVERIFY(QMetaObject::invokeMethod(form, "submitForm"));
+        QTRY_COMPARE_WITH_TIMEOUT(app.sarvam.held.size(), 2, 2000);
+
+        QSignalSpy finished(&ui.backend, &Backend::requestFinished);
+        app.sarvam.held.takeFirst()();
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 4000);
+        QCOMPARE(form->property("editingId").toString(), QStringLiteral("item-1"));
+
+        app.sarvam.release();
+        QTRY_COMPARE_WITH_TIMEOUT(form->property("editingId").toString(), QString(), 4000);
+    }
+
+    void unrelatedRefreshKeepsPendingForm_data() {
+        QTest::addColumn<int>("page");
+        QTest::addColumn<QString>("pageName");
+        QTest::addColumn<QString>("action");
+        QTest::addColumn<int>("status");
+
+        for (const int status : {200, 500}) {
+            const QByteArray end = status == 200 ? " saved" : " rejected";
+            QTest::newRow(("shortcut" + end).constData()) << 3 << "shortcutsPage" << "submitForm" << status;
+            QTest::newRow(("word" + end).constData()) << 4 << "dictionaryPage" << "submitForm" << status;
+            QTest::newRow(("wrong form" + end).constData()) << 4 << "dictionaryPage" << "addAlias" << status;
+        }
+    }
+
+    void unrelatedRefreshKeepsPendingForm() {
+        QFETCH(int, page);
+        QFETCH(QString, pageName);
+        QFETCH(QString, action);
+        QFETCH(int, status);
+
+        DaemonHarness app;
+        QVERIFY(writeDemoSession(app.dir.path() + "/data"));
+        QByteArray heldPath;
+        app.sarvam.respond = [&](const FakeSarvam::Request &request) {
+            FakeSarvam::Response response;
+            if (request.method != "GET"
+                && (request.path.startsWith("/v1/spoken-shortcuts") || request.path.startsWith("/v1/memory-forest"))) {
+                response.status = status;
+                response.hold = true;
+                heldPath = request.path;
+            }
+            return response;
+        };
+        QVERIFY(app.start());
+
+        AppWindow ui(app.dir.path());
+        QVERIFY(ui.open());
+        Backend &backend = ui.backend;
+        QQuickWindow *window = ui.window;
+        QTRY_VERIFY_WITH_TIMEOUT(backend.signedIn(), 2000);
+        window->setProperty("page", page);
+        auto loading = [&] { return page == 3 ? backend.shortcutsLoading() : backend.memoryLoading(); };
+        QTRY_VERIFY_WITH_TIMEOUT(!loading(), 4000);
+
+        auto *form = item(window->contentItem(), pageName);
+        auto *wrongForm = item(window->contentItem(), QStringLiteral("dictionaryAliasField"));
+        QVERIFY(form && wrongForm);
+        const QVariantMap saved{
+            {QStringLiteral("id"), QStringLiteral("item-1")},
+            {QStringLiteral("trigger"), QStringLiteral("my sign off")},
+            {QStringLiteral("replacement"), QStringLiteral("Regards")},
+            {QStringLiteral("canonicalWords"), QStringLiteral("Quorvyn")},
+        };
+        QVERIFY(QMetaObject::invokeMethod(form, "beginEdit", Q_ARG(QVariant, saved)));
+        if (action == QLatin1String("addAlias"))
+            wrongForm->setProperty("text", QStringLiteral("Corvin"));
+        QVERIFY(QMetaObject::invokeMethod(form, action.toLatin1().constData()));
+        QTRY_COMPARE_WITH_TIMEOUT(app.sarvam.held.size(), 1, 2000);
+        QVERIFY(heldPath.contains("/item-1"));
+
+        window->setProperty("page", 0);
+        window->setProperty("page", page);
+        QTRY_VERIFY_WITH_TIMEOUT(!loading(), 4000);
+        QCOMPARE(form->property("editingId").toString(), QStringLiteral("item-1"));
+        if (action == QLatin1String("addAlias"))
+            QCOMPARE(wrongForm->property("text").toString(), QStringLiteral("Corvin"));
+
+        app.sarvam.release();
+        const bool accepted = status == 200;
+        auto error = [&] { return page == 3 ? backend.shortcutsError() : backend.memoryError(); };
+        QTRY_COMPARE_WITH_TIMEOUT(error().isEmpty(), accepted, 2000);
+        QTest::qWait(100); // the reply follows the event that carries the error
+        if (action == QLatin1String("addAlias")) {
+            QTRY_COMPARE_WITH_TIMEOUT(wrongForm->property("text").toString(),
+                                      accepted ? QString() : QStringLiteral("Corvin"), 2000);
+        } else {
+            QTRY_COMPARE_WITH_TIMEOUT(form->property("editingId").toString(),
+                                      accepted ? QString() : QStringLiteral("item-1"), 2000);
+        }
     }
 
     void dictationAgainstFakeServer() {

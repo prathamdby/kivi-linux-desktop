@@ -3021,7 +3021,7 @@ ApplicationWindow {
                     id: shortcutsPage
                     objectName: "shortcutsPage"
                     property string editingId: ""
-                    property bool pendingSave: false
+                    property int pendingSave: -1
                     property string formError: ""
 
                     function resetForm() {
@@ -3063,21 +3063,20 @@ ApplicationWindow {
                             return;
                         }
                         formError = "";
-                        pendingSave = true;
                         if (editingId !== "")
-                            backend.updateShortcut(editingId, trigger, replacement, description);
+                            pendingSave = backend.updateShortcut(editingId, trigger, replacement, description);
                         else
-                            backend.createShortcut(trigger, replacement, description);
+                            pendingSave = backend.createShortcut(trigger, replacement, description);
                     }
 
                     Connections {
                         target: backend
-                        function onShortcutsChanged() {
-                            if (shortcutsPage.pendingSave && !backend.shortcutsLoading) {
-                                shortcutsPage.pendingSave = false;
-                                if (backend.shortcutsError === "")
-                                    shortcutsPage.resetForm();
-                            }
+                        function onRequestFinished(requestId, ok) {
+                            if (requestId !== shortcutsPage.pendingSave)
+                                return;
+                            shortcutsPage.pendingSave = -1;
+                            if (ok)
+                                shortcutsPage.resetForm();
                         }
                     }
 
@@ -3438,8 +3437,8 @@ ApplicationWindow {
                     id: dictionaryPage
                     objectName: "dictionaryPage"
                     property string editingId: ""
-                    property bool pendingSave: false
-                    property bool pendingAlias: false
+                    property int pendingSave: -1
+                    property int pendingAlias: -1
                     property string formError: ""
                     property var editingAliases: []
 
@@ -3496,13 +3495,13 @@ ApplicationWindow {
                             return;
                         }
                         formError = "";
-                        pendingSave = true;
                         const note = dictionaryNoteField.text.trim();
                         const category = win.dictionaryCategoryOptions[dictionaryCategoryBox.currentIndex].value;
                         if (editingId !== "")
-                            backend.updateDictionaryTerm(editingId, word, note, category);
+                            pendingSave = backend.updateDictionaryTerm(editingId, word, note, category);
                         else
-                            backend.createDictionaryTerm(word, note, category, dictionaryAliasField.text.trim());
+                            pendingSave = backend.createDictionaryTerm(word, note, category,
+                                                                       dictionaryAliasField.text.trim());
                     }
 
                     function addAlias() {
@@ -3513,28 +3512,26 @@ ApplicationWindow {
                             return;
                         }
                         formError = "";
-                        pendingAlias = true;
-                        backend.addDictionaryAlias(editingId, form);
+                        pendingAlias = backend.addDictionaryAlias(editingId, form);
                     }
 
                     function removeAlias(aliasId) {
-                        pendingAlias = true;
-                        backend.removeDictionaryAlias(aliasId);
+                        pendingAlias = backend.removeDictionaryAlias(aliasId);
                     }
 
                     Connections {
                         target: backend
-                        function onMemoryChanged() {
-                            if (dictionaryPage.pendingAlias && !backend.memoryLoading) {
-                                dictionaryPage.pendingAlias = false;
-                                if (backend.memoryError === "") {
+                        function onRequestFinished(requestId, ok) {
+                            if (requestId === dictionaryPage.pendingAlias) {
+                                dictionaryPage.pendingAlias = -1;
+                                if (ok) {
                                     dictionaryAliasField.text = "";
                                     dictionaryPage.syncAliases();
                                 }
                             }
-                            if (dictionaryPage.pendingSave && !backend.memoryLoading) {
-                                dictionaryPage.pendingSave = false;
-                                if (backend.memoryError === "")
+                            if (requestId === dictionaryPage.pendingSave) {
+                                dictionaryPage.pendingSave = -1;
+                                if (ok)
                                     dictionaryPage.resetForm();
                             }
                         }

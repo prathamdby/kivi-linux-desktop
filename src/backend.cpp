@@ -125,7 +125,8 @@ void Backend::onReadyRead() {
                 emit micLevelChanged();
             }
         } else if (object.contains(QStringLiteral("ok"))) {
-            const int replyId = object.value(QStringLiteral("id")).toInt();
+            const QJsonValue id = object.value(QStringLiteral("id"));
+            const int replyId = id.isString() ? m_itemRequestIds.take(id.toString()) : id.toInt();
             const bool shortcutReply = m_shortcutRequestIds.remove(replyId);
             const bool clipboardReply = m_clipboardRequestIds.remove(replyId);
             const bool memoryReply = m_memoryRequestIds.remove(replyId);
@@ -176,6 +177,7 @@ void Backend::onReadyRead() {
                 applyUsage(result);
                 emit planUsageChanged();
             }
+            emit requestFinished(replyId, object.value(QStringLiteral("ok")).toBool());
         }
     }
 }
@@ -352,9 +354,14 @@ int Backend::sendCommand(const QString &command, const QJsonObject &extra) {
         emit changed();
         return -1;
     }
-    QJsonObject object{{QStringLiteral("id"), ++m_nextId}, {QStringLiteral("command"), command}};
+    ++m_nextId;
+    QJsonObject object{{QStringLiteral("id"), m_nextId},
+                       {QStringLiteral("requestId"), m_nextId},
+                       {QStringLiteral("command"), command}};
     for (auto it = extra.begin(); it != extra.end(); ++it)
         object.insert(it.key(), it.value());
+    if (extra.contains(QStringLiteral("id")))
+        m_itemRequestIds.insert(extra.value(QStringLiteral("id")).toString(), m_nextId);
     m_socket.write(QJsonDocument(object).toJson(QJsonDocument::Compact) + '\n');
     m_socket.flush();
     return m_nextId;
@@ -773,38 +780,42 @@ void Backend::refreshShortcuts() {
     m_shortcutRequestIds.insert(sendCommand(QStringLiteral("shortcuts_list"), {{QStringLiteral("limit"), 100}}));
 }
 
-void Backend::createShortcut(const QString &trigger, const QString &replacement, const QString &description) {
+int Backend::createShortcut(const QString &trigger, const QString &replacement, const QString &description) {
     m_shortcutsError.clear();
     if (!m_connected) {
         m_shortcutsError = tr("Kivi is not running.");
         emit shortcutsChanged();
-        return;
+        return -1;
     }
     m_shortcutsLoading = true;
     emit shortcutsChanged();
-    m_shortcutRequestIds.insert(sendCommand(QStringLiteral("shortcuts_create"), {
+    const int requestId = sendCommand(QStringLiteral("shortcuts_create"), {
         {QStringLiteral("trigger"), trigger},
         {QStringLiteral("replacement"), replacement},
         {QStringLiteral("description"), description},
-    }));
+    });
+    m_shortcutRequestIds.insert(requestId);
+    return requestId;
 }
 
-void Backend::updateShortcut(const QString &id, const QString &trigger, const QString &replacement,
-                             const QString &description) {
+int Backend::updateShortcut(const QString &id, const QString &trigger, const QString &replacement,
+                            const QString &description) {
     m_shortcutsError.clear();
     if (!m_connected) {
         m_shortcutsError = tr("Kivi is not running.");
         emit shortcutsChanged();
-        return;
+        return -1;
     }
     m_shortcutsLoading = true;
     emit shortcutsChanged();
-    m_shortcutRequestIds.insert(sendCommand(QStringLiteral("shortcuts_update"), {
+    const int requestId = sendCommand(QStringLiteral("shortcuts_update"), {
         {QStringLiteral("id"), id},
         {QStringLiteral("trigger"), trigger},
         {QStringLiteral("replacement"), replacement},
         {QStringLiteral("description"), description},
-    }));
+    });
+    m_shortcutRequestIds.insert(requestId);
+    return requestId;
 }
 
 void Backend::deleteShortcut(const QString &id) {
@@ -853,28 +864,32 @@ bool Backend::prepareMemoryMutation() {
     return true;
 }
 
-void Backend::createDictionaryTerm(const QString &word, const QString &description, const QString &category,
-                                   const QString &heardForm) {
+int Backend::createDictionaryTerm(const QString &word, const QString &description, const QString &category,
+                                  const QString &heardForm) {
     if (!prepareMemoryMutation())
-        return;
-    m_memoryRequestIds.insert(sendCommand(QStringLiteral("memory_create"), {
+        return -1;
+    const int requestId = sendCommand(QStringLiteral("memory_create"), {
         {QStringLiteral("canonicalWords"), word},
         {QStringLiteral("description"), description},
         {QStringLiteral("category"), category},
         {QStringLiteral("heardForm"), heardForm},
-    }));
+    });
+    m_memoryRequestIds.insert(requestId);
+    return requestId;
 }
 
-void Backend::updateDictionaryTerm(const QString &id, const QString &word, const QString &description,
-                                   const QString &category) {
+int Backend::updateDictionaryTerm(const QString &id, const QString &word, const QString &description,
+                                  const QString &category) {
     if (!prepareMemoryMutation())
-        return;
-    m_memoryRequestIds.insert(sendCommand(QStringLiteral("memory_update"), {
+        return -1;
+    const int requestId = sendCommand(QStringLiteral("memory_update"), {
         {QStringLiteral("id"), id},
         {QStringLiteral("canonicalWords"), word},
         {QStringLiteral("description"), description},
         {QStringLiteral("category"), category},
-    }));
+    });
+    m_memoryRequestIds.insert(requestId);
+    return requestId;
 }
 
 void Backend::deleteDictionaryTerm(const QString &id) {
@@ -883,19 +898,23 @@ void Backend::deleteDictionaryTerm(const QString &id) {
     m_memoryRequestIds.insert(sendCommand(QStringLiteral("memory_delete"), {{QStringLiteral("id"), id}}));
 }
 
-void Backend::addDictionaryAlias(const QString &ownerId, const QString &heardForm) {
+int Backend::addDictionaryAlias(const QString &ownerId, const QString &heardForm) {
     if (!prepareMemoryMutation())
-        return;
-    m_memoryRequestIds.insert(sendCommand(QStringLiteral("memory_add_alias"), {
+        return -1;
+    const int requestId = sendCommand(QStringLiteral("memory_add_alias"), {
         {QStringLiteral("ownerId"), ownerId},
         {QStringLiteral("heardForm"), heardForm},
-    }));
+    });
+    m_memoryRequestIds.insert(requestId);
+    return requestId;
 }
 
-void Backend::removeDictionaryAlias(const QString &id) {
+int Backend::removeDictionaryAlias(const QString &id) {
     if (!prepareMemoryMutation())
-        return;
-    m_memoryRequestIds.insert(sendCommand(QStringLiteral("memory_delete_alias"), {{QStringLiteral("id"), id}}));
+        return -1;
+    const int requestId = sendCommand(QStringLiteral("memory_delete_alias"), {{QStringLiteral("id"), id}});
+    m_memoryRequestIds.insert(requestId);
+    return requestId;
 }
 
 void Backend::setMemoryLearning(const QString &id, bool enabled) {
