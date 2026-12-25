@@ -14,7 +14,11 @@ namespace kivi::ipc {
 
 inline constexpr int kProtocol = 2;
 
-// The error of a reply or a `state` event as the window shows it.
+// The error of a reply or a `state` event. `errorSource` is the catalog key
+// and `errorArgs` its arguments; otherwise `errorKey` is server text.
+Message errorMessage(const QJsonObject &payload, const QString &errorKey = QStringLiteral("error"));
+
+// That error as the window shows it.
 QString shownError(const QJsonObject &payload);
 
 // What a window that is older than the service is told.

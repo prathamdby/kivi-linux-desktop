@@ -1,6 +1,7 @@
 #include "ipc/protocol.h"
 
-#include <QCoreApplication>
+#include "core/message.h"
+
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QLocalSocket>
@@ -9,15 +10,28 @@ using namespace Qt::StringLiterals;
 
 namespace kivi::ipc {
 
-QString shownError(const QJsonObject &payload) {
+namespace {
+
+QString argText(const QJsonValue &value) {
+    return value.isDouble() ? QString::number(value.toDouble()) : value.toString();
+}
+
+} // namespace
+
+Message errorMessage(const QJsonObject &payload, const QString &errorKey) {
     const QString source = payload.value(u"errorSource"_s).toString();
     if (source.isEmpty())
-        return payload.value(u"error"_s).toString();
-    QString shown = QCoreApplication::translate("Kivi", source.toUtf8().constData());
+        return Message::text(payload.value(errorKey).toString());
+    Message message;
+    message.source = source.toUtf8();
     const QJsonArray args = payload.value(u"errorArgs"_s).toArray();
-    for (const QJsonValue &arg : args)
-        shown = shown.arg(arg.toString());
-    return shown;
+    for (const QJsonValue &value : args)
+        message.args.append(argText(value));
+    return message;
+}
+
+QString shownError(const QJsonObject &payload) {
+    return kivi::core::shown(errorMessage(payload));
 }
 
 Message updatedMessage() {
@@ -26,7 +40,7 @@ Message updatedMessage() {
 
 void insertError(QJsonObject &object, const Message &error, bool translatable) {
     object.insert(u"error"_s, error.english());
-    if (translatable && error.source) {
+    if (translatable && !error.source.isEmpty()) {
         object.insert(u"errorSource"_s, QString::fromUtf8(error.source));
         object.insert(u"errorArgs"_s, QJsonArray::fromStringList(error.args));
     }

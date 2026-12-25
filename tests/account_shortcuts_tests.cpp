@@ -298,7 +298,7 @@ private slots:
         QCOMPARE(refused->count, 1);
         QVERIFY(!refused->ok);
         QCOMPARE(refused->error.english(), QString("already used"));
-        QVERIFY(!refused->error.source);
+        QVERIFY(refused->error.source.isEmpty());
         QCOMPARE(rig.sarvam.count("/v1/spoken-shortcuts", "GET"), gets);
         QCOMPARE(rig.sarvam.count("/v1/spoken-shortcuts", "POST"), 1);
         QCOMPARE(rig.topic("shortcuts"),

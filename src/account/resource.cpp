@@ -115,7 +115,7 @@ QJsonObject Resource::snapshot() const {
     QJsonObject event{{QStringLiteral("loaded"), loaded()},
                       {QStringLiteral("loading"), loading()},
                       {QStringLiteral("error"), m_error.english()}};
-    if (m_error.source) {
+    if (!m_error.source.isEmpty()) {
         event.insert(QStringLiteral("errorSource"), QString::fromUtf8(m_error.source));
         event.insert(QStringLiteral("errorArgs"), QJsonArray::fromStringList(m_error.args));
     }

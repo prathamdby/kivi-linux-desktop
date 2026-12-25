@@ -289,7 +289,7 @@ private slots:
         QCOMPARE(refused->count, 1);
         QVERIFY(!refused->ok);
         QCOMPARE(refused->error.english(), QString("not allowed"));
-        QVERIFY(!refused->error.source);
+        QVERIFY(refused->error.source.isEmpty());
         QCOMPARE(rig.topic("memory"), memoryTopic(true, false, "not allowed", loaded));
         QCOMPARE(rig.sarvam.count("/v1/memory-forest", "GET"), 1);
 

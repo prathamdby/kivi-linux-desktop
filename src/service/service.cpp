@@ -136,7 +136,7 @@ QJsonObject Service::desktopJson() const {
                         {u"ok"_s, status.ok},
                         {u"detail"_s, status.detail.english()},
                         {u"bindings"_s, QJsonArray::fromStringList(status.bindings)}};
-        if (status.detail.source) {
+        if (!status.detail.source.isEmpty()) {
             job.insert(u"detailSource"_s, QString::fromUtf8(status.detail.source));
             job.insert(u"detailArgs"_s, QJsonArray::fromStringList(status.detail.args));
         }

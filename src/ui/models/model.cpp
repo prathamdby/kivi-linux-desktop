@@ -1,24 +1,11 @@
 #include "ui/models/model.h"
 
-#include <QCoreApplication>
-#include <QJsonArray>
+#include "core/message.h"
 
 namespace kivi::ui {
 
 QString errorText(const QJsonObject &object, const QString &errorKey) {
-    const QString source = object.value(QStringLiteral("errorSource")).toString();
-    if (source.isEmpty())
-        return object.value(errorKey).toString();
-    QString text = QCoreApplication::translate("Kivi", source.toUtf8().constData());
-    const QJsonArray args = object.value(QStringLiteral("errorArgs")).toArray();
-    for (int index = args.size(); index >= 1; --index) {
-        const QJsonValue value = args.at(index - 1);
-        const QString arg = value.isString() ? value.toString()
-                            : value.isDouble() ? QString::number(value.toDouble())
-                                               : value.toString();
-        text.replace(QStringLiteral("%%1").arg(index), arg);
-    }
-    return text;
+    return kivi::core::shown(kivi::ipc::errorMessage(object, errorKey));
 }
 
 Model::Model(kivi::ipc::Client &client, QObject *parent)

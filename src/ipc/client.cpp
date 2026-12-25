@@ -3,6 +3,7 @@
 #include <QCoreApplication>
 #include <QVersionNumber>
 
+#include "core/message.h"
 #include "core/paths.h"
 #include "ipc/peer.h"
 
@@ -65,7 +66,7 @@ void Client::connectToService() {
 void Client::request(const QString &command, const QJsonObject &params, QObject *context, Reply reply) {
     if (!m_connected) {
         if (reply)
-            reply(false, {}, Message::text(m_outdated ? QCoreApplication::translate("Kivi", updatedMessage().source)
+            reply(false, {}, Message::text(m_outdated ? kivi::core::shown(updatedMessage())
                                                       : notRunning()));
         return;
     }

@@ -26,20 +26,13 @@ struct AccountScope {
 
 // Text the service shows to a person.
 struct Message {
-    const char *source = nullptr; // English text and catalog key, marked with QT_TRANSLATE_NOOP
+    QByteArray source = {}; // English text and catalog key, marked with QT_TRANSLATE_NOOP
     QStringList args = {};
     QString raw = {}; // server text, shown as is
 
-    static Message text(const QString &shown) { return Message{nullptr, {}, shown}; }
-    bool isEmpty() const { return !source && raw.isEmpty(); }
-    QString english() const {
-        if (!source)
-            return raw;
-        QString out = QString::fromUtf8(source);
-        for (const QString &arg : args)
-            out = out.arg(arg);
-        return out;
-    }
+    static Message text(const QString &shown) { return Message{{}, {}, shown}; }
+    bool isEmpty() const { return source.isEmpty() && raw.isEmpty(); }
+    QString english() const;
 };
 
 using Reply = std::function<void(bool ok, const QJsonObject &result, const Message &error)>;
