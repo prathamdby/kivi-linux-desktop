@@ -228,6 +228,8 @@ Item {
             checkable: true
             checked: scene.ruled
             text: (scene.ruled ? "✓  " : "○  ") + "“" + scene.group.rule + "”"
+            ToolTip.text: "Shows this instruction on the style you picked. Add your own in Styles."
+            ToolTip.visible: hovered
             onClicked: scene.ruled = !scene.ruled
             background: Rectangle {
                 radius: height / 2

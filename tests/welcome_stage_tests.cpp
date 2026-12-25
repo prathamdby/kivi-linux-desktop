@@ -226,6 +226,17 @@ private slots:
         QVERIFY(!text.contains(QStringLiteral("A<b>sha")));
         QCOMPARE(app.warnings, QStringList());
     }
+
+    void stylesRuleExplainsTheInstruction() {
+        Walkthrough app;
+        QVERIFY(app.active);
+        app.go(QStringLiteral("Styles"));
+        auto *rule = support::item(app.page(), QStringLiteral("stylesRule"));
+        QVERIFY(rule);
+        QCOMPARE(QQmlProperty::read(rule, QStringLiteral("ToolTip.text"), qmlContext(rule)).toString(),
+                 QStringLiteral("Shows this instruction on the style you picked. Add your own in Styles."));
+        QCOMPARE(app.warnings, QStringList());
+    }
 };
 
 QTEST_MAIN(WelcomeStageTests)
