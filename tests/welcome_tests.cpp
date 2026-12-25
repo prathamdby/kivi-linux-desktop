@@ -770,6 +770,23 @@ private slots:
         QCOMPARE(app.text("practiceEditor"), QStringLiteral("Eight works."));
         QCOMPARE(app.warnings, QStringList());
     }
+    void aWarnedPageStillWaitsAfterAnotherCheck() {
+        for (const bool reduced : {true, false}) {
+            Walkthrough app(QVariantMap{{"settings", QVariantMap{{"onboardingScene", "Meet"}}},
+                                        {"reducedMotion", reduced},
+                                        {"micStatus", "allowed"},
+                                        {"micHint", "muted"}});
+            QVERIFY(app.active);
+            QTRY_VERIFY_WITH_TIMEOUT(app.shown(QStringLiteral("permissionsAction")), 3000);
+            app.flow()->setProperty("micStatus", QStringLiteral("checking"));
+            app.flow()->setProperty("micHint", QString());
+            app.flow()->setProperty("micStatus", QStringLiteral("allowed"));
+            QTRY_VERIFY_WITH_TIMEOUT(app.shown(QStringLiteral("permissionsAction")), 3000);
+            QTest::qWait(reduced ? 50 : 1900);
+            QCOMPARE(app.screen(), QStringLiteral("permissions"));
+            QCOMPARE(app.warnings, QStringList());
+        }
+    }
 };
 
 QTEST_MAIN(WelcomeTests)

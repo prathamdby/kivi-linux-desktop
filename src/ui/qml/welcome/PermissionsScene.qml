@@ -39,7 +39,7 @@ Item {
         default: return "Checking your microphone.\nLet’s set up typing next.";
         }
     }
-    readonly property bool soundLink: shownStatus === "failed" || waiting
+    readonly property bool soundLink: shownStatus === "failed" || (allowed && waiting)
 
     signal next()
     signal checkRequested()
@@ -59,7 +59,10 @@ Item {
             return;
         shownStatus = status;
         shownHint = status === "allowed" ? hint : "";
-        waiting = shownHint.length > 0;
+        if (!running && status !== "allowed")
+            waiting = false;
+        else if (shownHint)
+            waiting = true;
         connected = false;
         slow = false;
         if (running)
