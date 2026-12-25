@@ -141,6 +141,21 @@ private slots:
         QTRY_COMPARE(read->count, 1);
         QCOMPARE(rig.history->count(), 0);
     }
+
+    void aRestoredRecordingWithNoWorkspaceJoinsTheOneInUse() {
+        AccountRig rig;
+        QVERIFY(rig.seedSession());
+        {
+            Kivi::RetainedAudioStore recordings(rig.dataDir() + "/retained-audio");
+            QVERIFY(recordings.save("kept", "user-1", QByteArray(3200, 'a'), 16000, 1,
+                                    {{"status", "failed"}}));
+        }
+        QVERIFY(rig.start());
+        const std::optional<TakeRecord> row = rig.history->find("kept");
+        QVERIFY(row);
+        QCOMPARE(row->orgId, QString("org-1"));
+        QCOMPARE(row->workspaceId, QString("workspace-1"));
+    }
 };
 
 QTEST_MAIN(AccountModuleTests)
