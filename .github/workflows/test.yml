@@ -29,7 +29,7 @@ jobs:
         run: |
           source packaging/PKGBUILD
           deps=("${depends[@]}" "${makedepends[@]}" "${checkdepends[@]}")
-          pacman -S --noconfirm --needed base-devel cmake dbus "${deps[@]%%[<>=]*}"
+          pacman -S --noconfirm --needed base-devel cmake dbus ccache "${deps[@]%%[<>=]*}"
 
       - name: Set up a user and a locale like a desktop's
         # Root can read any file, so tests about unreadable ones need an ordinary user, with a second group for tests that change a file's group; and the container generates no locale.
@@ -41,8 +41,24 @@ jobs:
           sed -i 's/^#en_US.UTF-8/en_US.UTF-8/' /etc/locale.gen
           locale-gen
 
+      - name: Cache the compiler output
+        uses: actions/cache@v6
+        with:
+          path: /home/tester/.cache/ccache
+          key: ccache-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            ccache-${{ runner.os }}-
+
+      - name: Prepare the compiler cache
+        run: |
+          mkdir -p /home/tester/.cache/ccache
+          chown -R tester /home/tester/.cache
+
       - name: Build
+        env:
+          CCACHE_MAXSIZE: 1G
+          CMAKE_CXX_COMPILER_LAUNCHER: ccache
         run: su tester -c bin/build
 
       - name: Test
-        run: su tester -c 'LANG=en_US.UTF-8 dbus-run-session -- bin/test'
+        run: su tester -c 'LANG=en_US.UTF-8 dbus-run-session -- ctest --test-dir build --output-on-failure --no-tests=error'
