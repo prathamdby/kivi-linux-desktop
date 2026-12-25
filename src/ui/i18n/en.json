@@ -471,5 +471,6 @@
   "Missing app id.": "Missing app id.",
   "Could not start your Kivi session: %1": "Could not start your Kivi session: %1",
   "Sarvam did not return a Kivi session token.": "Sarvam did not return a Kivi session token.",
-  "Could not load usage.": "Could not load usage."
+  "Could not load usage.": "Could not load usage.",
+  "Kivi can't show the pill on this desktop.": "Kivi can't show the pill on this desktop."
 }
