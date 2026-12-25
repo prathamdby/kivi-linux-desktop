@@ -44,7 +44,7 @@ endforeach()
 enable_testing()
 file(GLOB test_sources CONFIGURE_DEPENDS tests/*_tests.cpp)
 # Still written against the classes the rewrite replaced. Not built until moved over.
-set(unported_tests account_deletion_tests audio_tests desktop_tests ipc_tests
+set(unported_tests account_deletion_tests audio_tests desktop_tests
   keys_tests store_tests take_flow_tests take_session_tests)
 foreach(test_source ${test_sources})
   get_filename_component(test_name ${test_source} NAME_WE)
