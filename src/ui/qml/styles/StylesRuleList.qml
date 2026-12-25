@@ -53,19 +53,23 @@ Item {
 
     readonly property int ruleCount: listedCount()
     readonly property bool atLimit: ruleCount >= ruleLimit
-    readonly property bool addEnabled: readable && canWrite && !saving && !atLimit && !(draftOpen && draftRuleId.length === 0)
+    readonly property bool addEnabled: readable && canWrite && !saving && !atLimit
+            && !(draftOpen && draftRuleId.length === 0)
     readonly property string addToolTip: atLimit ? phrases.tooManyMessage() : ""
     readonly property string countText: "(" + ruleCount + "/" + ruleLimit + ")"
     readonly property string countAccessible: ruleCount + " of " + ruleLimit + " rules"
-    readonly property string resolvedLabel: label.length > 0 ? label : (scope === "global" ? "Global custom rules" : "Custom rules")
+    readonly property string resolvedLabel: label.length > 0 ? label
+            : (scope === "global" ? "Global custom rules" : "Custom rules")
     readonly property string resolvedInfo: info.length > 0 ? info : defaultInfo()
     readonly property string resolvedSuggestLabel: suggestLabel.length > 0 ? suggestLabel
             : (scope === "global" ? "Suggested custom rules" : "Suggested rules")
     readonly property var shownRules: ownRuleList()
     readonly property var shownSuggestions: offeredSuggestions()
     readonly property var shownInherited: inheritedRuleList()
-    readonly property bool suggestionsEnabled: readable && canWrite && !saving && !draftOpen && !atLimit && addingSuggestionId.length === 0
-    readonly property bool draftTooLong: draftOpen && isRuleTooLong(draftText.trim(), draftRuleId.length > 0 ? originalText(draftRuleId) : null)
+    readonly property bool suggestionsEnabled: readable && canWrite && !saving && !draftOpen
+            && !atLimit && addingSuggestionId.length === 0
+    readonly property bool draftTooLong: draftOpen && isRuleTooLong(
+            draftText.trim(), draftRuleId.length > 0 ? originalText(draftRuleId) : null)
     readonly property bool saveEnabled: draftOpen && readable && canWrite && !saving
             && draftText.trim().length > 0 && !draftTooLong
             && draftText.trim() !== (draftRuleId.length > 0 ? originalText(draftRuleId) : "")
@@ -80,9 +84,295 @@ Item {
     readonly property string changedElsewhere: changedElsewhereText()
 
     function builtInCatalog() {
-        return {"global":[{"id":"card_31","name":"Fix my grammar","shortName":"Fix my grammar","text":"Correct my English grammar only. Preserve meaning, uncertainty, questions, tone, language mix and formatting. Keep names, technical terms, code, paths, exact quotes and spelling style unchanged. Do not paraphrase.","before":"I has sent the files yesterday, did you got them?","after":"I sent the files yesterday. Did you get them?","beforeChanged":["has sent",", did","got"],"afterChanged":["sent",". Did","get"]},{"id":"card_30","name":"Use inclusive pronouns","shortName":"Use inclusive pronouns","text":"When I refer to someone whose gender I haven't said (like the user, a candidate, the customer, someone), use they/them instead of he/him or she/her. Keep he/she for named people and anyone whose gender I stated.","before":"If a customer calls, ask him for the order ID","after":"If a customer calls, ask them for the order ID","beforeChanged":["him"],"afterChanged":["them"]},{"id":"card_02","name":"Remove em dashes from my writing","shortName":"No em dashes","text":"Replace em dashes with commas, full stops or parentheses. Otherwise keep the words and their order. Leave literal quotations, code and ordinary hyphens unchanged.","before":"The build passed — finally — so we can ship.","after":"The build passed, finally, so we can ship.","beforeChanged":["— finally —"],"afterChanged":[", finally,"]},{"id":"card_01","name":"Use a fixed date and time format (10 October 2026, 8:00 PM)","shortName":"Fixed dates and times","text":"Use dates like 13 October 2026 and times like 8:00 PM, using only supplied parts. An unlabeled time such as eleven stays 11; add AM/PM only when that same time explicitly includes AM/PM, morning or evening. Keep relative dates and other numbers unchanged.","before":"Call on the 13th of October at eight pm","after":"Call on 13 October at 8:00 PM","beforeChanged":["the 13th of October at eight pm"],"afterChanged":["13 October at 8:00 PM"]}],"developer":[{"id":"card_06","name":"Format change requests as target, before and after","shortName":"Target, before, after","text":"Format ONLY requests with both old and new values as Target: [object], Before: [old], After: [new], on separate lines. With a missing value, keep prose even if it starts Change or Replace: “Change the label to Next” stays “Change the label to Next.” Reports (“was 5, now 10”) and questions stay prose. Preserve exact values, scope, timing and all restrictions.","before":"Change the button colour from grey to green","after":"Target: button colour\nBefore: grey\nAfter: green","beforeChanged":[],"afterChanged":["Target:","Before:","After:"]},{"id":"card_08","name":"Group tasks by agent","shortName":"Group by agent","text":"Group tasks by the explicitly named agent, with one named block per agent or shared group. Gather their tasks without changing owners, deadlines, conditions or words like could and maybe. Keep shared work together. If owners are unclear or tasks are only tentative, leave the prose alone.","before":"Claude, fix the test. Codex, update the docs. Claude, bump the version.","after":"Claude: fix the test, bump the version.\nCodex: update the docs.","beforeChanged":[],"afterChanged":["Claude:","Codex:"]},{"id":"card_07","name":"State my decision before my explanation","shortName":"Decision first","text":"Put my stated decision first, with its full condition, then its reasons. Move the existing sentences without rewriting them. Keep questions as questions; if there is no decision, leave the message alone.","before":"The API is flaky and we’re short on time, so let’s ship without it.","after":"Let’s ship without it. The API is flaky and we’re short on time.","beforeChanged":["so let’s ship without it"],"afterChanged":["Let’s ship without it."]},{"id":"card_11","name":"Recognise technical jargon like Git, npm and Claude Code","shortName":"Tech words spelt right","text":"Use the standard spellings for code words and developer tools I clearly mean, such as Git, npm, Claude Code and Codex. If a word could be something else, keep it as I said it. Preserve identifiers and spellings shown on screen.","before":"Push it to get hub and run n p m install","after":"Push it to GitHub and run npm install","beforeChanged":["get hub","n p m"],"afterChanged":["GitHub","npm"]}],"work":[{"id":"card_13","name":"Make my requests more direct","shortName":"Direct requests","text":"- Change only requests addressed to “you” into polite direct asks: “I was wondering if you could send it” → “Please send it.”\n- Leave statements about someone else, tentative suggestions and availability questions unchanged. Preserve all conditions.","before":"I was wondering if you could send the deck","after":"Please send the deck.","beforeChanged":["I was wondering if you could"],"afterChanged":["Please"]},{"id":"card_12","name":"Less softening","shortName":"Less softening","text":"Remove only empty lead-ins, such as “I just wanted to ask” or “I wanted to mention”. Keep the rest of the message as it is, including uncertainty and questions. Never round, reconcile or drop numbers, even when a later number is approximate. Without an empty lead-in, make no additional edits.","before":"I just wanted to ask, is the review done?","after":"Is the review done?","beforeChanged":["I just wanted to ask,"],"afterChanged":[]},{"id":"card_17","name":"Group tasks and messages by person","shortName":"Group by person","text":"Group clear assignments by their explicitly named recipient, with one paragraph per person or shared group. Move whole task sentences and keep them separate, preserving owners, deadlines and conditions. Keep Everyone when spoken; do not assign unclear Both or They to anyone. Leave reports and tentative suggestions unchanged.","before":"Priya, send the deck. Arjun, book the room. Priya, invite Sam too.","after":"Priya, send the deck. Priya, invite Sam too.\nArjun, book the room.","beforeChanged":[],"afterChanged":[]}],"personal":[{"id":"card_20","name":"Spell reactions expressively (yesss, awww)","shortName":"Expressive reactions","text":"- Stretch a reaction only for clear celebration or affection: “Yes! We won!” → “Yesss! We won!”, “Aww, adorable!” → “Awww, adorable!”\n- Leave routine confirmations, scheduling, health and serious messages unchanged. “Yes, the appointment is at six” stays ordinary. Keep oh and no unchanged.","before":"Yes! We won!","after":"Yesss! We won!","beforeChanged":["Yes!"],"afterChanged":["Yesss!"]},{"id":"card_18","name":"Use common slang","shortName":"Common slang","text":"- Keep serious/sensitive messages, quotes and titles unchanged.\n- In friendly chat, shorten only ONE phrase: by the way → BTW, not gonna lie → NGL, existing laughter → lol.\n- “By the way, not gonna lie, that was fun” → “BTW, not gonna lie, that was fun”. Add no laughter.","before":"By the way, that was fun","after":"BTW, that was fun","beforeChanged":["By the way"],"afterChanged":["BTW"]},{"id":"card_22","name":"Use my emojis","shortName":"My emojis","text":"Add at most one emoji for an explicitly expressed feeling: laughing 😂, warm thanks 🫶, affection ❤️, excitement 🤩, celebration 🎉, relief 😮‍💨. Use 😅, 🥲, 🫠 and 🤦 only when I explicitly request that emoji. Add none to neutral questions, routine updates, anger, serious news or instructions about writing a message. Keep my words and existing emojis.","before":"Thank you so much for the flowers","after":"Thank you so much for the flowers 🫶","beforeChanged":[],"afterChanged":["🫶"]}],"email":[{"id":"card_23","name":"Number my questions","shortName":"Numbered questions","text":"- When an email asks at least two independent questions, number them so the recipient can answer point by point.\n- Keep a dependent follow-up or condition with its main question. A question with alternatives is one item, not several.\n- Preserve greeting, context and sign-off. Do not invent questions or number statements and single connected questions.","before":"Can you share the budget? And when is the launch?","after":"1. Can you share the budget?\n2. When is the launch?","beforeChanged":[],"afterChanged":["1.","2."]},{"id":"card_25","name":"Group by topic","shortName":"Group by topic","text":"Group interleaved email topics under short plain-text headings, in order of first mention. Put each topic’s facts and requests together once, even across sentence boundaries. Preserve details, conditions, greetings and sign-offs. Leave one-topic emails alone.","before":"The venue is booked. Send the slides. The venue needs a deposit.","after":"Venue\nThe venue is booked. The venue needs a deposit.\n\nSlides\nSend the slides.","beforeChanged":[],"afterChanged":["Venue","Slides"]},{"id":"card_27","name":"Attachment guide","shortName":"Attachment list","text":"For two or more files, make a Files: bullet list. Copy each purpose word for word, especially “only for comparison” and “only for your records”. Keep names, versions and sending plans. Explicitly retain whether files are attached, not attached or will be sent later; add no status that was not stated.","before":"I’ve attached the contract, and the old invoice only for your records","after":"Files:\n- Contract\n- Old invoice, only for your records","beforeChanged":[],"afterChanged":["Files:"]}]}
+        return {
+            "global": [
+                {
+                    "id": "card_31",
+                    "name": "Fix my grammar",
+                    "shortName": "Fix my grammar",
+                    "text": "Correct my English grammar only. Preserve meaning, uncertainty, questions, tone, language "
+                        + "mix and formatting. Keep names, technical terms, code, paths, exact quotes and spelling "
+                        + "style unchanged. Do not paraphrase.",
+                    "before": "I has sent the files yesterday, did you got them?",
+                    "after": "I sent the files yesterday. Did you get them?",
+                    "beforeChanged": [
+                        "has sent",
+                        ", did",
+                        "got"
+                    ],
+                    "afterChanged": [
+                        "sent",
+                        ". Did",
+                        "get"
+                    ]
+                },
+                {
+                    "id": "card_30",
+                    "name": "Use inclusive pronouns",
+                    "shortName": "Use inclusive pronouns",
+                    "text": "When I refer to someone whose gender I haven't said (like the user, a candidate, the "
+                        + "customer, someone), use they/them instead of he/him or she/her. Keep he/she for named "
+                        + "people and anyone whose gender I stated.",
+                    "before": "If a customer calls, ask him for the order ID",
+                    "after": "If a customer calls, ask them for the order ID",
+                    "beforeChanged": [
+                        "him"
+                    ],
+                    "afterChanged": [
+                        "them"
+                    ]
+                },
+                {
+                    "id": "card_02",
+                    "name": "Remove em dashes from my writing",
+                    "shortName": "No em dashes",
+                    "text": "Replace em dashes with commas, full stops or parentheses. Otherwise keep the words and "
+                        + "their order. Leave literal quotations, code and ordinary hyphens unchanged.",
+                    "before": "The build passed — finally — so we can ship.",
+                    "after": "The build passed, finally, so we can ship.",
+                    "beforeChanged": [
+                        "— finally —"
+                    ],
+                    "afterChanged": [
+                        ", finally,"
+                    ]
+                },
+                {
+                    "id": "card_01",
+                    "name": "Use a fixed date and time format (10 October 2026, 8:00 PM)",
+                    "shortName": "Fixed dates and times",
+                    "text": "Use dates like 13 October 2026 and times like 8:00 PM, using only supplied parts. An "
+                        + "unlabeled time such as eleven stays 11; add AM/PM only when that same time explicitly "
+                        + "includes AM/PM, morning or evening. Keep relative dates and other numbers unchanged.",
+                    "before": "Call on the 13th of October at eight pm",
+                    "after": "Call on 13 October at 8:00 PM",
+                    "beforeChanged": [
+                        "the 13th of October at eight pm"
+                    ],
+                    "afterChanged": [
+                        "13 October at 8:00 PM"
+                    ]
+                }
+            ],
+            "developer": [
+                {
+                    "id": "card_06",
+                    "name": "Format change requests as target, before and after",
+                    "shortName": "Target, before, after",
+                    "text": "Format ONLY requests with both old and new values as Target: [object], Before: [old], "
+                        + "After: [new], on separate lines. With a missing value, keep prose even if it starts Change "
+                        + "or Replace: “Change the label to Next” stays “Change the label to Next.” Reports (“was 5, "
+                        + "now 10”) and questions stay prose. Preserve exact values, scope, timing and all "
+                        + "restrictions.",
+                    "before": "Change the button colour from grey to green",
+                    "after": "Target: button colour\nBefore: grey\nAfter: green",
+                    "beforeChanged": [],
+                    "afterChanged": [
+                        "Target:",
+                        "Before:",
+                        "After:"
+                    ]
+                },
+                {
+                    "id": "card_08",
+                    "name": "Group tasks by agent",
+                    "shortName": "Group by agent",
+                    "text": "Group tasks by the explicitly named agent, with one named block per agent or shared "
+                        + "group. Gather their tasks without changing owners, deadlines, conditions or words like "
+                        + "could and maybe. Keep shared work together. If owners are unclear or tasks are only "
+                        + "tentative, leave the prose alone.",
+                    "before": "Claude, fix the test. Codex, update the docs. Claude, bump the version.",
+                    "after": "Claude: fix the test, bump the version.\nCodex: update the docs.",
+                    "beforeChanged": [],
+                    "afterChanged": [
+                        "Claude:",
+                        "Codex:"
+                    ]
+                },
+                {
+                    "id": "card_07",
+                    "name": "State my decision before my explanation",
+                    "shortName": "Decision first",
+                    "text": "Put my stated decision first, with its full condition, then its reasons. Move the "
+                        + "existing sentences without rewriting them. Keep questions as questions; if there is no "
+                        + "decision, leave the message alone.",
+                    "before": "The API is flaky and we’re short on time, so let’s ship without it.",
+                    "after": "Let’s ship without it. The API is flaky and we’re short on time.",
+                    "beforeChanged": [
+                        "so let’s ship without it"
+                    ],
+                    "afterChanged": [
+                        "Let’s ship without it."
+                    ]
+                },
+                {
+                    "id": "card_11",
+                    "name": "Recognise technical jargon like Git, npm and Claude Code",
+                    "shortName": "Tech words spelt right",
+                    "text": "Use the standard spellings for code words and developer tools I clearly mean, such as "
+                        + "Git, npm, Claude Code and Codex. If a word could be something else, keep it as I said it. "
+                        + "Preserve identifiers and spellings shown on screen.",
+                    "before": "Push it to get hub and run n p m install",
+                    "after": "Push it to GitHub and run npm install",
+                    "beforeChanged": [
+                        "get hub",
+                        "n p m"
+                    ],
+                    "afterChanged": [
+                        "GitHub",
+                        "npm"
+                    ]
+                }
+            ],
+            "work": [
+                {
+                    "id": "card_13",
+                    "name": "Make my requests more direct",
+                    "shortName": "Direct requests",
+                    "text": "- Change only requests addressed to “you” into polite direct asks: “I was wondering if "
+                        + "you could send it” → “Please send it.”\n- Leave statements about someone else, tentative "
+                        + "suggestions and availability questions unchanged. Preserve all conditions.",
+                    "before": "I was wondering if you could send the deck",
+                    "after": "Please send the deck.",
+                    "beforeChanged": [
+                        "I was wondering if you could"
+                    ],
+                    "afterChanged": [
+                        "Please"
+                    ]
+                },
+                {
+                    "id": "card_12",
+                    "name": "Less softening",
+                    "shortName": "Less softening",
+                    "text": "Remove only empty lead-ins, such as “I just wanted to ask” or “I wanted to mention”. Keep "
+                        + "the rest of the message as it is, including uncertainty and questions. Never round, "
+                        + "reconcile or drop numbers, even when a later number is approximate. Without an empty "
+                        + "lead-in, make no additional edits.",
+                    "before": "I just wanted to ask, is the review done?",
+                    "after": "Is the review done?",
+                    "beforeChanged": [
+                        "I just wanted to ask,"
+                    ],
+                    "afterChanged": []
+                },
+                {
+                    "id": "card_17",
+                    "name": "Group tasks and messages by person",
+                    "shortName": "Group by person",
+                    "text": "Group clear assignments by their explicitly named recipient, with one paragraph per "
+                        + "person or shared group. Move whole task sentences and keep them separate, preserving "
+                        + "owners, deadlines and conditions. Keep Everyone when spoken; do not assign unclear Both or "
+                        + "They to anyone. Leave reports and tentative suggestions unchanged.",
+                    "before": "Priya, send the deck. Arjun, book the room. Priya, invite Sam too.",
+                    "after": "Priya, send the deck. Priya, invite Sam too.\nArjun, book the room.",
+                    "beforeChanged": [],
+                    "afterChanged": []
+                }
+            ],
+            "personal": [
+                {
+                    "id": "card_20",
+                    "name": "Spell reactions expressively (yesss, awww)",
+                    "shortName": "Expressive reactions",
+                    "text": "- Stretch a reaction only for clear celebration or affection: “Yes! We won!” → “Yesss! We "
+                        + "won!”, “Aww, adorable!” → “Awww, adorable!”\n- Leave routine confirmations, scheduling, "
+                        + "health and serious messages unchanged. “Yes, the appointment is at six” stays ordinary. "
+                        + "Keep oh and no unchanged.",
+                    "before": "Yes! We won!",
+                    "after": "Yesss! We won!",
+                    "beforeChanged": [
+                        "Yes!"
+                    ],
+                    "afterChanged": [
+                        "Yesss!"
+                    ]
+                },
+                {
+                    "id": "card_18",
+                    "name": "Use common slang",
+                    "shortName": "Common slang",
+                    "text": "- Keep serious/sensitive messages, quotes and titles unchanged.\n- In friendly chat, "
+                        + "shorten only ONE phrase: by the way → BTW, not gonna lie → NGL, existing laughter → lol.\n- "
+                        + "“By the way, not gonna lie, that was fun” → “BTW, not gonna lie, that was fun”. Add no "
+                        + "laughter.",
+                    "before": "By the way, that was fun",
+                    "after": "BTW, that was fun",
+                    "beforeChanged": [
+                        "By the way"
+                    ],
+                    "afterChanged": [
+                        "BTW"
+                    ]
+                },
+                {
+                    "id": "card_22",
+                    "name": "Use my emojis",
+                    "shortName": "My emojis",
+                    "text": "Add at most one emoji for an explicitly expressed feeling: laughing 😂, warm thanks 🫶, "
+                        + "affection ❤️, excitement 🤩, celebration 🎉, relief 😮‍💨. "
+                        + "Use 😅, 🥲, 🫠 and 🤦 only when I explicitly request that emoji. Add none to "
+                        + "neutral questions, routine updates, anger, "
+                        + "serious news or instructions about writing a message. Keep my words and existing emojis.",
+                    "before": "Thank you so much for the flowers",
+                    "after": "Thank you so much for the flowers 🫶",
+                    "beforeChanged": [],
+                    "afterChanged": [
+                        "🫶"
+                    ]
+                }
+            ],
+            "email": [
+                {
+                    "id": "card_23",
+                    "name": "Number my questions",
+                    "shortName": "Numbered questions",
+                    "text": "- When an email asks at least two independent questions, number them so the recipient can "
+                        + "answer point by point.\n- Keep a dependent follow-up or condition with its main question. A "
+                        + "question with alternatives is one item, not several.\n- Preserve greeting, context and "
+                        + "sign-off. Do not invent questions or number statements and single connected questions.",
+                    "before": "Can you share the budget? And when is the launch?",
+                    "after": "1. Can you share the budget?\n2. When is the launch?",
+                    "beforeChanged": [],
+                    "afterChanged": [
+                        "1.",
+                        "2."
+                    ]
+                },
+                {
+                    "id": "card_25",
+                    "name": "Group by topic",
+                    "shortName": "Group by topic",
+                    "text": "Group interleaved email topics under short plain-text headings, in order of first "
+                        + "mention. Put each topic’s facts and requests together once, even across sentence "
+                        + "boundaries. Preserve details, conditions, greetings and sign-offs. Leave one-topic emails "
+                        + "alone.",
+                    "before": "The venue is booked. Send the slides. The venue needs a deposit.",
+                    "after": "Venue\nThe venue is booked. The venue needs a deposit.\n\nSlides\nSend the slides.",
+                    "beforeChanged": [],
+                    "afterChanged": [
+                        "Venue",
+                        "Slides"
+                    ]
+                },
+                {
+                    "id": "card_27",
+                    "name": "Attachment guide",
+                    "shortName": "Attachment list",
+                    "text": "For two or more files, make a Files: bullet list. Copy each purpose word for word, "
+                        + "especially “only for comparison” and “only for your records”. Keep names, versions and "
+                        + "sending plans. Explicitly retain whether files are attached, not attached or will be sent "
+                        + "later; add no status that was not stated.",
+                    "before": "I’ve attached the contract, and the old invoice only for your records",
+                    "after": "Files:\n- Contract\n- Old invoice, only for your records",
+                    "beforeChanged": [],
+                    "afterChanged": [
+                        "Files:"
+                    ]
+                }
+            ]
+        }
     }
-
     function runeLength(text) {
         const value = String(text || "")
         let count = 0
@@ -132,7 +422,8 @@ Item {
         if (scope === "global")
             return "Custom rules that apply in every app on top of each style\u2019s own rules."
         const place = placeName.length > 0 ? placeName : (scope === "app" ? appName : appsPhrase())
-        return "Specific instructions for Kivi\u2019s writing style in " + place + ".\nFor example, \u201cNever use exclamation marks.\u201d"
+        return "Specific instructions for Kivi\u2019s writing style in " + place
+                + ".\nFor example, \u201cNever use exclamation marks.\u201d"
     }
 
     function placeholderFor(isNew) {
@@ -363,11 +654,7 @@ Item {
             return true
         if (cp < 128)
             return false
-        try {
-            return /\p{L}|\p{N}|\p{M}/u.test(String.fromCodePoint(cp))
-        } catch (error) {
-            return false
-        }
+        return /\p{L}|\p{N}|\p{M}/u.test(String.fromCodePoint(cp))
     }
 
     function isPunctuation(cp) {
@@ -375,11 +662,7 @@ Item {
             return true
         if (cp < 128)
             return false
-        try {
-            return /\p{P}/u.test(String.fromCodePoint(cp))
-        } catch (error) {
-            return false
-        }
+        return /\p{P}/u.test(String.fromCodePoint(cp))
     }
 
     function isSpaceCp(cp) {
@@ -566,7 +849,11 @@ Item {
             const inner = wholeRule(text.slice(piece.start, piece.end))
             if (!inner)
                 continue
-            out.push({ start: piece.start + inner.start, length: inner.length, end: piece.start + inner.start + inner.length })
+            out.push({
+                start: piece.start + inner.start,
+                length: inner.length,
+                end: piece.start + inner.start + inner.length
+            })
         }
         out.sort(function(a, b) { return a.start - b.start || a.length - b.length })
         return out
@@ -608,7 +895,8 @@ Item {
         const text = draftText
         let kind = refusal
         if (kind.length === 0) {
-            if (errorKind === "rule_unsafe" || (errorKind === "rule_not_a_rule" && unsafeParts && unsafeParts.length > 0))
+            if (errorKind === "rule_unsafe"
+                    || (errorKind === "rule_not_a_rule" && unsafeParts && unsafeParts.length > 0))
                 kind = "unsafe"
             else if (errorKind === "rule_not_a_rule")
                 kind = "not_a_rule"

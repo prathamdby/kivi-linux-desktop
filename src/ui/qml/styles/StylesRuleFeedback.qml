@@ -28,13 +28,23 @@ Item {
     function deletedElsewhereMessage() { return "Deleted on another device. Save to add it as a new rule." }
     function tooLongMessage() { return "This rule is too long. Keep each rule under 750 characters." }
     function tooManyMessage() { return "You can have up to 6 custom rules here. Remove one to add another." }
-    function scopeTooLongMessage() { return "These rules are too long together. Remove or shorten some and save again." }
+    function scopeTooLongMessage() {
+        return "These rules are too long together. Remove or shorten some and save again."
+    }
     function stackTooLongMessage() { return "These rules are too long together. Shorten this rule or remove another." }
     function refreshedSentence() { return "We refreshed your styles, so try again." }
     function unavailableMessage() { return "Couldn't save right now. Please try again in a moment." }
-    function rulesChangedMessage() { return "These rules changed on another device, so this didn't save. Here they are now; try again." }
-    function unsafeMessage() { return "This rule was flagged as unsafe. Rules can only describe how your text should look, not ask Kivi to do something. Edit and try saving again." }
-    function notARuleMessage() { return "Kivi can't use this rule. A custom rule should tell Kivi how your text should look in specific scenarios." }
+    function rulesChangedMessage() {
+        return "These rules changed on another device, so this didn't save. Here they are now; try again."
+    }
+    function unsafeMessage() {
+        return "This rule was flagged as unsafe. Rules can only describe how your text should look, "
+                + "not ask Kivi to do something. Edit and try saving again."
+    }
+    function notARuleMessage() {
+        return "Kivi can't use this rule. A custom rule should tell Kivi how your text should look "
+                + "in specific scenarios."
+    }
     function saveFailedMessage() { return "We couldn't save your rules. Your saved rules haven't changed." }
     function unreadableMessage() { return "We couldn't read these rules. Try loading them again." }
     function emptyMessage() { return "No custom rules here yet." }

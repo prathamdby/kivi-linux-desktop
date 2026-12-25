@@ -10,8 +10,9 @@ Rectangle {
     implicitWidth: 640
     implicitHeight: body.implicitHeight + (editing ? 0 : 12)
     radius: Math.min(10, Math.max(0, theme.radius))
-    color: editing ? "transparent" : (confirming ? "transparent" : (hover.hovered ? (theme.colors.surface2 || theme.colors.surface1 || theme.background)
-                                                                                   : (theme.colors.surface1 || theme.background)))
+    color: editing || confirming ? "transparent"
+            : hover.hovered ? (theme.colors.surface2 || theme.colors.surface1 || theme.background)
+            : (theme.colors.surface1 || theme.background)
     border.width: 0
 
     property string ruleId: ""
@@ -72,7 +73,8 @@ Rectangle {
         const lineHeight = metrics.lineSpacing > 0 ? metrics.lineSpacing : (metrics.height || 18)
         const width = metrics.averageCharacterWidth > 0 ? metrics.averageCharacterWidth : 8
         return {
-            x: (field.leftPadding || 0) + (metrics.advanceWidth(lines[line] || "") || (lines[line] || "").length * width),
+            x: (field.leftPadding || 0)
+                    + (metrics.advanceWidth(lines[line] || "") || (lines[line] || "").length * width),
             y: (field.topPadding || 0) + line * lineHeight,
             width: width,
             height: metrics.height || 18
@@ -426,7 +428,8 @@ Rectangle {
                 Layout.fillWidth: true
                 spacing: 3
                 Label {
-                    objectName: (root.nameRuleText && !root.editing && !root.confirming && !root.inherited) ? "stylesRuleText" : ""
+                    objectName: (root.nameRuleText && !root.editing && !root.confirming && !root.inherited)
+                            ? "stylesRuleText" : ""
                     Layout.fillWidth: true
                     text: root.displayText.length > 0 ? root.displayText : root.ruleText
                     color: theme.foreground
