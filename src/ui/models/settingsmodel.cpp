@@ -8,8 +8,8 @@
 
 namespace kivi::ui {
 
-SettingsModel::SettingsModel(ServiceClient *client, QObject *parent) : Model(client, parent) {
-    connect(client, &ServiceClient::event, this, [this](const QString &topic, const QJsonObject &payload) {
+SettingsModel::SettingsModel(kivi::ipc::Client &client, QObject *parent) : Model(client, parent) {
+    connect(&client, &kivi::ipc::Client::event, this, [this](const QString &topic, const QJsonObject &payload) {
         if (topic == QLatin1String("state"))
             applyState(stateFrom(payload));
     });
@@ -49,9 +49,9 @@ void SettingsModel::sendSetting(const QString &key, const QJsonValue &value) {
         return;
     }
     request(QStringLiteral("settings_set"), {{QStringLiteral("settings"), QJsonObject{{key, value}}}},
-            [this](bool ok, const QJsonObject &result, const QString &error) {
+            [this](bool ok, const QJsonObject &result, const Message &error) {
                 if (!ok) {
-                    reportNotice(error);
+                    reportNotice(error.raw);
                     return;
                 }
                 if (result.contains(QStringLiteral("settings")))

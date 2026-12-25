@@ -15,7 +15,7 @@ class ShortcutsModel : public Model {
     Q_PROPERTY(int activeLimit READ activeLimit NOTIFY changed)
 
 public:
-    explicit ShortcutsModel(ServiceClient *client, QObject *parent = nullptr);
+    explicit ShortcutsModel(kivi::ipc::Client &client, QObject *parent = nullptr);
 
     QVariantList items() const { return m_items; }
     bool loading() const { return m_loading; }

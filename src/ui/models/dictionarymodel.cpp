@@ -6,8 +6,8 @@
 
 namespace kivi::ui {
 
-DictionaryModel::DictionaryModel(ServiceClient *client, QObject *parent) : Model(client, parent) {
-    connect(client, &ServiceClient::event, this, [this](const QString &topic, const QJsonObject &payload) {
+DictionaryModel::DictionaryModel(kivi::ipc::Client &client, QObject *parent) : Model(client, parent) {
+    connect(&client, &kivi::ipc::Client::event, this, [this](const QString &topic, const QJsonObject &payload) {
         if (topic == QLatin1String("memory"))
             applyEvent(unwrapEvent(payload));
     });
@@ -39,11 +39,11 @@ void DictionaryModel::refresh() {
     }
     m_loading = true;
     emit changed();
-    request(QStringLiteral("memory_get"), {}, [this](bool ok, const QJsonObject &, const QString &error) {
+    request(QStringLiteral("memory_get"), {}, [this](bool ok, const QJsonObject &, const Message &error) {
         if (ok)
             return;
         m_loading = false;
-        m_error = error;
+        m_error = error.raw;
         emit changed();
     });
 }
@@ -103,10 +103,10 @@ bool DictionaryModel::prepareMutation() {
 
 int DictionaryModel::mutation(const QString &command, const QJsonObject &params) {
     const int ticket = ++m_nextTicket;
-    request(command, params, [this, ticket](bool ok, const QJsonObject &, const QString &error) {
+    request(command, params, [this, ticket](bool ok, const QJsonObject &, const Message &error) {
         if (!ok) {
             m_loading = false;
-            m_error = error;
+            m_error = error.raw;
             emit changed();
         }
         emit requestFinished(ticket, ok);
@@ -115,11 +115,11 @@ int DictionaryModel::mutation(const QString &command, const QJsonObject &params)
 }
 
 void DictionaryModel::voidMutation(const QString &command, const QJsonObject &params) {
-    request(command, params, [this](bool ok, const QJsonObject &, const QString &error) {
+    request(command, params, [this](bool ok, const QJsonObject &, const Message &error) {
         if (ok)
             return;
         m_loading = false;
-        m_error = error;
+        m_error = error.raw;
         emit changed();
     });
 }

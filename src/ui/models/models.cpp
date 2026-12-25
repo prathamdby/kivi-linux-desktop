@@ -4,7 +4,7 @@
 
 namespace kivi::ui {
 
-Models::Models(ServiceClient *client, QObject *parent)
+Models::Models(kivi::ipc::Client &client, QObject *parent)
     : QObject(parent),
       m_serviceLink(client, this),
       m_accountModel(client, this),
@@ -41,6 +41,25 @@ void Models::install(QQmlContext *context) {
     context->setContextProperty(QStringLiteral("privacyModel"), &m_privacyModel);
     context->setContextProperty(QStringLiteral("usageModel"), &m_usageModel);
     context->setContextProperty(QStringLiteral("clipboardModel"), &m_clipboardModel);
+}
+
+void addViewModels(kivi::ipc::Client &client, QQmlContext &context,
+                   std::function<void(const QString &appearance)> appearanceChanged) {
+    auto *models = new Models(client, &context);
+    models->install(&context);
+    if (!appearanceChanged)
+        return;
+    auto *settings = models->settingsModel();
+    const QString current = settings->appearance();
+    QObject::connect(settings, &SettingsModel::changed, &context,
+                     [settings, appearanceChanged, seen = current]() mutable {
+                         const QString next = settings->appearance();
+                         if (next == seen)
+                             return;
+                         seen = next;
+                         appearanceChanged(next);
+                     });
+    appearanceChanged(current);
 }
 
 } // namespace kivi::ui

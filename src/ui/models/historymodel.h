@@ -11,7 +11,7 @@ class HistoryModel : public Model {
     Q_PROPERTY(QVariantList items READ items NOTIFY changed)
 
 public:
-    explicit HistoryModel(ServiceClient *client, QObject *parent = nullptr);
+    explicit HistoryModel(kivi::ipc::Client &client, QObject *parent = nullptr);
 
     QVariantList items() const { return m_items; }
 

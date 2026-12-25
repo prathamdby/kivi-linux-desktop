@@ -6,8 +6,8 @@
 
 namespace kivi::ui {
 
-MemoryModel::MemoryModel(ServiceClient *client, QObject *parent) : Model(client, parent) {
-    connect(client, &ServiceClient::event, this, [this](const QString &topic, const QJsonObject &payload) {
+MemoryModel::MemoryModel(kivi::ipc::Client &client, QObject *parent) : Model(client, parent) {
+    connect(&client, &kivi::ipc::Client::event, this, [this](const QString &topic, const QJsonObject &payload) {
         if (topic == QLatin1String("memory"))
             applyEvent(unwrapEvent(payload));
     });
@@ -41,11 +41,11 @@ void MemoryModel::refresh() {
     }
     m_loading = true;
     emit changed();
-    request(QStringLiteral("memory_get"), {}, [this](bool ok, const QJsonObject &, const QString &error) {
+    request(QStringLiteral("memory_get"), {}, [this](bool ok, const QJsonObject &, const Message &error) {
         if (ok)
             return;
         m_loading = false;
-        m_error = error;
+        m_error = error.raw;
         emit changed();
     });
 }
@@ -82,11 +82,11 @@ bool MemoryModel::prepareMutation() {
 }
 
 void MemoryModel::mutation(const QString &command, const QJsonObject &params) {
-    request(command, params, [this](bool ok, const QJsonObject &, const QString &error) {
+    request(command, params, [this](bool ok, const QJsonObject &, const Message &error) {
         if (ok)
             return;
         m_loading = false;
-        m_error = error;
+        m_error = error.raw;
         emit changed();
     });
 }

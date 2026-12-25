@@ -16,7 +16,7 @@ class ClipboardModel : public Model {
     Q_PROPERTY(bool loading READ loading NOTIFY changed)
 
 public:
-    explicit ClipboardModel(ServiceClient *client, QObject *parent = nullptr);
+    explicit ClipboardModel(kivi::ipc::Client &client, QObject *parent = nullptr);
 
     QVariantList rows() const { return m_rows; }
     int count() const { return m_count; }

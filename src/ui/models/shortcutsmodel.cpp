@@ -5,8 +5,8 @@
 
 namespace kivi::ui {
 
-ShortcutsModel::ShortcutsModel(ServiceClient *client, QObject *parent) : Model(client, parent) {
-    connect(client, &ServiceClient::event, this, [this](const QString &topic, const QJsonObject &payload) {
+ShortcutsModel::ShortcutsModel(kivi::ipc::Client &client, QObject *parent) : Model(client, parent) {
+    connect(&client, &kivi::ipc::Client::event, this, [this](const QString &topic, const QJsonObject &payload) {
         if (topic == QLatin1String("shortcuts"))
             applyEvent(unwrapEvent(payload));
     });
@@ -31,11 +31,11 @@ void ShortcutsModel::refresh() {
     m_loading = true;
     emit changed();
     request(QStringLiteral("shortcuts_list"), {{QStringLiteral("limit"), 100}},
-            [this](bool ok, const QJsonObject &, const QString &error) {
+            [this](bool ok, const QJsonObject &, const Message &error) {
                 if (ok)
                     return;
                 m_loading = false;
-                m_error = error;
+                m_error = error.raw;
                 emit changed();
             });
 }
@@ -67,11 +67,11 @@ void ShortcutsModel::deleteShortcut(const QString &itemId) {
     m_loading = true;
     emit changed();
     request(QStringLiteral("shortcuts_delete"), {{QStringLiteral("itemId"), itemId}},
-            [this](bool ok, const QJsonObject &, const QString &error) {
+            [this](bool ok, const QJsonObject &, const Message &error) {
                 if (ok)
                     return;
                 m_loading = false;
-                m_error = error;
+                m_error = error.raw;
                 emit changed();
             });
 }
@@ -86,10 +86,10 @@ int ShortcutsModel::mutation(const QString &command, const QJsonObject &params) 
     m_loading = true;
     emit changed();
     const int ticket = ++m_nextTicket;
-    request(command, params, [this, ticket](bool ok, const QJsonObject &, const QString &error) {
+    request(command, params, [this, ticket](bool ok, const QJsonObject &, const Message &error) {
         if (!ok) {
             m_loading = false;
-            m_error = error;
+            m_error = error.raw;
             emit changed();
         }
         emit requestFinished(ticket, ok);

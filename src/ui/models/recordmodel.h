@@ -20,7 +20,7 @@ class RecordModel : public Model {
     Q_PROPERTY(double micLevel READ micLevel NOTIFY micLevelChanged)
 
 public:
-    explicit RecordModel(ServiceClient *client, QObject *parent = nullptr);
+    explicit RecordModel(kivi::ipc::Client &client, QObject *parent = nullptr);
 
     QString phase() const { return m_phase; }
     QString partialText() const { return m_partialText; }

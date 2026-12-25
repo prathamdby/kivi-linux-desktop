@@ -4,8 +4,8 @@
 
 namespace kivi::ui {
 
-RecordModel::RecordModel(ServiceClient *client, QObject *parent) : Model(client, parent) {
-    connect(client, &ServiceClient::event, this, [this](const QString &topic, const QJsonObject &payload) {
+RecordModel::RecordModel(kivi::ipc::Client &client, QObject *parent) : Model(client, parent) {
+    connect(&client, &kivi::ipc::Client::event, this, [this](const QString &topic, const QJsonObject &payload) {
         if (topic == QLatin1String("state")) {
             applyState(stateFrom(payload));
         } else if (topic == QLatin1String("level")) {
@@ -28,10 +28,10 @@ void RecordModel::cancelDictation() {
 }
 
 void RecordModel::command(const QString &name) {
-    request(name, {}, [this](bool ok, const QJsonObject &result, const QString &error) {
+    request(name, {}, [this](bool ok, const QJsonObject &result, const Message &error) {
         if (!ok) {
-            if (!error.isEmpty())
-                reportNotice(error);
+            if (!error.raw.isEmpty())
+                reportNotice(error.raw);
             return;
         }
         if (result.contains(QStringLiteral("phase")))

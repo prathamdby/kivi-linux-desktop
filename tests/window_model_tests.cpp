@@ -1,4 +1,4 @@
-// The window's view models against a fake service client.
+// The window's view models against the service socket.
 
 #include "window_fake.h"
 
@@ -7,6 +7,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QQmlEngine>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -51,25 +52,17 @@ class WindowModelTests : public QObject {
 
 private slots:
     void serviceLinkMirrorsConnectionAndError() {
-        FakeClient client;
-        kivi::ui::Models models(&client);
+        Service service;
+        QVERIFY(service.ready);
+        kivi::ui::Models models(service.client);
         auto *link = models.serviceLink();
         QVERIFY(link->connected());
         QVERIFY(!link->serviceFailed());
         QVERIFY(!link->outdated());
-        QSignalSpy changed(link, &kivi::ui::ServiceLink::changed);
 
-        client.setConnected(false);
-        QVERIFY(!link->connected());
-        client.setServiceFailed(true);
-        QVERIFY(link->serviceFailed());
-        client.setOutdated(true);
-        QVERIFY(link->outdated());
-        QVERIFY(changed.count() >= 3);
-
-        client.emitEvent(QStringLiteral("state"),
-                         QJsonObject{{QStringLiteral("error"), QStringLiteral("raw server text")}});
-        QCOMPARE(link->error(), QStringLiteral("raw server text"));
+        service.publish(QStringLiteral("state"),
+                        QJsonObject{{QStringLiteral("error"), QStringLiteral("raw server text")}});
+        QTRY_COMPARE(link->error(), QStringLiteral("raw server text"));
 
         QTemporaryDir dir;
         QVERIFY(QDir().mkpath(dir.path()));
@@ -80,113 +73,115 @@ private slots:
         Translator translator(dir.path() + "/language");
         QCoreApplication::installTranslator(&translator);
 
-        client.emitEvent(QStringLiteral("state"),
-                         QJsonObject{{QStringLiteral("error"), QStringLiteral("Finish the current edit first.")},
-                                     {QStringLiteral("errorSource"), QStringLiteral("Finish the current edit first.")},
-                                     {QStringLiteral("errorArgs"), QJsonArray()}});
-        QCOMPARE(link->error(), QStringLiteral("Fuldfør først den aktuelle redigering."));
+        service.publish(QStringLiteral("state"),
+                        QJsonObject{{QStringLiteral("error"), QStringLiteral("Finish the current edit first.")},
+                                    {QStringLiteral("errorSource"), QStringLiteral("Finish the current edit first.")},
+                                    {QStringLiteral("errorArgs"), QJsonArray()}});
+        QTRY_COMPARE(link->error(), QStringLiteral("Fuldfør først den aktuelle redigering."));
 
-        client.emitEvent(QStringLiteral("state"),
-                         QJsonObject{{QStringLiteral("error"), QStringLiteral("Failed: boom")},
-                                     {QStringLiteral("errorSource"), QStringLiteral("Failed: %1")},
-                                     {QStringLiteral("errorArgs"), QJsonArray{QStringLiteral("boom")}}});
-        QCOMPARE(link->error(), QStringLiteral("Fejlede: boom"));
+        service.publish(QStringLiteral("state"),
+                        QJsonObject{{QStringLiteral("error"), QStringLiteral("Failed: boom")},
+                                    {QStringLiteral("errorSource"), QStringLiteral("Failed: %1")},
+                                    {QStringLiteral("errorArgs"), QJsonArray{QStringLiteral("boom")}}});
+        QTRY_COMPARE(link->error(), QStringLiteral("Fejlede: boom"));
 
-        client.setOutdated(false);
-        client.handler = [&](const QString &command, const QJsonObject &) {
-            FakeClient::Answer answer;
-            if (command == QLatin1String("clear_error")) {
-                client.emitEvent(QStringLiteral("state"), QJsonObject{{QStringLiteral("error"), QString()}});
-            }
-            return answer;
+        service.handler = [&](const QString &command, const QJsonObject &, Reply reply) {
+            if (command == QLatin1String("clear_error"))
+                service.publish(QStringLiteral("state"), QJsonObject{{QStringLiteral("error"), QString()}});
+            return replyOk(reply);
         };
         link->clearError();
         QTRY_COMPARE(link->error(), QString());
-        QCOMPARE(client.count(QStringLiteral("clear_error")), 1);
+        QTRY_COMPARE(service.count(QStringLiteral("clear_error")), 1);
         QCoreApplication::removeTranslator(&translator);
+
+        QSignalSpy changed(link, &kivi::ui::ServiceLink::changed);
+        service.client.keepServiceRunning([] { return false; }, 200);
+        service.closeServer();
+        QTRY_VERIFY_WITH_TIMEOUT(!link->connected(), 2000);
+        QTRY_VERIFY_WITH_TIMEOUT(link->serviceFailed(), 2000);
+        QVERIFY(service.listenNewer());
+        QTRY_VERIFY_WITH_TIMEOUT(link->outdated(), 2000);
+        QVERIFY(changed.count() >= 3);
     }
 
     void accountModelCommandsAndState() {
-        FakeClient client;
-        kivi::ui::Models models(&client);
+        Service service;
+        QVERIFY(service.ready);
+        kivi::ui::Models models(service.client);
         auto *account = models.accountModel();
         auto *link = models.serviceLink();
 
-        client.emitEvent(QStringLiteral("state"), state(true));
-        QVERIFY(account->signedIn());
+        service.publish(QStringLiteral("state"), state(true));
+        QTRY_VERIFY(account->signedIn());
         QCOMPARE(account->email(), QStringLiteral("demo@example.com"));
         QCOMPARE(account->name(), QStringLiteral("Demo User"));
         QVERIFY(!account->busy());
 
         account->signInWithPassword(QStringLiteral("a@b.c"), QStringLiteral("pw"));
-        QCOMPARE(client.requests.last().command, QStringLiteral("login_password"));
-        QCOMPARE(client.requests.last().params.value(QStringLiteral("email")).toString(), QStringLiteral("a@b.c"));
-        QCOMPARE(client.requests.last().params.value(QStringLiteral("password")).toString(), QStringLiteral("pw"));
-
         account->requestOtp(QStringLiteral("a@b.c"));
-        QCOMPARE(client.requests.last().command, QStringLiteral("otp_request"));
-        QCOMPARE(client.requests.last().params.value(QStringLiteral("email")).toString(), QStringLiteral("a@b.c"));
         account->submitOtp(QStringLiteral("123456"));
-        QCOMPARE(client.requests.last().command, QStringLiteral("otp_verify"));
-        QCOMPARE(client.requests.last().params.value(QStringLiteral("code")).toString(), QStringLiteral("123456"));
         account->signInWithGoogle();
-        QCOMPARE(client.requests.last().command, QStringLiteral("google_signin"));
         account->cancelGoogleSignIn();
-        QCOMPARE(client.requests.last().command, QStringLiteral("google_cancel"));
         account->signOut();
-        QCOMPARE(client.requests.last().command, QStringLiteral("sign_out"));
+        QTRY_COMPARE(service.requests.size(), 6);
+        QCOMPARE(service.requests.at(0).command, QStringLiteral("login_password"));
+        QCOMPARE(service.requests.at(0).params.value(QStringLiteral("email")).toString(), QStringLiteral("a@b.c"));
+        QCOMPARE(service.requests.at(0).params.value(QStringLiteral("password")).toString(), QStringLiteral("pw"));
+        QCOMPARE(service.requests.at(1).command, QStringLiteral("otp_request"));
+        QCOMPARE(service.requests.at(1).params.value(QStringLiteral("email")).toString(), QStringLiteral("a@b.c"));
+        QCOMPARE(service.requests.at(2).command, QStringLiteral("otp_verify"));
+        QCOMPARE(service.requests.at(2).params.value(QStringLiteral("code")).toString(), QStringLiteral("123456"));
+        QCOMPARE(service.requests.at(3).command, QStringLiteral("google_signin"));
+        QCOMPARE(service.requests.at(4).command, QStringLiteral("google_cancel"));
+        QCOMPARE(service.requests.at(5).command, QStringLiteral("sign_out"));
 
-        client.handler = [&](const QString &command, const QJsonObject &) {
-            FakeClient::Answer answer;
-            if (command == QLatin1String("sign_out")) {
-                QJsonObject result = state(false);
-                answer.result = result;
-            }
-            return answer;
+        service.handler = [&](const QString &command, const QJsonObject &, Reply reply) {
+            if (command == QLatin1String("sign_out"))
+                return replyOk(reply, state(false));
+            return replyOk(reply);
         };
         account->signOut();
         QTRY_VERIFY(!account->signedIn());
 
-        client.handler = [&](const QString &, const QJsonObject &) {
-            FakeClient::Answer answer;
-            answer.ok = false;
-            answer.error = QStringLiteral("Bad password");
-            return answer;
+        service.handler = [&](const QString &, const QJsonObject &, Reply reply) {
+            return replyFail(reply, QStringLiteral("Bad password"));
         };
         account->signInWithPassword(QStringLiteral("a@b.c"), QStringLiteral("wrong"));
         QTRY_COMPARE(link->error(), QStringLiteral("Bad password"));
 
-        client.emitEvent(QStringLiteral("state"),
-                         QJsonObject{{QStringLiteral("signedIn"), false},
-                                     {QStringLiteral("otpSent"), true},
-                                     {QStringLiteral("pendingEmail"), QStringLiteral("a@b.c")},
-                                     {QStringLiteral("busy"), true},
-                                     {QStringLiteral("oauthPending"), true}});
-        QVERIFY(account->otpSent());
+        service.publish(QStringLiteral("state"),
+                        QJsonObject{{QStringLiteral("signedIn"), false},
+                                    {QStringLiteral("otpSent"), true},
+                                    {QStringLiteral("pendingEmail"), QStringLiteral("a@b.c")},
+                                    {QStringLiteral("busy"), true},
+                                    {QStringLiteral("oauthPending"), true}});
+        QTRY_VERIFY(account->otpSent());
         QCOMPARE(account->pendingEmail(), QStringLiteral("a@b.c"));
         QVERIFY(account->busy());
         QVERIFY(account->oauthPending());
     }
 
     void recordModelStateAndCommands() {
-        FakeClient client;
-        kivi::ui::Models models(&client);
+        Service service;
+        QVERIFY(service.ready);
+        kivi::ui::Models models(service.client);
         auto *record = models.recordModel();
         auto *link = models.serviceLink();
 
         QCOMPARE(record->phase(), QStringLiteral("idle"));
         QSignalSpy levelSpy(record, &kivi::ui::RecordModel::micLevelChanged);
-        client.emitEvent(QStringLiteral("state"),
-                         QJsonObject{{QStringLiteral("phase"), QStringLiteral("listening")},
-                                     {QStringLiteral("partial"), QStringLiteral("hello")},
-                                     {QStringLiteral("lastText"), QStringLiteral("done")},
-                                     {QStringLiteral("lastRaw"), QStringLiteral("raw")},
-                                     {QStringLiteral("outputWarning"), QStringLiteral("warn")},
-                                     {QStringLiteral("lastTakeStatus"), QStringLiteral("failed")},
-                                     {QStringLiteral("lastTakeRetryable"), true},
-                                     {QStringLiteral("lastTakeId"), QStringLiteral("t1")},
-                                     {QStringLiteral("retrying"), true}});
-        QCOMPARE(record->phase(), QStringLiteral("listening"));
+        service.publish(QStringLiteral("state"),
+                        QJsonObject{{QStringLiteral("phase"), QStringLiteral("listening")},
+                                    {QStringLiteral("partial"), QStringLiteral("hello")},
+                                    {QStringLiteral("lastText"), QStringLiteral("done")},
+                                    {QStringLiteral("lastRaw"), QStringLiteral("raw")},
+                                    {QStringLiteral("outputWarning"), QStringLiteral("warn")},
+                                    {QStringLiteral("lastTakeStatus"), QStringLiteral("failed")},
+                                    {QStringLiteral("lastTakeRetryable"), true},
+                                    {QStringLiteral("lastTakeId"), QStringLiteral("t1")},
+                                    {QStringLiteral("retrying"), true}});
+        QTRY_COMPARE(record->phase(), QStringLiteral("listening"));
         QCOMPARE(record->partialText(), QStringLiteral("hello"));
         QCOMPARE(record->lastText(), QStringLiteral("done"));
         QCOMPARE(record->lastRaw(), QStringLiteral("raw"));
@@ -196,67 +191,65 @@ private slots:
         QCOMPARE(record->lastTakeId(), QStringLiteral("t1"));
         QVERIFY(record->retrying());
 
-        client.emitEvent(QStringLiteral("level"), QJsonObject{{QStringLiteral("level"), 0.75}});
-        QCOMPARE(record->micLevel(), 0.75);
+        service.publish(QStringLiteral("level"), QJsonObject{{QStringLiteral("level"), 0.75}});
+        QTRY_COMPARE(record->micLevel(), 0.75);
         QTRY_VERIFY(levelSpy.count() >= 1);
-        client.emitEvent(QStringLiteral("level"), QJsonObject{{QStringLiteral("level"), 4.0}});
-        QCOMPARE(record->micLevel(), 1.0);
-        client.emitEvent(QStringLiteral("level"), QJsonObject{{QStringLiteral("level"), -1.0}});
-        QCOMPARE(record->micLevel(), 0.0);
+        service.publish(QStringLiteral("level"), QJsonObject{{QStringLiteral("level"), 4.0}});
+        QTRY_COMPARE(record->micLevel(), 1.0);
+        service.publish(QStringLiteral("level"), QJsonObject{{QStringLiteral("level"), -1.0}});
+        QTRY_COMPARE(record->micLevel(), 0.0);
 
         record->startDictation();
-        QCOMPARE(client.requests.last().command, QStringLiteral("start"));
         record->stopDictation();
-        QCOMPARE(client.requests.last().command, QStringLiteral("stop"));
         record->cancelDictation();
-        QCOMPARE(client.requests.last().command, QStringLiteral("cancel"));
+        QTRY_COMPARE(service.requests.size(), 3);
+        QCOMPARE(service.requests.at(0).command, QStringLiteral("start"));
+        QCOMPARE(service.requests.at(1).command, QStringLiteral("stop"));
+        QCOMPARE(service.requests.at(2).command, QStringLiteral("cancel"));
 
-        client.emitEvent(QStringLiteral("level"), QJsonObject{{QStringLiteral("level"), 0.5}});
-        QCOMPARE(record->micLevel(), 0.5);
-        client.emitEvent(QStringLiteral("state"),
-                         QJsonObject{{QStringLiteral("phase"), QStringLiteral("idle")}});
+        service.publish(QStringLiteral("level"), QJsonObject{{QStringLiteral("level"), 0.5}});
+        QTRY_COMPARE(record->micLevel(), 0.5);
+        service.publish(QStringLiteral("state"), QJsonObject{{QStringLiteral("phase"), QStringLiteral("idle")}});
+        QTRY_COMPARE(record->phase(), QStringLiteral("idle"));
         QCOMPARE(record->micLevel(), 0.0);
-        QCOMPARE(record->phase(), QStringLiteral("idle"));
 
-        client.handler = [&](const QString &, const QJsonObject &) {
-            FakeClient::Answer answer;
-            answer.ok = false;
-            answer.error = QStringLiteral("finish dictating first");
-            return answer;
+        service.handler = [&](const QString &, const QJsonObject &, Reply reply) {
+            return replyFail(reply, QStringLiteral("finish dictating first"));
         };
         record->startDictation();
         QTRY_COMPARE(link->error(), QStringLiteral("finish dictating first"));
     }
 
     void settingsModelStateAndSingleKeyUpdates() {
-        FakeClient client;
-        kivi::ui::Models models(&client);
+        Service service;
+        QVERIFY(service.ready);
+        kivi::ui::Models models(service.client);
         auto *settings = models.settingsModel();
         auto *link = models.serviceLink();
 
-        client.emitEvent(QStringLiteral("state"),
-                         QJsonObject{{QStringLiteral("settings"),
-                                      QJsonObject{{QStringLiteral("languageHint"), QStringLiteral("hi-IN")},
-                                                  {QStringLiteral("appearance"), QStringLiteral("light")},
-                                                  {QStringLiteral("incognito"), true},
-                                                  {QStringLiteral("idleTimeoutSecs"), 10},
-                                                  {QStringLiteral("pillVisibility"), QStringLiteral("auto")},
-                                                  {QStringLiteral("pillPosition"), QStringLiteral("top")},
-                                                  {QStringLiteral("pillScale"), 9.0},
-                                                  {QStringLiteral("sounds"), false},
-                                                  {QStringLiteral("autoPaste"), false},
-                                                  {QStringLiteral("voiceSendEnabled"), true},
-                                                  {QStringLiteral("voiceSendTrigger"), QStringLiteral("Send now!")},
-                                                  {QStringLiteral("voiceSendAutoStop"), false},
-                                                  {QStringLiteral("voiceSendPressEnter"), false},
-                                                  {QStringLiteral("voiceSendAllowTerminals"), true},
-                                                  {QStringLiteral("voiceSendAllowUnverifiedFocus"), true},
-                                                  {QStringLiteral("screenContext"), true},
-                                                  {QStringLiteral("clipboardHistory"), true},
-                                                  {QStringLiteral("retainFailedTakeAudio"), false},
-                                                  {QStringLiteral("audioWhenDictating"), QStringLiteral("??")},
-                                                  {QStringLiteral("inputDevice"), QStringLiteral("mic-1")}}}});
-        QCOMPARE(settings->languageHint(), QStringLiteral("hi-IN"));
+        service.publish(QStringLiteral("state"),
+                        QJsonObject{{QStringLiteral("settings"),
+                                     QJsonObject{{QStringLiteral("languageHint"), QStringLiteral("hi-IN")},
+                                                 {QStringLiteral("appearance"), QStringLiteral("light")},
+                                                 {QStringLiteral("incognito"), true},
+                                                 {QStringLiteral("idleTimeoutSecs"), 10},
+                                                 {QStringLiteral("pillVisibility"), QStringLiteral("auto")},
+                                                 {QStringLiteral("pillPosition"), QStringLiteral("top")},
+                                                 {QStringLiteral("pillScale"), 9.0},
+                                                 {QStringLiteral("sounds"), false},
+                                                 {QStringLiteral("autoPaste"), false},
+                                                 {QStringLiteral("voiceSendEnabled"), true},
+                                                 {QStringLiteral("voiceSendTrigger"), QStringLiteral("Send now!")},
+                                                 {QStringLiteral("voiceSendAutoStop"), false},
+                                                 {QStringLiteral("voiceSendPressEnter"), false},
+                                                 {QStringLiteral("voiceSendAllowTerminals"), true},
+                                                 {QStringLiteral("voiceSendAllowUnverifiedFocus"), true},
+                                                 {QStringLiteral("screenContext"), true},
+                                                 {QStringLiteral("clipboardHistory"), true},
+                                                 {QStringLiteral("retainFailedTakeAudio"), false},
+                                                 {QStringLiteral("audioWhenDictating"), QStringLiteral("??")},
+                                                 {QStringLiteral("inputDevice"), QStringLiteral("mic-1")}}}});
+        QTRY_COMPARE(settings->languageHint(), QStringLiteral("hi-IN"));
         QCOMPARE(settings->appearance(), QStringLiteral("light"));
         QVERIFY(settings->incognito());
         QCOMPARE(settings->idleTimeoutSecs(), 30);
@@ -277,55 +270,71 @@ private slots:
         QCOMPARE(settings->audioWhenDictating(), QStringLiteral("keepPlaying"));
         QCOMPARE(settings->inputDevice(), QStringLiteral("mic-1"));
 
-        client.emitEvent(QStringLiteral("state"),
-                         QJsonObject{{QStringLiteral("settings"), defaultSettings()}});
-        client.requests.clear();
+        service.publish(QStringLiteral("state"), QJsonObject{{QStringLiteral("settings"), defaultSettings()}});
+        QTRY_COMPARE(settings->appearance(), QStringLiteral("system"));
+        service.requests.clear();
+
+        const auto waitSetting = [&](const QString &key, const QJsonValue &value) {
+            return QTest::qWaitFor([&] {
+                const QJsonObject sent = service.lastParams(QStringLiteral("settings_set"))
+                                             .value(QStringLiteral("settings"))
+                                             .toObject();
+                return sent.keys() == QStringList{key} && sent.value(key) == value;
+            }, 2000);
+        };
 
         settings->setAutoPaste(false);
-        QCOMPARE(client.requests.last().command, QStringLiteral("settings_set"));
-        QJsonObject sent = client.requests.last().params.value(QStringLiteral("settings")).toObject();
-        QCOMPARE(sent.keys(), QStringList{QStringLiteral("autoPaste")});
-        QCOMPARE(sent.value(QStringLiteral("autoPaste")).toBool(), false);
+        QVERIFY(waitSetting(QStringLiteral("autoPaste"), false));
 
         settings->setAppearance(QStringLiteral(" LIGHT "));
         QCOMPARE(settings->appearance(), QStringLiteral("light"));
-        sent = client.requests.last().params.value(QStringLiteral("settings")).toObject();
-        QCOMPARE(sent.keys(), QStringList{QStringLiteral("appearance")});
-        QCOMPARE(sent.value(QStringLiteral("appearance")).toString(), QStringLiteral("light"));
+        QVERIFY(waitSetting(QStringLiteral("appearance"), QStringLiteral("light")));
         settings->setAppearance(QStringLiteral("weird"));
         QCOMPARE(settings->appearance(), QStringLiteral("system"));
+        QVERIFY(waitSetting(QStringLiteral("appearance"), QStringLiteral("system")));
 
         settings->setVoiceSendTrigger(QStringLiteral("Send now!"));
         QCOMPARE(settings->voiceSendTrigger(), QStringLiteral("Send now"));
-        sent = client.requests.last().params.value(QStringLiteral("settings")).toObject();
-        QCOMPARE(sent.keys(), QStringList{QStringLiteral("voiceSendTrigger")});
-        const int beforeInvalid = client.requests.size();
+        QVERIFY(waitSetting(QStringLiteral("voiceSendTrigger"), QStringLiteral("Send now")));
+        const int beforeInvalid = service.requests.size();
         settings->setVoiceSendTrigger(QStringLiteral("!!!"));
         QCOMPARE(settings->voiceSendTrigger(), QStringLiteral("Send now"));
-        QCOMPARE(client.requests.size(), beforeInvalid);
+        QTest::qWait(50);
+        QCOMPARE(service.requests.size(), beforeInvalid);
 
         settings->setIdleTimeoutSecs(10);
         QCOMPARE(settings->idleTimeoutSecs(), 30);
+        QVERIFY(waitSetting(QStringLiteral("idleTimeoutSecs"), 30));
         settings->setIdleTimeoutSecs(5000);
         QCOMPARE(settings->idleTimeoutSecs(), 1800);
+        QVERIFY(waitSetting(QStringLiteral("idleTimeoutSecs"), 1800));
         settings->setPillVisibility(QStringLiteral("hide"));
         QCOMPARE(settings->pillVisibility(), QStringLiteral("hide"));
+        QVERIFY(waitSetting(QStringLiteral("pillVisibility"), QStringLiteral("hide")));
         settings->setPillVisibility(QStringLiteral("weird"));
         QCOMPARE(settings->pillVisibility(), QStringLiteral("show"));
+        QVERIFY(waitSetting(QStringLiteral("pillVisibility"), QStringLiteral("show")));
         settings->setPillPosition(QStringLiteral("TOP"));
         QCOMPARE(settings->pillPosition(), QStringLiteral("top"));
+        QVERIFY(waitSetting(QStringLiteral("pillPosition"), QStringLiteral("top")));
         settings->setPillPosition(QStringLiteral("middle"));
         QCOMPARE(settings->pillPosition(), QStringLiteral("bottom"));
+        QVERIFY(waitSetting(QStringLiteral("pillPosition"), QStringLiteral("bottom")));
         settings->setPillScale(1.234);
         QCOMPARE(settings->pillScale(), 1.23);
+        QVERIFY(waitSetting(QStringLiteral("pillScale"), 1.23));
         settings->setPillScale(0.1);
         QCOMPARE(settings->pillScale(), 0.8);
+        QVERIFY(waitSetting(QStringLiteral("pillScale"), 0.8));
         settings->setAudioWhenDictating(QStringLiteral("lower"));
         QCOMPARE(settings->audioWhenDictating(), QStringLiteral("lower"));
+        QVERIFY(waitSetting(QStringLiteral("audioWhenDictating"), QStringLiteral("lower")));
         settings->setAudioWhenDictating(QStringLiteral("??"));
         QCOMPARE(settings->audioWhenDictating(), QStringLiteral("keepPlaying"));
+        QVERIFY(waitSetting(QStringLiteral("audioWhenDictating"), QStringLiteral("keepPlaying")));
         settings->setInputDevice(QStringLiteral("  mic-2  "));
         QCOMPARE(settings->inputDevice(), QStringLiteral("mic-2"));
+        QVERIFY(waitSetting(QStringLiteral("inputDevice"), QStringLiteral("mic-2")));
         settings->setIncognito(true);
         settings->setClipboardHistory(true);
         settings->setScreenContext(true);
@@ -338,204 +347,210 @@ private slots:
         settings->setVoiceSendPressEnter(false);
         settings->setVoiceSendAllowTerminals(true);
         settings->setVoiceSendAllowUnverifiedFocus(true);
+        QTRY_COMPARE(service.count(QStringLiteral("settings_set")), 27);
 
-        client.handler = [&](const QString &command, const QJsonObject &) {
-            FakeClient::Answer answer;
+        service.handler = [&](const QString &command, const QJsonObject &, Reply reply) {
             if (command == QLatin1String("settings_set"))
-                answer.result = stateWithSettings({{QStringLiteral("sounds"), true},
-                                                   {QStringLiteral("languageHint"), QStringLiteral("reply")}});
-            return answer;
+                return replyOk(reply, stateWithSettings({{QStringLiteral("sounds"), true},
+                                                          {QStringLiteral("languageHint"), QStringLiteral("reply")}}));
+            return replyOk(reply);
         };
         settings->setSounds(true);
         QTRY_COMPARE(settings->languageHint(), QStringLiteral("reply"));
         QVERIFY(settings->sounds());
         QVERIFY(!settings->incognito());
 
-        client.setConnected(false);
+        service.closeServer();
+        QTRY_VERIFY_WITH_TIMEOUT(!service.client.connected(), 2000);
         settings->setIncognito(true);
         QVERIFY(settings->incognito());
         QTRY_COMPARE(link->error(), QStringLiteral("Kivi is not running."));
     }
 
     void historyModelListSearchMutations() {
-        FakeClient client;
-        kivi::ui::Models models(&client);
+        Service service;
+        QVERIFY(service.ready);
+        kivi::ui::Models models(service.client);
         auto *history = models.historyModel();
         auto *link = models.serviceLink();
 
-        client.emitEvent(QStringLiteral("history"),
-                         QJsonObject{{QStringLiteral("items"),
-                                      QJsonArray{QJsonObject{{QStringLiteral("id"), QStringLiteral("t1")},
-                                                             {QStringLiteral("formatted_text"), QStringLiteral("hi")}}}}});
-        QCOMPARE(history->items().size(), 1);
+        service.publish(QStringLiteral("history"),
+                        QJsonObject{{QStringLiteral("items"),
+                                     QJsonArray{QJsonObject{{QStringLiteral("id"), QStringLiteral("t1")},
+                                                            {QStringLiteral("formatted_text"), QStringLiteral("hi")}}}}});
+        QTRY_COMPARE(history->items().size(), 1);
 
         history->refresh();
-        QCOMPARE(client.requests.last().command, QStringLiteral("history_list"));
-        QCOMPARE(client.requests.last().params.value(QStringLiteral("limit")).toInt(), 200);
-        QVERIFY(!client.requests.last().params.contains(QStringLiteral("query")));
+        QTRY_COMPARE(service.count(QStringLiteral("history_list")), 1);
+        QCOMPARE(service.lastParams(QStringLiteral("history_list")).value(QStringLiteral("limit")).toInt(), 200);
+        QVERIFY(!service.lastParams(QStringLiteral("history_list")).contains(QStringLiteral("query")));
 
-        client.handler = [&](const QString &command, const QJsonObject &params) {
-            FakeClient::Answer answer;
-            if (command == QLatin1String("history_list")) {
-                answer.result = QJsonObject{
-                    {QStringLiteral("items"),
-                     QJsonArray{QJsonObject{{QStringLiteral("id"), QStringLiteral("match")},
-                                            {QStringLiteral("formatted_text"),
-                                             params.value(QStringLiteral("query")).toString()}}}}};
-            }
-            return answer;
+        service.handler = [&](const QString &command, const QJsonObject &params, Reply reply) {
+            if (command != QLatin1String("history_list"))
+                return replyOk(reply);
+            return replyOk(reply, QJsonObject{
+                                      {QStringLiteral("items"),
+                                       QJsonArray{QJsonObject{{QStringLiteral("id"), QStringLiteral("match")},
+                                                              {QStringLiteral("formatted_text"),
+                                                               params.value(QStringLiteral("query")).toString()}}}}});
         };
         history->search(QStringLiteral("  foo  "));
-        QCOMPARE(client.requests.last().command, QStringLiteral("history_list"));
-        QCOMPARE(client.requests.last().params.value(QStringLiteral("query")).toString(), QStringLiteral("foo"));
+        QTRY_COMPARE(service.count(QStringLiteral("history_list")), 2);
+        QCOMPARE(service.lastParams(QStringLiteral("history_list")).value(QStringLiteral("query")).toString(),
+                 QStringLiteral("foo"));
         QTRY_VERIFY(!history->items().isEmpty()
-                    && history->items().first().toMap().value(QStringLiteral("id")).toString()
-                           == QLatin1String("match"));
+                    && history->items().first().toMap().value(QStringLiteral("id")).toString() == QLatin1String("match"));
 
-        client.requests.clear();
+        const int beforeDelete = service.requests.size();
         history->deleteTake(QStringLiteral("t1"));
-        QCOMPARE(client.requests.size(), 2);
-        QCOMPARE(client.requests.at(0).command, QStringLiteral("history_delete"));
-        QCOMPARE(client.requests.at(0).params.value(QStringLiteral("takeId")).toString(), QStringLiteral("t1"));
-        QCOMPARE(client.requests.at(1).command, QStringLiteral("history_list"));
-        QCOMPARE(client.requests.at(1).params.value(QStringLiteral("query")).toString(), QStringLiteral("foo"));
+        QTRY_COMPARE(service.requests.size(), beforeDelete + 2);
+        QCOMPARE(service.requests.at(beforeDelete).command, QStringLiteral("history_delete"));
+        QCOMPARE(service.requests.at(beforeDelete).params.value(QStringLiteral("takeId")).toString(),
+                 QStringLiteral("t1"));
+        QCOMPARE(service.requests.at(beforeDelete + 1).command, QStringLiteral("history_list"));
+        QCOMPARE(service.requests.at(beforeDelete + 1).params.value(QStringLiteral("query")).toString(),
+                 QStringLiteral("foo"));
 
-        client.requests.clear();
+        const int beforeClear = service.requests.size();
         history->clear();
-        QCOMPARE(client.requests.size(), 2);
-        QCOMPARE(client.requests.at(0).command, QStringLiteral("history_clear"));
-        QCOMPARE(client.requests.at(1).command, QStringLiteral("history_list"));
+        QTRY_COMPARE(service.requests.size(), beforeClear + 2);
+        QCOMPARE(service.requests.at(beforeClear).command, QStringLiteral("history_clear"));
+        QCOMPARE(service.requests.at(beforeClear + 1).command, QStringLiteral("history_list"));
 
-        client.requests.clear();
         history->search(QString());
-        QCOMPARE(client.requests.last().command, QStringLiteral("history_list"));
-        QVERIFY(!client.requests.last().params.contains(QStringLiteral("query")));
-        client.requests.clear();
+        QTRY_VERIFY(!service.lastParams(QStringLiteral("history_list")).contains(QStringLiteral("query")));
+        const int beforeRetry = service.requests.size();
         history->retry(QStringLiteral("t2"));
-        QCOMPARE(client.requests.last().command, QStringLiteral("take_retry"));
-        QCOMPARE(client.requests.last().params.value(QStringLiteral("takeId")).toString(), QStringLiteral("t2"));
+        QTRY_COMPARE(service.requests.size(), beforeRetry + 1);
+        QCOMPARE(service.requests.at(beforeRetry).command, QStringLiteral("take_retry"));
+        QCOMPARE(service.requests.at(beforeRetry).params.value(QStringLiteral("takeId")).toString(),
+                 QStringLiteral("t2"));
         history->retry(QString());
-        QCOMPARE(client.requests.size(), 1);
+        QTest::qWait(50);
+        QCOMPARE(service.requests.size(), beforeRetry + 1);
         history->retryAll();
-        QCOMPARE(client.requests.last().command, QStringLiteral("take_retry_all"));
+        QTRY_COMPARE(service.count(QStringLiteral("take_retry_all")), 1);
 
-        client.handler = [&](const QString &, const QJsonObject &) {
-            FakeClient::Answer answer;
-            answer.ok = false;
-            answer.error = QStringLiteral("Another recording or retry is already running.");
-            return answer;
+        service.handler = [&](const QString &, const QJsonObject &, Reply reply) {
+            return replyFail(reply, QStringLiteral("Another recording or retry is already running."));
         };
         history->retryAll();
         QTRY_COMPARE(link->error(), QStringLiteral("Another recording or retry is already running."));
     }
 
     void shortcutsModelListAndForms() {
-        FakeClient client;
-        kivi::ui::Models models(&client);
+        Service service;
+        QVERIFY(service.ready);
+        kivi::ui::Models models(service.client);
         auto *shortcuts = models.shortcutsModel();
         auto *link = models.serviceLink();
 
         shortcuts->refresh();
-        QVERIFY(client.requests.isEmpty());
+        QTest::qWait(50);
+        QVERIFY(service.requests.isEmpty());
         QVERIFY(shortcuts->items().isEmpty());
 
-        client.emitEvent(QStringLiteral("state"), state(true));
-        client.requests.clear();
+        service.publish(QStringLiteral("state"), state(true));
+        QTRY_VERIFY(models.accountModel()->signedIn());
+        service.requests.clear();
         shortcuts->refresh();
-        QCOMPARE(client.requests.last().command, QStringLiteral("shortcuts_list"));
-        QCOMPARE(client.requests.last().params.value(QStringLiteral("limit")).toInt(), 100);
+        QTRY_COMPARE(service.count(QStringLiteral("shortcuts_list")), 1);
+        QCOMPARE(service.lastParams(QStringLiteral("shortcuts_list")).value(QStringLiteral("limit")).toInt(), 100);
         QVERIFY(shortcuts->loading());
 
-        client.emitEvent(QStringLiteral("shortcuts"),
-                         QJsonObject{{QStringLiteral("shortcuts"),
-                                      QJsonArray{QJsonObject{{QStringLiteral("id"), QStringLiteral("s1")},
-                                                             {QStringLiteral("trigger"), QStringLiteral("hello")}}}},
-                                     {QStringLiteral("activeCount"), 1},
-                                     {QStringLiteral("activeLimit"), 20},
-                                     {QStringLiteral("loading"), false},
-                                     {QStringLiteral("error"), QString()}});
-        QVERIFY(!shortcuts->loading());
+        service.publish(QStringLiteral("shortcuts"),
+                        QJsonObject{{QStringLiteral("shortcuts"),
+                                     QJsonArray{QJsonObject{{QStringLiteral("id"), QStringLiteral("s1")},
+                                                            {QStringLiteral("trigger"), QStringLiteral("hello")}}}},
+                                    {QStringLiteral("activeCount"), 1},
+                                    {QStringLiteral("activeLimit"), 20},
+                                    {QStringLiteral("loading"), false},
+                                    {QStringLiteral("error"), QString()}});
+        QTRY_VERIFY(!shortcuts->loading());
         QCOMPARE(shortcuts->items().size(), 1);
         QCOMPARE(shortcuts->activeCount(), 1);
         QCOMPARE(shortcuts->activeLimit(), 20);
 
         QSignalSpy finished(shortcuts, &kivi::ui::ShortcutsModel::requestFinished);
         const int first = shortcuts->createShortcut(QStringLiteral("say"), QStringLiteral("text"),
-                                                    QStringLiteral("note"));
-        QCOMPARE(client.requests.last().command, QStringLiteral("shortcuts_create"));
-        QCOMPARE(client.requests.last().params.value(QStringLiteral("trigger")).toString(), QStringLiteral("say"));
-        QCOMPARE(client.requests.last().params.value(QStringLiteral("replacement")).toString(),
+                                                   QStringLiteral("note"));
+        QTRY_COMPARE(service.count(QStringLiteral("shortcuts_create")), 1);
+        QCOMPARE(service.lastParams(QStringLiteral("shortcuts_create")).value(QStringLiteral("trigger")).toString(),
+                 QStringLiteral("say"));
+        QCOMPARE(service.lastParams(QStringLiteral("shortcuts_create")).value(QStringLiteral("replacement")).toString(),
                  QStringLiteral("text"));
-        QCOMPARE(client.requests.last().params.value(QStringLiteral("description")).toString(),
+        QCOMPARE(service.lastParams(QStringLiteral("shortcuts_create")).value(QStringLiteral("description")).toString(),
                  QStringLiteral("note"));
         QTRY_COMPARE(finished.count(), 1);
         QCOMPARE(finished.at(0).at(0).toInt(), first);
         QCOMPARE(finished.at(0).at(1).toBool(), true);
 
-        client.handler = [&](const QString &command, const QJsonObject &) {
-            FakeClient::Answer answer;
-            answer.hold = command == QLatin1String("shortcuts_update");
-            answer.ok = true;
-            return answer;
+        service.handler = [&](const QString &command, const QJsonObject &, Reply reply) {
+            if (command == QLatin1String("shortcuts_update")) {
+                service.hold(std::move(reply));
+                return true;
+            }
+            return replyOk(reply);
         };
         const int second = shortcuts->updateShortcut(QStringLiteral("item-1"), QStringLiteral("my sign off"),
-                                                     QStringLiteral("Regards"), QString());
-        QCOMPARE(client.requests.last().command, QStringLiteral("shortcuts_update"));
-        QCOMPARE(client.requests.last().params.value(QStringLiteral("itemId")).toString(),
-                 QStringLiteral("item-1"));
-        const int third = shortcuts->updateShortcut(QStringLiteral("item-1"), QStringLiteral("my sign off"),
                                                     QStringLiteral("Regards"), QString());
+        const int third = shortcuts->updateShortcut(QStringLiteral("item-1"), QStringLiteral("my sign off"),
+                                                   QStringLiteral("Regards"), QString());
         QVERIFY(second != third);
         QVERIFY(shortcuts->loading());
-        QCOMPARE(client.held.size(), 2);
-        client.releaseAll();
+        QTRY_COMPARE(service.count(QStringLiteral("shortcuts_update")), 2);
+        QCOMPARE(service.lastParams(QStringLiteral("shortcuts_update")).value(QStringLiteral("itemId")).toString(),
+                 QStringLiteral("item-1"));
+        QTRY_COMPARE(service.held.size(), 2);
+        service.releaseAll();
         QTRY_COMPARE(finished.count(), 3);
         QCOMPARE(finished.at(1).at(1).toBool(), true);
         QCOMPARE(finished.at(2).at(1).toBool(), true);
 
-        client.handler = [&](const QString &, const QJsonObject &) {
-            FakeClient::Answer answer;
-            answer.ok = false;
-            answer.error = QStringLiteral("trigger too long");
-            return answer;
+        service.handler = [&](const QString &, const QJsonObject &, Reply reply) {
+            return replyFail(reply, QStringLiteral("trigger too long"));
         };
-        shortcuts->updateShortcut(QStringLiteral("item-1"), QString(121, QLatin1Char('a')),
-                                  QStringLiteral("x"), QString());
+        shortcuts->updateShortcut(QStringLiteral("item-1"), QString(121, QLatin1Char('a')), QStringLiteral("x"),
+                                  QString());
         QTRY_VERIFY(!shortcuts->loading());
         QCOMPARE(shortcuts->error(), QStringLiteral("trigger too long"));
         QVERIFY(link->error().isEmpty());
 
         shortcuts->deleteShortcut(QStringLiteral("item-1"));
-        QCOMPARE(client.requests.last().command, QStringLiteral("shortcuts_delete"));
-        QCOMPARE(client.requests.last().params.value(QStringLiteral("itemId")).toString(),
+        QTRY_COMPARE(service.count(QStringLiteral("shortcuts_delete")), 1);
+        QCOMPARE(service.lastParams(QStringLiteral("shortcuts_delete")).value(QStringLiteral("itemId")).toString(),
                  QStringLiteral("item-1"));
         QTRY_VERIFY(!shortcuts->loading());
         QCOMPARE(shortcuts->error(), QStringLiteral("trigger too long"));
 
-        client.setConnected(false);
-        client.requests.clear();
+        service.closeServer();
+        QTRY_VERIFY_WITH_TIMEOUT(!service.client.connected(), 2000);
+        service.requests.clear();
         QCOMPARE(shortcuts->createShortcut(QStringLiteral("a"), QStringLiteral("b"), QString()), -1);
-        QVERIFY(client.requests.isEmpty());
+        QTest::qWait(50);
+        QVERIFY(service.requests.isEmpty());
         QCOMPARE(shortcuts->error(), QStringLiteral("Kivi is not running."));
     }
 
     void dictionaryAndMemoryModels() {
-        FakeClient client;
-        kivi::ui::Models models(&client);
+        Service service;
+        QVERIFY(service.ready);
+        kivi::ui::Models models(service.client);
         auto *dictionary = models.dictionaryModel();
         auto *memory = models.memoryModel();
         auto *link = models.serviceLink();
 
         dictionary->refresh();
-        QVERIFY(client.requests.isEmpty());
+        QTest::qWait(50);
+        QVERIFY(service.requests.isEmpty());
         QVERIFY(dictionary->terms().isEmpty());
-        client.emitEvent(QStringLiteral("state"), state(true));
-        client.emitEvent(QStringLiteral("memory"),
-                         QJsonObject{{QStringLiteral("forest"), sampleForest()},
-                                     {QStringLiteral("loaded"), true},
-                                     {QStringLiteral("loading"), false},
-                                     {QStringLiteral("error"), QString()}});
-        QCOMPARE(dictionary->terms().size(), 1);
+        service.publish(QStringLiteral("state"), state(true));
+        service.publish(QStringLiteral("memory"),
+                        QJsonObject{{QStringLiteral("forest"), sampleForest()},
+                                    {QStringLiteral("loaded"), true},
+                                    {QStringLiteral("loading"), false},
+                                    {QStringLiteral("error"), QString()}});
+        QTRY_COMPARE(dictionary->terms().size(), 1);
         QVERIFY(dictionary->loaded());
         QVERIFY(!dictionary->loading());
         QCOMPARE(dictionary->terms().first().toMap().value(QStringLiteral("canonicalWords")).toString(),
@@ -545,19 +560,18 @@ private slots:
         QCOMPARE(memory->tombstones().first().toMap().value(QStringLiteral("canonicalWords")).toString(),
                  QStringLiteral("Old Name"));
 
-        client.requests.clear();
+        service.requests.clear();
         dictionary->refresh();
-        QCOMPARE(client.requests.last().command, QStringLiteral("memory_get"));
         memory->refresh();
-        QCOMPARE(client.requests.last().command, QStringLiteral("memory_get"));
+        QTRY_COMPARE(service.count(QStringLiteral("memory_get")), 2);
 
         QSignalSpy finished(dictionary, &kivi::ui::DictionaryModel::requestFinished);
         const int ticket = dictionary->createTerm(QStringLiteral("Quorvyn"), QStringLiteral("name"),
                                                   QStringLiteral("people"), QStringLiteral("Corvin"));
-        QCOMPARE(client.requests.last().command, QStringLiteral("memory_create"));
-        QCOMPARE(client.requests.last().params.value(QStringLiteral("canonicalWords")).toString(),
+        QTRY_COMPARE(service.count(QStringLiteral("memory_create")), 1);
+        QCOMPARE(service.lastParams(QStringLiteral("memory_create")).value(QStringLiteral("canonicalWords")).toString(),
                  QStringLiteral("Quorvyn"));
-        QCOMPARE(client.requests.last().params.value(QStringLiteral("heardForm")).toString(),
+        QCOMPARE(service.lastParams(QStringLiteral("memory_create")).value(QStringLiteral("heardForm")).toString(),
                  QStringLiteral("Corvin"));
         QTRY_COMPARE(finished.count(), 1);
         QCOMPARE(finished.at(0).at(0).toInt(), ticket);
@@ -565,44 +579,50 @@ private slots:
 
         dictionary->updateTerm(QStringLiteral("m1"), QStringLiteral("Kivi"), QStringLiteral("App"),
                                QStringLiteral("other"));
-        QCOMPARE(client.requests.last().command, QStringLiteral("memory_update"));
-        QCOMPARE(client.requests.last().params.value(QStringLiteral("itemId")).toString(), QStringLiteral("m1"));
+        QTRY_COMPARE(service.count(QStringLiteral("memory_update")), 1);
+        QCOMPARE(service.lastParams(QStringLiteral("memory_update")).value(QStringLiteral("itemId")).toString(),
+                 QStringLiteral("m1"));
         QTRY_COMPARE(finished.count(), 2);
         dictionary->deleteTerm(QStringLiteral("m1"));
-        QCOMPARE(client.requests.last().command, QStringLiteral("memory_delete"));
-        QCOMPARE(client.requests.last().params.value(QStringLiteral("itemId")).toString(), QStringLiteral("m1"));
+        QTRY_COMPARE(service.count(QStringLiteral("memory_delete")), 1);
+        QCOMPARE(service.lastParams(QStringLiteral("memory_delete")).value(QStringLiteral("itemId")).toString(),
+                 QStringLiteral("m1"));
         dictionary->addAlias(QStringLiteral("m1"), QStringLiteral("keevee"));
-        QCOMPARE(client.requests.last().command, QStringLiteral("memory_add_alias"));
-        QCOMPARE(client.requests.last().params.value(QStringLiteral("ownerId")).toString(), QStringLiteral("m1"));
-        QCOMPARE(client.requests.last().params.value(QStringLiteral("heardForm")).toString(),
+        QTRY_COMPARE(service.count(QStringLiteral("memory_add_alias")), 1);
+        QCOMPARE(service.lastParams(QStringLiteral("memory_add_alias")).value(QStringLiteral("ownerId")).toString(),
+                 QStringLiteral("m1"));
+        QCOMPARE(service.lastParams(QStringLiteral("memory_add_alias")).value(QStringLiteral("heardForm")).toString(),
                  QStringLiteral("keevee"));
         QTRY_VERIFY(finished.count() >= 3);
         dictionary->removeAlias(QStringLiteral("a1"));
-        QCOMPARE(client.requests.last().command, QStringLiteral("memory_delete_alias"));
-        QCOMPARE(client.requests.last().params.value(QStringLiteral("itemId")).toString(), QStringLiteral("a1"));
+        QTRY_COMPARE(service.count(QStringLiteral("memory_delete_alias")), 1);
+        QCOMPARE(service.lastParams(QStringLiteral("memory_delete_alias")).value(QStringLiteral("itemId")).toString(),
+                 QStringLiteral("a1"));
 
         memory->setLearning(QStringLiteral("m1"), false);
-        QCOMPARE(client.requests.last().command, QStringLiteral("memory_set_learning"));
-        QCOMPARE(client.requests.last().params.value(QStringLiteral("itemId")).toString(), QStringLiteral("m1"));
-        QCOMPARE(client.requests.last().params.value(QStringLiteral("learningEnabled")).toBool(), false);
+        QTRY_COMPARE(service.count(QStringLiteral("memory_set_learning")), 1);
+        QCOMPARE(service.lastParams(QStringLiteral("memory_set_learning")).value(QStringLiteral("itemId")).toString(),
+                 QStringLiteral("m1"));
+        QCOMPARE(service.lastParams(QStringLiteral("memory_set_learning")).value(QStringLiteral("learningEnabled")).toBool(),
+                 false);
         memory->restore(QStringLiteral("t1"));
-        QCOMPARE(client.requests.last().command, QStringLiteral("memory_restore"));
-        QCOMPARE(client.requests.last().params.value(QStringLiteral("itemId")).toString(), QStringLiteral("t1"));
+        QTRY_COMPARE(service.count(QStringLiteral("memory_restore")), 1);
+        QCOMPARE(service.lastParams(QStringLiteral("memory_restore")).value(QStringLiteral("itemId")).toString(),
+                 QStringLiteral("t1"));
         memory->forget(QStringLiteral("m1"));
-        QCOMPARE(client.requests.last().command, QStringLiteral("memory_delete"));
-        QCOMPARE(client.requests.last().params.value(QStringLiteral("itemId")).toString(), QStringLiteral("m1"));
+        QTRY_COMPARE(service.count(QStringLiteral("memory_delete")), 2);
+        QCOMPARE(service.lastParams(QStringLiteral("memory_delete")).value(QStringLiteral("itemId")).toString(),
+                 QStringLiteral("m1"));
 
-        client.handler = [&](const QString &, const QJsonObject &) {
-            FakeClient::Answer answer;
-            answer.ok = false;
-            answer.error = QStringLiteral("Add a word or name first.");
-            return answer;
+        service.handler = [&](const QString &, const QJsonObject &, Reply reply) {
+            return replyFail(reply, QStringLiteral("Add a word or name first."));
         };
         dictionary->updateTerm(QStringLiteral("m1"), QString(), QString(), QStringLiteral("other"));
         QTRY_COMPARE(dictionary->error(), QStringLiteral("Add a word or name first."));
         QVERIFY(link->error().isEmpty());
 
-        client.emitEvent(QStringLiteral("state"), state(false));
+        service.publish(QStringLiteral("state"), state(false));
+        QTRY_VERIFY(!models.accountModel()->signedIn());
         dictionary->refresh();
         QVERIFY(dictionary->terms().isEmpty());
         QVERIFY(!dictionary->loaded());
@@ -612,23 +632,25 @@ private slots:
     }
 
     void stylesModelSnapshotAndRules() {
-        FakeClient client;
-        kivi::ui::Models models(&client);
+        Service service;
+        QVERIFY(service.ready);
+        kivi::ui::Models models(service.client);
         auto *styles = models.stylesModel();
         auto *link = models.serviceLink();
 
         styles->refresh();
-        QVERIFY(client.requests.isEmpty());
+        QTest::qWait(50);
+        QVERIFY(service.requests.isEmpty());
         QVERIFY(!styles->loaded());
-        client.emitEvent(QStringLiteral("state"), state(true));
-        client.emitEvent(QStringLiteral("styles"),
-                         QJsonObject{{QStringLiteral("snapshot"), sampleSnapshot()},
-                                     {QStringLiteral("loaded"), true},
-                                     {QStringLiteral("loading"), false},
-                                     {QStringLiteral("error"), QString()},
-                                     {QStringLiteral("undoResetBundleId"), QStringLiteral("firefox")},
-                                     {QStringLiteral("undoResetAvailable"), true}});
-        QVERIFY(styles->loaded());
+        service.publish(QStringLiteral("state"), state(true));
+        service.publish(QStringLiteral("styles"),
+                        QJsonObject{{QStringLiteral("snapshot"), sampleSnapshot()},
+                                    {QStringLiteral("loaded"), true},
+                                    {QStringLiteral("loading"), false},
+                                    {QStringLiteral("error"), QString()},
+                                    {QStringLiteral("undoResetBundleId"), QStringLiteral("firefox")},
+                                    {QStringLiteral("undoResetAvailable"), true}});
+        QTRY_VERIFY(styles->loaded());
         QVERIFY(!styles->romanize());
         QCOMPARE(styles->personas().size(), 2);
         QCOMPARE(styles->apps().size(), 2);
@@ -637,39 +659,45 @@ private slots:
         QCOMPARE(styles->undoResetBundleId(), QStringLiteral("firefox"));
         QVERIFY(styles->undoResetAvailable());
 
-        client.requests.clear();
+        service.requests.clear();
         styles->refresh();
-        QCOMPARE(client.requests.last().command, QStringLiteral("styles_get"));
+        QTRY_COMPARE(service.count(QStringLiteral("styles_get")), 1);
         QVERIFY(styles->loading());
 
         styles->setRomanize(false);
-        QCOMPARE(client.requests.last().command, QStringLiteral("styles_set_romanize"));
-        QCOMPARE(client.requests.last().params.value(QStringLiteral("enabled")).toBool(), false);
+        QTRY_COMPARE(service.count(QStringLiteral("styles_set_romanize")), 1);
+        QCOMPARE(service.lastParams(QStringLiteral("styles_set_romanize")).value(QStringLiteral("enabled")).toBool(),
+                 false);
         styles->setPersonaCard(QStringLiteral("work"), QStringLiteral("formal"));
-        QCOMPARE(client.requests.last().command, QStringLiteral("styles_set_persona_card"));
-        QCOMPARE(client.requests.last().params.value(QStringLiteral("slug")).toString(), QStringLiteral("work"));
-        QCOMPARE(client.requests.last().params.value(QStringLiteral("card")).toString(), QStringLiteral("formal"));
+        QTRY_COMPARE(service.count(QStringLiteral("styles_set_persona_card")), 1);
+        QCOMPARE(service.lastParams(QStringLiteral("styles_set_persona_card")).value(QStringLiteral("slug")).toString(),
+                 QStringLiteral("work"));
+        QCOMPARE(service.lastParams(QStringLiteral("styles_set_persona_card")).value(QStringLiteral("card")).toString(),
+                 QStringLiteral("formal"));
         styles->assignApp(QStringLiteral("slack"), QStringLiteral("work"), QStringLiteral("global"));
-        QCOMPARE(client.requests.last().command, QStringLiteral("styles_assign_app"));
-        QCOMPARE(client.requests.last().params.value(QStringLiteral("expectedPersonaSlug")).toString(),
+        QTRY_COMPARE(service.count(QStringLiteral("styles_assign_app")), 1);
+        QCOMPARE(service.lastParams(QStringLiteral("styles_assign_app"))
+                     .value(QStringLiteral("expectedPersonaSlug"))
+                     .toString(),
                  QStringLiteral("global"));
         styles->setAppTone(QStringLiteral("slack"), QStringLiteral(" Work "), QStringLiteral("FORMAL"));
-        QCOMPARE(client.requests.last().command, QStringLiteral("styles_set_app_tone"));
-        QCOMPARE(client.requests.last().params.value(QStringLiteral("personaSlug")).toString(),
+        QTRY_COMPARE(service.count(QStringLiteral("styles_set_app_tone")), 1);
+        QCOMPARE(service.lastParams(QStringLiteral("styles_set_app_tone")).value(QStringLiteral("personaSlug")).toString(),
                  QStringLiteral("Work"));
-        QCOMPARE(client.requests.last().params.value(QStringLiteral("card")).toString(), QStringLiteral("formal"));
+        QCOMPARE(service.lastParams(QStringLiteral("styles_set_app_tone")).value(QStringLiteral("card")).toString(),
+                 QStringLiteral("formal"));
         styles->resetApp(QStringLiteral("slack"));
-        QCOMPARE(client.requests.last().command, QStringLiteral("styles_reset_app"));
+        QTRY_COMPARE(service.count(QStringLiteral("styles_reset_app")), 1);
         styles->undoAppReset(QStringLiteral("slack"));
-        QCOMPARE(client.requests.last().command, QStringLiteral("styles_undo_app_reset"));
+        QTRY_COMPARE(service.count(QStringLiteral("styles_undo_app_reset")), 1);
         styles->applyAppToStyle(QStringLiteral("slack"));
-        QCOMPARE(client.requests.last().command, QStringLiteral("styles_apply_app_to_style"));
-        QCOMPARE(client.requests.last().params.value(QStringLiteral("bundleId")).toString(),
+        QTRY_COMPARE(service.count(QStringLiteral("styles_apply_app_to_style")), 1);
+        QCOMPARE(service.lastParams(QStringLiteral("styles_apply_app_to_style")).value(QStringLiteral("bundleId")).toString(),
                  QStringLiteral("slack"));
 
         styles->addScopedRule(QStringLiteral("everywhere"), QString(), QStringLiteral("  Be brief  "));
-        QCOMPARE(client.requests.last().command, QStringLiteral("styles_save_rules"));
-        QJsonObject params = client.requests.last().params;
+        QTRY_COMPARE(service.count(QStringLiteral("styles_save_rules")), 1);
+        QJsonObject params = service.lastParams(QStringLiteral("styles_save_rules"));
         QCOMPARE(params.value(QStringLiteral("scope")).toString(), QStringLiteral("everywhere"));
         QCOMPARE(params.value(QStringLiteral("baseRevision")).toInt(), 2);
         QCOMPARE(params.value(QStringLiteral("rules")).toArray().size(), 2);
@@ -679,28 +707,28 @@ private slots:
                  QStringLiteral("Be brief"));
 
         styles->removeScopedRule(QStringLiteral("everywhere"), QString(), QStringLiteral("e1"));
-        QCOMPARE(client.requests.last().command, QStringLiteral("styles_save_rules"));
-        params = client.requests.last().params;
+        QTRY_COMPARE(service.count(QStringLiteral("styles_save_rules")), 2);
+        params = service.lastParams(QStringLiteral("styles_save_rules"));
         QCOMPARE(params.value(QStringLiteral("rules")).toArray().size(), 0);
 
         styles->addScopedRule(QStringLiteral("persona"), QStringLiteral("work"), QStringLiteral("Rule"));
-        QCOMPARE(client.requests.last().command, QStringLiteral("styles_save_rules"));
-        params = client.requests.last().params;
+        QTRY_COMPARE(service.count(QStringLiteral("styles_save_rules")), 3);
+        params = service.lastParams(QStringLiteral("styles_save_rules"));
         QCOMPARE(params.value(QStringLiteral("scope")).toString(), QStringLiteral("persona"));
         QCOMPARE(params.value(QStringLiteral("scopePersonaSlug")).toString(), QStringLiteral("work"));
         QCOMPARE(params.value(QStringLiteral("baseRevision")).toInt(), 1);
 
         styles->addScopedRule(QStringLiteral("app"), QStringLiteral("slack"), QStringLiteral("App rule"));
-        QCOMPARE(client.requests.last().command, QStringLiteral("styles_save_rules"));
-        params = client.requests.last().params;
+        QTRY_COMPARE(service.count(QStringLiteral("styles_save_rules")), 4);
+        params = service.lastParams(QStringLiteral("styles_save_rules"));
         QCOMPARE(params.value(QStringLiteral("scope")).toString(), QStringLiteral("app"));
         QCOMPARE(params.value(QStringLiteral("scopeBundleId")).toString(), QStringLiteral("slack"));
         QCOMPARE(params.value(QStringLiteral("baseRevision")).toInt(), 4);
         QCOMPARE(params.value(QStringLiteral("rules")).toArray().size(), 2);
 
         styles->setInheritedRule(QStringLiteral("slack"), QStringLiteral("s1"), false);
-        QCOMPARE(client.requests.last().command, QStringLiteral("styles_save_rules"));
-        params = client.requests.last().params;
+        QTRY_COMPARE(service.count(QStringLiteral("styles_save_rules")), 5);
+        params = service.lastParams(QStringLiteral("styles_save_rules"));
         QCOMPARE(params.value(QStringLiteral("scope")).toString(), QStringLiteral("app"));
         QJsonArray excluded = params.value(QStringLiteral("excludedRuleIds")).toArray();
         QCOMPARE(excluded.size(), 2);
@@ -708,15 +736,12 @@ private slots:
         QVERIFY(excluded.contains(QStringLiteral("s1")));
 
         styles->setInheritedRule(QStringLiteral("slack"), QStringLiteral("e1"), true);
-        QCOMPARE(client.requests.last().command, QStringLiteral("styles_save_rules"));
-        excluded = client.requests.last().params.value(QStringLiteral("excludedRuleIds")).toArray();
+        QTRY_COMPARE(service.count(QStringLiteral("styles_save_rules")), 6);
+        excluded = service.lastParams(QStringLiteral("styles_save_rules")).value(QStringLiteral("excludedRuleIds")).toArray();
         QCOMPARE(excluded.size(), 0);
 
-        client.handler = [&](const QString &, const QJsonObject &) {
-            FakeClient::Answer answer;
-            answer.ok = false;
-            answer.error = QStringLiteral("Style request failed.");
-            return answer;
+        service.handler = [&](const QString &, const QJsonObject &, Reply reply) {
+            return replyFail(reply, QStringLiteral("Style request failed."));
         };
         styles->resetApp(QStringLiteral("slack"));
         QTRY_COMPARE(styles->error(), QStringLiteral("Style request failed."));
@@ -724,18 +749,22 @@ private slots:
     }
 
     void privacyModelStateAndMutations() {
-        FakeClient client;
-        kivi::ui::Models models(&client);
+        Service service;
+        QVERIFY(service.ready);
+        kivi::ui::Models models(service.client);
         auto *privacy = models.privacyModel();
         auto *link = models.serviceLink();
-        client.setConnected(false);
+        service.closeServer();
+        QTRY_VERIFY_WITH_TIMEOUT(!service.client.connected(), 2000);
 
         privacy->refresh();
         QCOMPARE(privacy->error(), QStringLiteral("Kivi is not running."));
-        client.setConnected(true);
-        client.emitEvent(QStringLiteral("state"), state(true));
+        QVERIFY(service.listen());
+        QTRY_VERIFY_WITH_TIMEOUT(service.client.connected(), 2500);
+        service.publish(QStringLiteral("state"), state(true));
+        QTRY_VERIFY(models.accountModel()->signedIn());
         privacy->refresh();
-        QCOMPARE(client.requests.last().command, QStringLiteral("privacy_get"));
+        QTRY_COMPARE(service.count(QStringLiteral("privacy_get")), 1);
 
         const QJsonObject privacyState{
             {QStringLiteral("privacyMode"), true},
@@ -750,16 +779,16 @@ private slots:
             {QStringLiteral("orgName"), QStringLiteral("Team")},
             {QStringLiteral("pendingDeletion"), QJsonObject{{QStringLiteral("id"), QStringLiteral("d1")},
                                                             {QStringLiteral("purgeAt"), QStringLiteral("2020-01-01")}}},
-            {QStringLiteral("latestCompletedDeletion"), QJsonObject{{QStringLiteral("completedAt"),
-                                                                     QStringLiteral("2019-01-01")}}},
+            {QStringLiteral("latestCompletedDeletion"),
+             QJsonObject{{QStringLiteral("completedAt"), QStringLiteral("2019-01-01")}}},
         };
-        client.emitEvent(QStringLiteral("privacy"),
-                         QJsonObject{{QStringLiteral("state"), privacyState},
-                                     {QStringLiteral("loaded"), true},
-                                     {QStringLiteral("loading"), false},
-                                     {QStringLiteral("error"), QString()},
-                                     {QStringLiteral("localWarning"), QStringLiteral("warning")}});
-        QVERIFY(privacy->loaded());
+        service.publish(QStringLiteral("privacy"),
+                        QJsonObject{{QStringLiteral("state"), privacyState},
+                                    {QStringLiteral("loaded"), true},
+                                    {QStringLiteral("loading"), false},
+                                    {QStringLiteral("error"), QString()},
+                                    {QStringLiteral("localWarning"), QStringLiteral("warning")}});
+        QTRY_VERIFY(privacy->loaded());
         QVERIFY(privacy->mode());
         QVERIFY(privacy->dataRetentionEnabled());
         QVERIFY(privacy->enforcedByOrg());
@@ -772,37 +801,38 @@ private slots:
         QCOMPARE(privacy->latestCompletedDeletionAt(), QStringLiteral("2019-01-01"));
         QCOMPARE(privacy->localWarning(), QStringLiteral("warning"));
 
-        client.requests.clear();
         privacy->setDataRetention(false);
         QVERIFY(!privacy->dataRetentionEnabled());
-        QCOMPARE(client.requests.last().command, QStringLiteral("privacy_set_retention"));
-        QCOMPARE(client.requests.last().params.value(QStringLiteral("enabled")).toBool(), false);
+        QTRY_COMPARE(service.count(QStringLiteral("privacy_set_retention")), 1);
+        QCOMPARE(service.lastParams(QStringLiteral("privacy_set_retention")).value(QStringLiteral("enabled")).toBool(),
+                 false);
         privacy->setOrgTrainingOptOut(true);
         QVERIFY(privacy->orgTrainingOptOut());
         QVERIFY(privacy->zdrActive());
-        QCOMPARE(client.requests.last().command, QStringLiteral("privacy_set_org_policy"));
-        QCOMPARE(client.requests.last().params.value(QStringLiteral("privacyMode")).toBool(), true);
+        QTRY_COMPARE(service.count(QStringLiteral("privacy_set_org_policy")), 1);
+        QCOMPARE(service.lastParams(QStringLiteral("privacy_set_org_policy")).value(QStringLiteral("privacyMode")).toBool(),
+                 true);
         privacy->setOrgEnforceZdr(true);
         QVERIFY(privacy->orgEnforceZdr());
         QVERIFY(privacy->zdrActive());
         QVERIFY(!privacy->dataRetentionEnabled());
-        QCOMPARE(client.requests.last().params.value(QStringLiteral("enforceZdr")).toBool(), true);
+        QTRY_COMPARE(service.count(QStringLiteral("privacy_set_org_policy")), 2);
+        QCOMPARE(service.lastParams(QStringLiteral("privacy_set_org_policy")).value(QStringLiteral("enforceZdr")).toBool(),
+                 true);
         privacy->scheduleDeletion();
-        QCOMPARE(client.requests.last().command, QStringLiteral("privacy_schedule_deletion"));
+        QTRY_COMPARE(service.count(QStringLiteral("privacy_schedule_deletion")), 1);
         privacy->cancelDeletion();
-        QCOMPARE(client.requests.last().command, QStringLiteral("privacy_cancel_deletion"));
+        QTRY_COMPARE(service.count(QStringLiteral("privacy_cancel_deletion")), 1);
 
-        client.handler = [&](const QString &, const QJsonObject &) {
-            FakeClient::Answer answer;
-            answer.ok = false;
-            answer.error = QStringLiteral("Privacy request failed.");
-            return answer;
+        service.handler = [&](const QString &, const QJsonObject &, Reply reply) {
+            return replyFail(reply, QStringLiteral("Privacy request failed."));
         };
         privacy->cancelDeletion();
         QTRY_COMPARE(privacy->error(), QStringLiteral("Privacy request failed."));
         QVERIFY(link->error().isEmpty());
 
-        client.emitEvent(QStringLiteral("state"), state(false));
+        service.publish(QStringLiteral("state"), state(false));
+        QTRY_VERIFY(!models.accountModel()->signedIn());
         privacy->refresh();
         QVERIFY(!privacy->loaded());
         QVERIFY(!privacy->loading());
@@ -810,64 +840,66 @@ private slots:
     }
 
     void usageModelEventsAndRefresh() {
-        FakeClient client;
-        kivi::ui::Models models(&client);
+        Service service;
+        QVERIFY(service.ready);
+        kivi::ui::Models models(service.client);
         auto *usage = models.usageModel();
-        client.setConnected(false);
+        service.closeServer();
+        QTRY_VERIFY_WITH_TIMEOUT(!service.client.connected(), 2000);
 
         usage->refresh();
         QCOMPARE(usage->planUsage().value(QStringLiteral("error")).toString(), QStringLiteral("Kivi is not running."));
-        client.setConnected(true);
+        QVERIFY(service.listen());
+        QTRY_VERIFY_WITH_TIMEOUT(service.client.connected(), 2500);
         usage->refresh();
         QVERIFY(usage->planUsage().isEmpty());
 
-        client.emitEvent(QStringLiteral("state"), state(true));
-        client.requests.clear();
-        client.handler = [&](const QString &command, const QJsonObject &) {
-            FakeClient::Answer answer;
+        service.publish(QStringLiteral("state"), state(true));
+        QTRY_VERIFY(models.accountModel()->signedIn());
+        service.requests.clear();
+        service.handler = [&](const QString &command, const QJsonObject &, Reply reply) {
             if (command == QLatin1String("usage_get"))
-                answer.result = QJsonObject{{QStringLiteral("loaded"), true},
-                                            {QStringLiteral("loading"), false},
-                                            {QStringLiteral("plan"), QStringLiteral("pro")}};
-            return answer;
+                return replyOk(reply, QJsonObject{{QStringLiteral("loaded"), true},
+                                                   {QStringLiteral("loading"), false},
+                                                   {QStringLiteral("plan"), QStringLiteral("pro")}});
+            return replyOk(reply);
         };
         usage->refresh();
-        QCOMPARE(client.requests.last().command, QStringLiteral("usage_get"));
-        QCOMPARE(client.requests.last().params.value(QStringLiteral("retry")).toBool(), false);
+        QTRY_COMPARE(service.count(QStringLiteral("usage_get")), 1);
+        QCOMPARE(service.lastParams(QStringLiteral("usage_get")).value(QStringLiteral("retry")).toBool(), false);
         QTRY_VERIFY(usage->planUsage().value(QStringLiteral("loaded")).toBool());
         QCOMPARE(usage->planUsage().value(QStringLiteral("plan")).toString(), QStringLiteral("pro"));
 
-        client.emitEvent(QStringLiteral("usage"),
-                         QJsonObject{{QStringLiteral("event"), QStringLiteral("usage")},
-                                     {QStringLiteral("loaded"), true},
-                                     {QStringLiteral("usageText"), QStringLiteral("12 words")}});
-        QCOMPARE(usage->planUsage().value(QStringLiteral("usageText")).toString(), QStringLiteral("12 words"));
+        service.publish(QStringLiteral("usage"),
+                        QJsonObject{{QStringLiteral("event"), QStringLiteral("usage")},
+                                    {QStringLiteral("loaded"), true},
+                                    {QStringLiteral("usageText"), QStringLiteral("12 words")}});
+        QTRY_COMPARE(usage->planUsage().value(QStringLiteral("usageText")).toString(), QStringLiteral("12 words"));
         QVERIFY(!usage->planUsage().contains(QStringLiteral("event")));
 
-        client.handler = [&](const QString &, const QJsonObject &) {
-            FakeClient::Answer answer;
-            answer.ok = false;
-            answer.error = QStringLiteral("Could not load usage.");
-            return answer;
+        service.handler = [&](const QString &, const QJsonObject &, Reply reply) {
+            return replyFail(reply, QStringLiteral("Could not load usage."));
         };
         usage->refresh();
         QTRY_VERIFY(!usage->planUsage().value(QStringLiteral("loading")).toBool());
-        QCOMPARE(usage->planUsage().value(QStringLiteral("error")).toString(),
-                 QStringLiteral("Could not load usage."));
+        QCOMPARE(usage->planUsage().value(QStringLiteral("error")).toString(), QStringLiteral("Could not load usage."));
     }
 
     void clipboardModelEventsAndMutations() {
-        FakeClient client;
-        kivi::ui::Models models(&client);
+        Service service;
+        QVERIFY(service.ready);
+        kivi::ui::Models models(service.client);
         auto *clipboard = models.clipboardModel();
 
         clipboard->refresh();
-        QVERIFY(client.requests.isEmpty());
+        QTest::qWait(50);
+        QVERIFY(service.requests.isEmpty());
         QVERIFY(clipboard->rows().isEmpty());
-        client.emitEvent(QStringLiteral("state"), state(true));
-        client.requests.clear();
+        service.publish(QStringLiteral("state"), state(true));
+        QTRY_VERIFY(models.accountModel()->signedIn());
+        service.requests.clear();
         clipboard->refresh();
-        QCOMPARE(client.requests.last().command, QStringLiteral("clipboard_get"));
+        QTRY_COMPARE(service.count(QStringLiteral("clipboard_get")), 1);
         QVERIFY(clipboard->loading());
 
         const QJsonObject rows{
@@ -880,11 +912,7 @@ private slots:
             {QStringLiteral("error"), QString()},
             {QStringLiteral("loading"), false},
         };
-        client.handler = [&](const QString &, const QJsonObject &) {
-            FakeClient::Answer answer;
-            answer.result = rows;
-            return answer;
-        };
+        service.handler = [&](const QString &, const QJsonObject &, Reply reply) { return replyOk(reply, rows); };
         clipboard->refresh();
         QTRY_COMPARE(clipboard->rows().size(), 1);
         QCOMPARE(clipboard->count(), 1);
@@ -893,36 +921,67 @@ private slots:
         QVERIFY(!clipboard->loading());
 
         clipboard->copyText(QStringLiteral("copy me"));
-        QCOMPARE(client.requests.last().command, QStringLiteral("clipboard_copy"));
-        QCOMPARE(client.requests.last().params.value(QStringLiteral("text")).toString(), QStringLiteral("copy me"));
-        QCOMPARE(client.requests.last().params.value(QStringLiteral("source")).toString(), QStringLiteral("kivi"));
+        QTRY_COMPARE(service.count(QStringLiteral("clipboard_copy")), 1);
+        QCOMPARE(service.lastParams(QStringLiteral("clipboard_copy")).value(QStringLiteral("text")).toString(),
+                 QStringLiteral("copy me"));
+        QCOMPARE(service.lastParams(QStringLiteral("clipboard_copy")).value(QStringLiteral("source")).toString(),
+                 QStringLiteral("kivi"));
         clipboard->copyClip(QStringLiteral("row text"));
-        QCOMPARE(client.requests.last().command, QStringLiteral("clipboard_copy"));
-        QCOMPARE(client.requests.last().params.value(QStringLiteral("text")).toString(), QStringLiteral("row text"));
-        QVERIFY(!client.requests.last().params.contains(QStringLiteral("source")));
+        QTRY_COMPARE(service.count(QStringLiteral("clipboard_copy")), 2);
+        QCOMPARE(service.lastParams(QStringLiteral("clipboard_copy")).value(QStringLiteral("text")).toString(),
+                 QStringLiteral("row text"));
+        QVERIFY(!service.lastParams(QStringLiteral("clipboard_copy")).contains(QStringLiteral("source")));
 
         clipboard->remove(QStringLiteral("hello"));
-        QCOMPARE(client.requests.last().command, QStringLiteral("clipboard_remove"));
-        QCOMPARE(client.requests.last().params.value(QStringLiteral("text")).toString(), QStringLiteral("hello"));
+        QTRY_COMPARE(service.count(QStringLiteral("clipboard_remove")), 1);
+        QCOMPARE(service.lastParams(QStringLiteral("clipboard_remove")).value(QStringLiteral("text")).toString(),
+                 QStringLiteral("hello"));
         clipboard->clear();
-        QCOMPARE(client.requests.last().command, QStringLiteral("clipboard_clear"));
+        QTRY_COMPARE(service.count(QStringLiteral("clipboard_clear")), 1);
 
-        client.emitEvent(QStringLiteral("clipboard"), rows);
-        QCOMPARE(clipboard->rows().size(), 1);
+        service.publish(QStringLiteral("clipboard"), rows);
+        QTRY_COMPARE(clipboard->rows().size(), 1);
 
-        client.setConnected(false);
+        service.closeServer();
+        QTRY_VERIFY_WITH_TIMEOUT(!service.client.connected(), 2000);
         clipboard->copyText(QStringLiteral("offline"));
         QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("offline"));
         clipboard->remove(QStringLiteral("x"));
         QCOMPARE(clipboard->error(), QStringLiteral("Kivi is not running."));
 
-        client.setConnected(true);
-        client.emitEvent(QStringLiteral("state"), state(false));
+        QVERIFY(service.listen());
+        QTRY_VERIFY_WITH_TIMEOUT(service.client.connected(), 2500);
+        service.publish(QStringLiteral("state"), state(false));
+        QTRY_VERIFY(!models.accountModel()->signedIn());
         clipboard->refresh();
         QVERIFY(clipboard->rows().isEmpty());
         QVERIFY(clipboard->owner().isEmpty());
         clipboard->remove(QStringLiteral("x"));
         QCOMPARE(clipboard->error(), QStringLiteral("Sign in to manage clipboard history."));
+    }
+
+    void appearanceCallbackFiresWhenAppearanceChanges() {
+        Service service;
+        QVERIFY(service.ready);
+        QQmlEngine engine;
+        QStringList seen;
+        kivi::ui::addViewModels(service.client, *engine.rootContext(), [&](const QString &appearance) {
+            seen.append(appearance);
+        });
+        QCOMPARE(seen, QStringList{QStringLiteral("system")});
+
+        service.publish(QStringLiteral("state"),
+                        QJsonObject{{QStringLiteral("settings"),
+                                     QJsonObject{{QStringLiteral("appearance"), QStringLiteral("dark")},
+                                                 {QStringLiteral("sounds"), false}}}});
+        QTRY_COMPARE(seen, QStringList({QStringLiteral("system"), QStringLiteral("dark")}));
+
+        service.publish(QStringLiteral("state"),
+                        QJsonObject{{QStringLiteral("settings"),
+                                     QJsonObject{{QStringLiteral("appearance"), QStringLiteral("dark")},
+                                                 {QStringLiteral("languageHint"), QStringLiteral("en")}}}});
+        QTest::qWait(50);
+        QCOMPARE(seen, QStringList({QStringLiteral("system"), QStringLiteral("dark")}));
     }
 };
 

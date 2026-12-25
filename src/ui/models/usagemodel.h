@@ -11,7 +11,7 @@ class UsageModel : public Model {
     Q_PROPERTY(QVariantMap planUsage READ planUsage NOTIFY changed)
 
 public:
-    explicit UsageModel(ServiceClient *client, QObject *parent = nullptr);
+    explicit UsageModel(kivi::ipc::Client &client, QObject *parent = nullptr);
 
     QVariantMap planUsage() const { return m_planUsage; }
 

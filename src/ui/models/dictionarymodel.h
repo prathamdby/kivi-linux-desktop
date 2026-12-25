@@ -14,7 +14,7 @@ class DictionaryModel : public Model {
     Q_PROPERTY(QString error READ error NOTIFY changed)
 
 public:
-    explicit DictionaryModel(ServiceClient *client, QObject *parent = nullptr);
+    explicit DictionaryModel(kivi::ipc::Client &client, QObject *parent = nullptr);
 
     QVariantList terms() const { return m_terms; }
     bool loading() const { return m_loading; }

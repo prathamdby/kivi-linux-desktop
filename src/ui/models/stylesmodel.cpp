@@ -8,8 +8,8 @@
 
 namespace kivi::ui {
 
-StylesModel::StylesModel(ServiceClient *client, QObject *parent) : Model(client, parent) {
-    connect(client, &ServiceClient::event, this, [this](const QString &topic, const QJsonObject &payload) {
+StylesModel::StylesModel(kivi::ipc::Client &client, QObject *parent) : Model(client, parent) {
+    connect(&client, &kivi::ipc::Client::event, this, [this](const QString &topic, const QJsonObject &payload) {
         if (topic == QLatin1String("styles"))
             applyEvent(unwrapEvent(payload));
     });
@@ -50,11 +50,11 @@ void StylesModel::refresh() {
     }
     m_loading = true;
     emit changed();
-    request(QStringLiteral("styles_get"), {}, [this](bool ok, const QJsonObject &, const QString &error) {
+    request(QStringLiteral("styles_get"), {}, [this](bool ok, const QJsonObject &, const Message &error) {
         if (ok)
             return;
         m_loading = false;
-        m_error = error;
+        m_error = error.raw;
         emit changed();
     });
 }
@@ -77,11 +77,11 @@ bool StylesModel::prepareMutation() {
 }
 
 void StylesModel::mutation(const QString &command, const QJsonObject &params) {
-    request(command, params, [this](bool ok, const QJsonObject &, const QString &error) {
+    request(command, params, [this](bool ok, const QJsonObject &, const Message &error) {
         if (ok)
             return;
         m_loading = false;
-        m_error = error;
+        m_error = error.raw;
         emit changed();
     });
 }

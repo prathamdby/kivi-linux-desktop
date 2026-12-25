@@ -4,10 +4,10 @@
 
 namespace kivi::ui {
 
-ServiceLink::ServiceLink(ServiceClient *client, QObject *parent) : Model(client, parent) {
+ServiceLink::ServiceLink(kivi::ipc::Client &client, QObject *parent) : Model(client, parent) {
     updateConnection();
-    connect(client, &ServiceClient::connectionChanged, this, [this] { updateConnection(); });
-    connect(client, &ServiceClient::event, this, [this](const QString &topic, const QJsonObject &payload) {
+    connect(&client, &kivi::ipc::Client::connectedChanged, this, [this] { updateConnection(); });
+    connect(&client, &kivi::ipc::Client::event, this, [this](const QString &topic, const QJsonObject &payload) {
         if (topic == QLatin1String("state"))
             applyStateError(stateFrom(payload));
     });
@@ -26,9 +26,9 @@ bool ServiceLink::outdated() const {
 }
 
 void ServiceLink::clearError() {
-    request(QStringLiteral("clear_error"), {}, [this](bool ok, const QJsonObject &, const QString &error) {
-        if (!ok && !error.isEmpty())
-            showError(error);
+    request(QStringLiteral("clear_error"), {}, [this](bool ok, const QJsonObject &, const Message &error) {
+        if (!ok && !error.raw.isEmpty())
+            showError(error.raw);
     });
 }
 
