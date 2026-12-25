@@ -63,7 +63,7 @@ public:
     virtual void start() = 0;
     virtual void stopCapture() = 0;
     // Ends the speech; what is on screen goes with it. Follows stopCapture().
-    virtual void finish(const ScreenContext &screen) = 0;
+    virtual void finish(const Kivi::ScreenContext &screen) = 0;
     virtual void cancel(const QString &reason) = 0;
     virtual QByteArray pcm() const = 0;
     virtual qint64 elapsedMs() const = 0;

@@ -40,7 +40,7 @@ struct Services {
 // Runs one take at a time and answers every command in every stage of it
 // (commands.h). Retries wait in line for the slot; the paste runs after the slot
 // is free.
-class Controller : public QObject, public TakePort {
+class Controller : public TakePort {
     Q_OBJECT
 
 public:
@@ -57,11 +57,6 @@ public:
     void recordingsDiscarded() override;
     void scopeChanged() override;
     void signedOut() override;
-
-signals:
-    void changed();
-    void level(double value);
-    void historyChanged();
 
 private:
     struct LastResult {

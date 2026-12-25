@@ -1,7 +1,6 @@
 #include "take/controller.h"
 
 #include "store/clipboard.h"
-#include "store/deletion.h"
 #include "store/history.h"
 #include "store/retainedaudio.h"
 #include "store/settings_store.h"
@@ -15,12 +14,12 @@ namespace kivi::take {
 
 namespace {
 
-const Message kSignInFirst{QT_TRANSLATE_NOOP("take", "Sign in with your Sarvam account first.")};
+const Message kSignInFirst{QT_TRANSLATE_NOOP("Kivi", "Sign in with your Sarvam account first.")};
 
 } // namespace
 
 Controller::Controller(Services services, QObject *parent)
-    : QObject(parent), m_services(std::move(services)),
+    : TakePort(parent), m_services(std::move(services)),
       m_retrySources(m_services.history, m_services.recordings, m_services.account), m_phase(phase()) {}
 
 Controller::~Controller() {
@@ -73,7 +72,7 @@ void Controller::run(const PendingCommand &pending) {
         startNextRetry();
         break;
     case Answer::RefuseBusy:
-        refuse(reply, {QT_TRANSLATE_NOOP("take", "finish dictating first")});
+        refuse(reply, {QT_TRANSLATE_NOOP("Kivi", "finish dictating first")});
         return;
     case Answer::QueueRetry:
         queueRetry(pending.takeId, reply);
@@ -105,9 +104,9 @@ void Controller::onSelection(const std::optional<FocusedWindow> &window, const S
     const EditRequest request = std::move(*m_preparing);
     m_preparing.reset();
     if (selection.sensitive) {
-        refuse(request.reply, {QT_TRANSLATE_NOOP("take", "Kivi doesn't edit passwords or sensitive fields.")});
+        refuse(request.reply, {QT_TRANSLATE_NOOP("Kivi", "Kivi doesn't edit passwords or sensitive fields.")});
     } else if (selection.text.trimmed().isEmpty()) {
-        refuse(request.reply, {QT_TRANSLATE_NOOP("take", "Select the text you want to edit first.")});
+        refuse(request.reply, {QT_TRANSLATE_NOOP("Kivi", "Select the text you want to edit first.")});
     } else {
         Spec spec = newSpec(Kind::Edit);
         spec.editTarget = window;
@@ -123,11 +122,11 @@ void Controller::onSelection(const std::optional<FocusedWindow> &window, const S
 
 void Controller::queueRetry(const QString &takeId, const Reply &reply) {
     if (!m_services.account.scope()) {
-        reply(false, {}, {QT_TRANSLATE_NOOP("take", "Sign in to retry a failed dictation.")});
+        reply(false, {}, {QT_TRANSLATE_NOOP("Kivi", "Sign in to retry a failed dictation.")});
         return;
     }
     if (takeId.isEmpty()) {
-        reply(false, {}, {QT_TRANSLATE_NOOP("take", "There is nothing to retry.")});
+        reply(false, {}, {QT_TRANSLATE_NOOP("Kivi", "There is nothing to retry.")});
         return;
     }
     const bool running = m_take && isRetry(m_take->spec().kind) && m_take->id() == takeId;
@@ -144,7 +143,7 @@ void Controller::queueRetry(const QString &takeId, const Reply &reply) {
 
 void Controller::queueAllRetries(const Reply &reply) {
     if (!m_services.account.scope()) {
-        reply(false, {}, {QT_TRANSLATE_NOOP("take", "Sign in to retry failed dictations.")});
+        reply(false, {}, {QT_TRANSLATE_NOOP("Kivi", "Sign in to retry failed dictations.")});
         return;
     }
     QStringList takes = m_retrySources.all();
@@ -152,7 +151,7 @@ void Controller::queueAllRetries(const Reply &reply) {
         return m_retryQueue.contains(id) || (m_take && m_take->id() == id);
     });
     if (takes.isEmpty() && !retrying()) {
-        reply(false, {}, {QT_TRANSLATE_NOOP("take", "There are no failed dictations to retry.")});
+        reply(false, {}, {QT_TRANSLATE_NOOP("Kivi", "There are no failed dictations to retry.")});
         return;
     }
     addRetries(takes);
@@ -278,7 +277,7 @@ void Controller::onFinished(const Outcome &outcome) {
         m_last.raw = outcome.raw;
         m_last.at = outcome.record.createdAt;
         if (m_last.retryable)
-            m_last.warning += u' ' + Message{QT_TRANSLATE_NOOP("take", "Click Retry to finish.")}.english();
+            m_last.warning += u' ' + Message{QT_TRANSLATE_NOOP("Kivi", "Click Retry to finish.")}.english();
     }
     if (outcome.error.isEmpty())
         m_services.notices.clearError();
@@ -293,7 +292,7 @@ void Controller::onFinished(const Outcome &outcome) {
     if (outcome.reachedService)
         m_services.account.usageChanged();
     if (outcome.failureCode == "UNAUTHORIZED"_L1 && !retried)
-        m_services.account.refreshBearer(this, [](bool, const QString &, const Message &) {});
+        m_services.account.refreshBearer(this, [](bool, const QString &, const QString &) {});
     if (outcome.delivery)
         deliver(*outcome.delivery, outcome, spec);
 
@@ -313,11 +312,11 @@ void Controller::deliver(const Delivery &delivery, const Outcome &outcome, const
         Message why = result.error;
         if (why.isEmpty()) {
             if (result.ok)
-                why = {QT_TRANSLATE_NOOP("take", "Kivi could not press Enter.")};
+                why = {QT_TRANSLATE_NOOP("Kivi", "Kivi could not press Enter.")};
             else if (spec.kind == Kind::Edit)
-                why = {QT_TRANSLATE_NOOP("take", "Could not paste the edited text.")};
+                why = {QT_TRANSLATE_NOOP("Kivi", "Could not paste the edited text.")};
             else
-                why = {QT_TRANSLATE_NOOP("take", "Could not paste the text.")};
+                why = {QT_TRANSLATE_NOOP("Kivi", "Could not paste the text.")};
         }
         m_services.notices.error(why);
         publish();

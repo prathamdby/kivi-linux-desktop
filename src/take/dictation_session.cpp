@@ -40,7 +40,7 @@ DictationSession::DictationSession(SessionConfig config, const Kivi::Endpoints &
         connect(m_capture.get(), &AudioCapture::chunk, this, &DictationSession::onCaptured);
         connect(m_capture.get(), &AudioCapture::levelChanged, this, &Session::level);
         connect(m_capture.get(), &AudioCapture::error, this,
-                [this](const QString &why) { fail(u"AUDIO_ERROR"_s, Message::fromServer(why)); });
+                [this](const QString &why) { fail(u"AUDIO_ERROR"_s, Message::text(why)); });
     }
     m_reconnectTimer.setSingleShot(true);
     connect(&m_reconnectTimer, &QTimer::timeout, this, &DictationSession::connectToServer);
@@ -49,7 +49,7 @@ DictationSession::DictationSession(SessionConfig config, const Kivi::Endpoints &
         if (m_upload.endOfSpeechSent)
             lookUpFinal();
         else
-            fail(u"FINAL_TIMEOUT"_s, {QT_TRANSLATE_NOOP("take", "Kivi did not finish in time.")});
+            fail(u"FINAL_TIMEOUT"_s, {QT_TRANSLATE_NOOP("Kivi", "Kivi did not finish in time.")});
     });
 }
 
@@ -95,7 +95,7 @@ void DictationSession::connectToServer() {
         return contextMessage(info);
     };
     setup.refreshBearer = [this](QObject *context, BearerCallback done) {
-        m_config.refreshBearer(context, [this, done](bool ok, const QString &bearer, const Message &error) {
+        m_config.refreshBearer(context, [this, done](bool ok, const QString &bearer, const QString &error) {
             if (ok)
                 m_config.bearer = bearer;
             done(ok, bearer, error);
@@ -116,7 +116,7 @@ void DictationSession::onCaptured(const QByteArray &pcm) {
     m_audio.append(pcm);
     sendNewAudio();
     if (m_generation == 1 && !m_link->isReady() && m_audio.frameCount() > kMaxFramesBeforeReady)
-        fail(u"AUDIO_BACKLOG"_s, {QT_TRANSLATE_NOOP("take", "Kivi took too long to connect.")});
+        fail(u"AUDIO_BACKLOG"_s, {QT_TRANSLATE_NOOP("Kivi", "Kivi took too long to connect.")});
 }
 
 void DictationSession::onReady() {
@@ -132,7 +132,7 @@ void DictationSession::stopCapture() {
         m_capture->stop();
 }
 
-void DictationSession::finish(const ScreenContext &screen) {
+void DictationSession::finish(const Kivi::ScreenContext &screen) {
     if (m_ended || m_audio.isFinished())
         return;
     m_screen = screen;
@@ -216,8 +216,8 @@ void DictationSession::onMessage(const ServerMessage &message) {
         break;
     case ServerMessage::Kind::Error:
         fail(message.errorCode.isEmpty() ? u"ERROR"_s : message.errorCode,
-             message.errorMessage.isEmpty() ? Message{QT_TRANSLATE_NOOP("take", "Kivi reported an error.")}
-                                            : Message::fromServer(message.errorMessage));
+             message.errorMessage.isEmpty() ? Message{QT_TRANSLATE_NOOP("Kivi", "Kivi reported an error.")}
+                                            : Message::text(message.errorMessage));
         break;
     default:
         break;
@@ -241,7 +241,7 @@ void DictationSession::onAudioIncomplete(const ServerMessage &message) {
         missing.append({first, m_audio.frameCount() - first});
     }
     if (!m_upload.endOfSpeechSent || m_upload.resends >= kMaxResends || !sendAudio(missing)) {
-        fail(u"AUDIO_INCOMPLETE"_s, {QT_TRANSLATE_NOOP("take", "Kivi did not receive all of the audio.")});
+        fail(u"AUDIO_INCOMPLETE"_s, {QT_TRANSLATE_NOOP("Kivi", "Kivi did not receive all of the audio.")});
         return;
     }
     ++m_upload.resends;
@@ -255,7 +255,7 @@ void DictationSession::onAudioComplete(const ServerMessage &message) {
                          && message.pcmSha256.compare(QLatin1StringView(m_audio.sha256()), Qt::CaseInsensitive) == 0;
     if (!matches) {
         fail(u"AUDIO_COMPLETE_MISMATCH"_s,
-             {QT_TRANSLATE_NOOP("take", "Kivi's audio receipt did not match the recording.")});
+             {QT_TRANSLATE_NOOP("Kivi", "Kivi's audio receipt did not match the recording.")});
         return;
     }
     m_upload.audioComplete = true;
@@ -265,7 +265,7 @@ void DictationSession::onAudioComplete(const ServerMessage &message) {
 void DictationSession::onFinal(const ServerMessage &message) {
     if (!m_upload.audioComplete) {
         fail(u"FINAL_BEFORE_AUDIO_COMPLETE"_s,
-             {QT_TRANSLATE_NOOP("take", "Kivi finished before confirming the recording.")});
+             {QT_TRANSLATE_NOOP("Kivi", "Kivi finished before confirming the recording.")});
         return;
     }
     m_link->close(u"done"_s);

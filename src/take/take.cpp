@@ -46,9 +46,9 @@ void Take::start() {
         onWindow(m_spec.editTarget);
     else
         m_services.desktop.focusedWindow(m_waiting.get(), onWindow);
-    m_services.account.bearer(m_waiting.get(), [this](bool ok, const QString &bearer, const Message &error) {
+    m_services.account.bearer(m_waiting.get(), [this](bool ok, const QString &bearer, const QString &error) {
         if (!ok) {
-            refuse(error);
+            refuse(Message::text(error));
             return;
         }
         m_hasBearer = true;
@@ -93,9 +93,9 @@ void Take::prepareVoiceSend() {
     m_voiceSend = VoiceSend(m_spec.settings, target);
     if (m_voiceSend.needsFocusCheck())
         m_services.desktop.sensitivity(m_window, m_services.timings.desktop.sensitiveFocus, m_waiting.get(),
-                                       [this](SensitiveFocus focus) {
-                                           m_voiceSend.focusChecked(focus == SensitiveFocus::Sensitive,
-                                                                    focus == SensitiveFocus::Unknown);
+                                       [this](Kivi::SensitiveFocus focus) {
+                                           m_voiceSend.focusChecked(focus == Kivi::SensitiveFocus::Sensitive,
+                                                                    focus == Kivi::SensitiveFocus::Unknown);
                                        });
 }
 
@@ -165,7 +165,7 @@ void Take::endSpeech() {
         return;
     }
     m_services.desktop.screenContext(m_window, m_services.timings.desktop.screenContext, m_waiting.get(),
-                                     [this](const ScreenContext &screen) {
+                                     [this](const Kivi::ScreenContext &screen) {
                                          if (m_session)
                                              m_session->finish(screen);
                                      });
@@ -203,7 +203,7 @@ void Take::onFailure(const Failure &failure) {
     Outcome outcome;
     outcome.status = u"failed"_s;
     outcome.failureCode = failure.code;
-    outcome.error = failure.message.english().isEmpty() ? Message::fromServer(failure.code) : failure.message;
+    outcome.error = failure.message.isEmpty() ? Message::text(failure.code) : failure.message;
     outcome.record = newRecord(outcome.status);
     outcome.record.error = outcome.error.english();
     outcome.reachedService = true;
@@ -221,8 +221,7 @@ void Take::onTranscript(const Transcript &transcript) {
             Outcome outcome;
             outcome.record.id = m_id;
             outcome.status = u"rawOnly"_s;
-            outcome.error = {QT_TRANSLATE_NOOP(
-                "take", "Kivi couldn't safely finish your edit. Nothing was pasted. Try again.")};
+            outcome.error = {QT_TRANSLATE_NOOP("Kivi", "Kivi couldn't safely finish your edit. Nothing was pasted. Try again.")};
             outcome.warning = outcome.error;
             finish(outcome);
         } else {
@@ -241,11 +240,11 @@ void Take::keepRawText(const Transcript &transcript) {
     Outcome outcome;
     outcome.status = u"rawOnly"_s;
     if (!hasRaw)
-        outcome.warning = {QT_TRANSLATE_NOOP("take", "Kivi couldn't safely finish your transcript.")};
+        outcome.warning = {QT_TRANSLATE_NOOP("Kivi", "Kivi couldn't safely finish your transcript.")};
     else if (transcript.formattingDegraded)
-        outcome.warning = {QT_TRANSLATE_NOOP("take", "Kivi couldn't finish polishing this take. Raw text kept in Kivi.")};
+        outcome.warning = {QT_TRANSLATE_NOOP("Kivi", "Kivi couldn't finish polishing this take. Raw text kept in Kivi.")};
     else
-        outcome.warning = {QT_TRANSLATE_NOOP("take", "Kivi couldn't safely finish this take. Raw text kept in Kivi.")};
+        outcome.warning = {QT_TRANSLATE_NOOP("Kivi", "Kivi couldn't safely finish this take. Raw text kept in Kivi.")};
     outcome.record = newRecord(outcome.status);
     outcome.record.stylePreset = firstOf(transcript.resolvedPreset, outcome.record.stylePreset);
     outcome.record.rawText = raw;
@@ -293,24 +292,24 @@ void Take::finishDictation(const Transcript &transcript) {
 
 void Take::requestEdit(const QString &instruction) {
     if (instruction.isEmpty()) {
-        refuse({QT_TRANSLATE_NOOP("take", "I didn't catch the edit instruction. Try again.")});
+        refuse({QT_TRANSLATE_NOOP("Kivi", "I didn't catch the edit instruction. Try again.")});
         return;
     }
     setStage(Stage::Requesting);
     m_services.account.post(u"v1/edit"_s, editRequest(m_spec.selection, instruction, m_appClass, m_appName),
                             m_waiting.get(),
-                            [this, instruction](bool ok, int, const QJsonObject &reply, const Message &error) {
+                            [this, instruction](bool ok, int, const QJsonObject &reply, const QString &error) {
                                 if (ok)
                                     finishEdit(instruction, reply);
                                 else
-                                    refuse(error);
+                                    refuse(Message::text(error));
                             });
 }
 
 void Take::finishEdit(const QString &instruction, const QJsonObject &reply) {
     const QString edited = editedText(reply);
     if (edited.isEmpty()) {
-        refuse({QT_TRANSLATE_NOOP("take", "Kivi returned an empty edit.")});
+        refuse({QT_TRANSLATE_NOOP("Kivi", "Kivi returned an empty edit.")});
         return;
     }
     Outcome outcome;
@@ -337,7 +336,7 @@ void Take::requestFormatting() {
     const QString preset = firstOf(firstOf(original.stylePreset, m_spec.settings.stylePreset), u"casual"_s);
     m_services.account.post(u"v1/format-preview"_s,
                             {{"raw_text"_L1, original.rawText}, {"base_preset"_L1, preset}}, m_waiting.get(),
-                            [this, preset](bool ok, int, const QJsonObject &reply, const Message &error) {
+                            [this, preset](bool ok, int, const QJsonObject &reply, const QString &error) {
                                 if (ok) {
                                     finishFormatting(preset, reply);
                                     return;
@@ -345,9 +344,9 @@ void Take::requestFormatting() {
                                 Outcome outcome;
                                 outcome.record.id = m_id;
                                 outcome.status = u"rawOnly"_s;
-                                outcome.error = error.english().isEmpty()
-                                                    ? Message{QT_TRANSLATE_NOOP("take", "Kivi could not retry this dictation.")}
-                                                    : error;
+                                outcome.error = error.isEmpty()
+                                                    ? Message{QT_TRANSLATE_NOOP("Kivi", "Kivi could not retry this dictation.")}
+                                                    : Message::text(error);
                                 outcome.warning = outcome.error;
                                 outcome.reachedService = true;
                                 finish(outcome);
@@ -361,7 +360,7 @@ void Take::finishFormatting(const QString &preset, const QJsonObject &reply) {
     outcome.reachedService = true;
     if (formatted.trimmed().isEmpty() || !declaredClean(reply)) {
         outcome.status = u"rawOnly"_s;
-        outcome.error = {QT_TRANSLATE_NOOP("take", "Kivi couldn't safely finish this take. Raw text kept in Kivi.")};
+        outcome.error = {QT_TRANSLATE_NOOP("Kivi", "Kivi couldn't safely finish this take. Raw text kept in Kivi.")};
         outcome.warning = outcome.error;
         finish(outcome);
         return;
