@@ -1,0 +1,286 @@
+[
+    {
+        "command": "shortcuts_list",
+        "events": {
+            "shortcuts": [
+                {
+                    "loading": true
+                },
+                {
+                    "activeCount": 1,
+                    "activeLimit": 20,
+                    "loaded": true,
+                    "loading": false,
+                    "shortcuts": [
+                        {
+                            "description": "Home",
+                            "id": "s1",
+                            "is_active": true,
+                            "replacement": "12 Demo Street",
+                            "trigger": "my address"
+                        },
+                        {
+                            "description": "",
+                            "id": "s2",
+                            "is_active": false,
+                            "replacement": "Thanks",
+                            "trigger": "sign off"
+                        }
+                    ]
+                }
+            ]
+        },
+        "reply": {
+            "ok": true,
+            "result": {
+                "active_count": 1,
+                "active_limit": 20,
+                "shortcuts": [
+                    {
+                        "description": "Home",
+                        "id": "s1",
+                        "is_active": true,
+                        "replacement": "12 Demo Street",
+                        "trigger": "my address"
+                    },
+                    {
+                        "description": "",
+                        "id": "s2",
+                        "is_active": false,
+                        "replacement": "Thanks",
+                        "trigger": "sign off"
+                    }
+                ]
+            }
+        },
+        "requests": [
+            {
+                "headers": {
+                    "accept": "application/json",
+                    "authorization": "Bearer org-jwt",
+                    "host": "kivi.sarvam.ai",
+                    "user-agent": "Mozilla/5.0"
+                },
+                "method": "GET",
+                "path": "/v1/spoken-shortcuts?limit=100"
+            }
+        ],
+        "step": "read"
+    },
+    {
+        "args": {
+            "description": " Phone ",
+            "replacement": "000 111",
+            "trigger": " my number "
+        },
+        "command": "shortcuts_create",
+        "events": {
+            "shortcuts": [
+                {
+                    "loading": true
+                },
+                {
+                    "loading": false
+                }
+            ]
+        },
+        "reply": {
+            "ok": true,
+            "result": {
+                "active_count": 1,
+                "active_limit": 20,
+                "shortcuts": [
+                    {
+                        "description": "Home",
+                        "id": "s1",
+                        "is_active": true,
+                        "replacement": "12 Demo Street",
+                        "trigger": "my address"
+                    },
+                    {
+                        "description": "",
+                        "id": "s2",
+                        "is_active": false,
+                        "replacement": "Thanks",
+                        "trigger": "sign off"
+                    }
+                ]
+            }
+        },
+        "requests": [
+            {
+                "body": {
+                    "creation_id": "<uuid-1>",
+                    "description": "Phone",
+                    "replacement": "000 111",
+                    "trigger": "my number"
+                },
+                "headers": {
+                    "accept": "application/json",
+                    "authorization": "Bearer org-jwt",
+                    "content-type": "application/json",
+                    "host": "kivi.sarvam.ai",
+                    "user-agent": "Mozilla/5.0"
+                },
+                "method": "POST",
+                "path": "/v1/spoken-shortcuts"
+            },
+            {
+                "headers": {
+                    "accept": "application/json",
+                    "authorization": "Bearer org-jwt",
+                    "host": "kivi.sarvam.ai",
+                    "user-agent": "Mozilla/5.0"
+                },
+                "method": "GET",
+                "path": "/v1/spoken-shortcuts?limit=100"
+            }
+        ],
+        "step": "add"
+    },
+    {
+        "args": {
+            "replacement": "x",
+            "trigger": " "
+        },
+        "command": "shortcuts_create",
+        "reply": {
+            "error": "Say what you'd speak. The trigger can't be empty.",
+            "ok": false
+        },
+        "step": "add without words"
+    },
+    {
+        "args": {
+            "description": "",
+            "id": "s1",
+            "replacement": "14 Demo Street",
+            "trigger": "my address"
+        },
+        "command": "shortcuts_update",
+        "events": {
+            "shortcuts": [
+                {
+                    "loading": true
+                },
+                {
+                    "loading": false
+                }
+            ]
+        },
+        "reply": {
+            "ok": true,
+            "result": {
+                "active_count": 1,
+                "active_limit": 20,
+                "shortcuts": [
+                    {
+                        "description": "Home",
+                        "id": "s1",
+                        "is_active": true,
+                        "replacement": "12 Demo Street",
+                        "trigger": "my address"
+                    },
+                    {
+                        "description": "",
+                        "id": "s2",
+                        "is_active": false,
+                        "replacement": "Thanks",
+                        "trigger": "sign off"
+                    }
+                ]
+            }
+        },
+        "requests": [
+            {
+                "body": {
+                    "description": "",
+                    "replacement": "14 Demo Street",
+                    "trigger": "my address"
+                },
+                "headers": {
+                    "accept": "application/json",
+                    "authorization": "Bearer org-jwt",
+                    "content-type": "application/json",
+                    "host": "kivi.sarvam.ai",
+                    "user-agent": "Mozilla/5.0"
+                },
+                "method": "PATCH",
+                "path": "/v1/spoken-shortcuts/s1"
+            },
+            {
+                "headers": {
+                    "accept": "application/json",
+                    "authorization": "Bearer org-jwt",
+                    "host": "kivi.sarvam.ai",
+                    "user-agent": "Mozilla/5.0"
+                },
+                "method": "GET",
+                "path": "/v1/spoken-shortcuts?limit=100"
+            }
+        ],
+        "step": "edit"
+    },
+    {
+        "args": {
+            "id": "s2"
+        },
+        "command": "shortcuts_delete",
+        "events": {
+            "shortcuts": [
+                {
+                    "loading": true
+                },
+                {
+                    "loading": false
+                }
+            ]
+        },
+        "reply": {
+            "ok": true,
+            "result": {
+                "active_count": 1,
+                "active_limit": 20,
+                "shortcuts": [
+                    {
+                        "description": "Home",
+                        "id": "s1",
+                        "is_active": true,
+                        "replacement": "12 Demo Street",
+                        "trigger": "my address"
+                    },
+                    {
+                        "description": "",
+                        "id": "s2",
+                        "is_active": false,
+                        "replacement": "Thanks",
+                        "trigger": "sign off"
+                    }
+                ]
+            }
+        },
+        "requests": [
+            {
+                "headers": {
+                    "accept": "application/json",
+                    "authorization": "Bearer org-jwt",
+                    "host": "kivi.sarvam.ai",
+                    "user-agent": "Mozilla/5.0"
+                },
+                "method": "DELETE",
+                "path": "/v1/spoken-shortcuts/s2"
+            },
+            {
+                "headers": {
+                    "accept": "application/json",
+                    "authorization": "Bearer org-jwt",
+                    "host": "kivi.sarvam.ai",
+                    "user-agent": "Mozilla/5.0"
+                },
+                "method": "GET",
+                "path": "/v1/spoken-shortcuts?limit=100"
+            }
+        ],
+        "step": "delete"
+    }
+]

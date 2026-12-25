@@ -1,0 +1,875 @@
+[
+    {
+        "args": {
+            "canonicalWords": " Sarvam ",
+            "category": "technical_terms",
+            "description": " The company ",
+            "heardForm": " serve em "
+        },
+        "command": "memory_create",
+        "reply": {
+            "error": "Memory is still loading. Try again.",
+            "ok": false
+        },
+        "step": "add before it loads"
+    },
+    {
+        "command": "memory_get",
+        "events": {
+            "memory": [
+                {
+                    "loading": true
+                },
+                {
+                    "forest": {
+                        "dictionary_metadata": {
+                            "terms": [
+                                {
+                                    "categories": [
+                                        "technical_terms"
+                                    ],
+                                    "object_id": "m1",
+                                    "usage_count": 3
+                                }
+                            ]
+                        },
+                        "scope_catalog": [
+                            {
+                                "ancestor_scope_node_ids": [
+                                ],
+                                "id": "scope-all",
+                                "scope_type": "everywhere"
+                            }
+                        ],
+                        "tombstones": [
+                            {
+                                "canonical_words": "Old Name",
+                                "created_at": "2020-04-01T09:00:00Z",
+                                "description": "Forgotten",
+                                "id": "t1",
+                                "learning_enabled": true,
+                                "reason": "user_forgot",
+                                "scopes": [
+                                ]
+                            }
+                        ],
+                        "trees": [
+                            {
+                                "aliases": [
+                                    {
+                                        "heard_form": "keevee",
+                                        "id": "a1",
+                                        "state": "active"
+                                    }
+                                ],
+                                "children": [
+                                ],
+                                "node": {
+                                    "canonical_words": "Kivi",
+                                    "created_at": "2020-05-01T09:00:00Z",
+                                    "description": "The app",
+                                    "id": "m1",
+                                    "kind": "term",
+                                    "learning_enabled": true,
+                                    "origin": "manual",
+                                    "scopes": [
+                                        {
+                                            "display_name": "Everywhere",
+                                            "scope_node_id": "scope-all"
+                                        }
+                                    ],
+                                    "state": "active"
+                                }
+                            }
+                        ]
+                    },
+                    "loaded": true,
+                    "loading": false
+                }
+            ]
+        },
+        "reply": {
+            "ok": true,
+            "result": {
+                "dictionary_metadata": {
+                    "terms": [
+                        {
+                            "categories": [
+                                "technical_terms"
+                            ],
+                            "object_id": "m1",
+                            "usage_count": 3
+                        }
+                    ]
+                },
+                "scope_catalog": [
+                    {
+                        "ancestor_scope_node_ids": [
+                        ],
+                        "id": "scope-all",
+                        "scope_type": "everywhere"
+                    }
+                ],
+                "tombstones": [
+                    {
+                        "canonical_words": "Old Name",
+                        "created_at": "2020-04-01T09:00:00Z",
+                        "description": "Forgotten",
+                        "id": "t1",
+                        "learning_enabled": true,
+                        "reason": "user_forgot",
+                        "scopes": [
+                        ]
+                    }
+                ],
+                "trees": [
+                    {
+                        "aliases": [
+                            {
+                                "heard_form": "keevee",
+                                "id": "a1",
+                                "state": "active"
+                            }
+                        ],
+                        "children": [
+                        ],
+                        "node": {
+                            "canonical_words": "Kivi",
+                            "created_at": "2020-05-01T09:00:00Z",
+                            "description": "The app",
+                            "id": "m1",
+                            "kind": "term",
+                            "learning_enabled": true,
+                            "origin": "manual",
+                            "scopes": [
+                                {
+                                    "display_name": "Everywhere",
+                                    "scope_node_id": "scope-all"
+                                }
+                            ],
+                            "state": "active"
+                        }
+                    }
+                ]
+            }
+        },
+        "requests": [
+            {
+                "headers": {
+                    "accept": "application/json",
+                    "authorization": "Bearer org-jwt",
+                    "host": "kivi.sarvam.ai",
+                    "user-agent": "Mozilla/5.0"
+                },
+                "method": "GET",
+                "path": "/v1/memory-forest?dictionary_metadata=1"
+            }
+        ],
+        "step": "read"
+    },
+    {
+        "args": {
+            "canonicalWords": " Sarvam ",
+            "category": "technical_terms",
+            "description": " The company ",
+            "heardForm": " serve em "
+        },
+        "command": "memory_create",
+        "events": {
+            "memory": [
+                {
+                    "loading": true
+                },
+                {
+                    "loading": false
+                }
+            ]
+        },
+        "reply": {
+            "ok": true,
+            "result": {
+                "dictionary_metadata": {
+                    "terms": [
+                        {
+                            "categories": [
+                                "technical_terms"
+                            ],
+                            "object_id": "m1",
+                            "usage_count": 3
+                        }
+                    ]
+                },
+                "scope_catalog": [
+                    {
+                        "ancestor_scope_node_ids": [
+                        ],
+                        "id": "scope-all",
+                        "scope_type": "everywhere"
+                    }
+                ],
+                "tombstones": [
+                    {
+                        "canonical_words": "Old Name",
+                        "created_at": "2020-04-01T09:00:00Z",
+                        "description": "Forgotten",
+                        "id": "t1",
+                        "learning_enabled": true,
+                        "reason": "user_forgot",
+                        "scopes": [
+                        ]
+                    }
+                ],
+                "trees": [
+                    {
+                        "aliases": [
+                            {
+                                "heard_form": "keevee",
+                                "id": "a1",
+                                "state": "active"
+                            }
+                        ],
+                        "children": [
+                        ],
+                        "node": {
+                            "canonical_words": "Kivi",
+                            "created_at": "2020-05-01T09:00:00Z",
+                            "description": "The app",
+                            "id": "m1",
+                            "kind": "term",
+                            "learning_enabled": true,
+                            "origin": "manual",
+                            "scopes": [
+                                {
+                                    "display_name": "Everywhere",
+                                    "scope_node_id": "scope-all"
+                                }
+                            ],
+                            "state": "active"
+                        }
+                    }
+                ]
+            }
+        },
+        "requests": [
+            {
+                "body": {
+                    "canonical_words": "Sarvam",
+                    "categories": [
+                        "technical_terms"
+                    ],
+                    "creation_id": "<uuid-1>",
+                    "description": "The company",
+                    "heard_aliases": [
+                        {
+                            "creation_id": "<uuid-2>",
+                            "heard_form": "serve em"
+                        }
+                    ],
+                    "learning_enabled": true,
+                    "scope_refs": [
+                        "scope-all"
+                    ]
+                },
+                "headers": {
+                    "accept": "application/json",
+                    "authorization": "Bearer org-jwt",
+                    "content-type": "application/json",
+                    "host": "kivi.sarvam.ai",
+                    "user-agent": "Mozilla/5.0"
+                },
+                "method": "POST",
+                "path": "/v1/memory-forest?dictionary_metadata=1"
+            }
+        ],
+        "step": "add"
+    },
+    {
+        "args": {
+            "canonicalWords": "Kivi",
+            "category": "people",
+            "description": "Dictation",
+            "id": "m1"
+        },
+        "command": "memory_update",
+        "events": {
+            "memory": [
+                {
+                    "loading": true
+                },
+                {
+                    "loading": false
+                }
+            ]
+        },
+        "reply": {
+            "ok": true,
+            "result": {
+                "dictionary_metadata": {
+                    "terms": [
+                        {
+                            "categories": [
+                                "technical_terms"
+                            ],
+                            "object_id": "m1",
+                            "usage_count": 3
+                        }
+                    ]
+                },
+                "scope_catalog": [
+                    {
+                        "ancestor_scope_node_ids": [
+                        ],
+                        "id": "scope-all",
+                        "scope_type": "everywhere"
+                    }
+                ],
+                "tombstones": [
+                    {
+                        "canonical_words": "Old Name",
+                        "created_at": "2020-04-01T09:00:00Z",
+                        "description": "Forgotten",
+                        "id": "t1",
+                        "learning_enabled": true,
+                        "reason": "user_forgot",
+                        "scopes": [
+                        ]
+                    }
+                ],
+                "trees": [
+                    {
+                        "aliases": [
+                            {
+                                "heard_form": "keevee",
+                                "id": "a1",
+                                "state": "active"
+                            }
+                        ],
+                        "children": [
+                        ],
+                        "node": {
+                            "canonical_words": "Kivi",
+                            "created_at": "2020-05-01T09:00:00Z",
+                            "description": "The app",
+                            "id": "m1",
+                            "kind": "term",
+                            "learning_enabled": true,
+                            "origin": "manual",
+                            "scopes": [
+                                {
+                                    "display_name": "Everywhere",
+                                    "scope_node_id": "scope-all"
+                                }
+                            ],
+                            "state": "active"
+                        }
+                    }
+                ]
+            }
+        },
+        "requests": [
+            {
+                "body": {
+                    "canonical_words": "Kivi",
+                    "categories": [
+                        "people"
+                    ],
+                    "description": "Dictation"
+                },
+                "headers": {
+                    "accept": "application/json",
+                    "authorization": "Bearer org-jwt",
+                    "content-type": "application/json",
+                    "host": "kivi.sarvam.ai",
+                    "user-agent": "Mozilla/5.0"
+                },
+                "method": "PATCH",
+                "path": "/v1/memory-forest/objects/m1?dictionary_metadata=1"
+            }
+        ],
+        "step": "edit"
+    },
+    {
+        "args": {
+            "id": "m1"
+        },
+        "command": "memory_delete",
+        "events": {
+            "memory": [
+                {
+                    "loading": true
+                },
+                {
+                    "loading": false
+                }
+            ]
+        },
+        "reply": {
+            "ok": true,
+            "result": {
+                "dictionary_metadata": {
+                    "terms": [
+                        {
+                            "categories": [
+                                "technical_terms"
+                            ],
+                            "object_id": "m1",
+                            "usage_count": 3
+                        }
+                    ]
+                },
+                "scope_catalog": [
+                    {
+                        "ancestor_scope_node_ids": [
+                        ],
+                        "id": "scope-all",
+                        "scope_type": "everywhere"
+                    }
+                ],
+                "tombstones": [
+                    {
+                        "canonical_words": "Old Name",
+                        "created_at": "2020-04-01T09:00:00Z",
+                        "description": "Forgotten",
+                        "id": "t1",
+                        "learning_enabled": true,
+                        "reason": "user_forgot",
+                        "scopes": [
+                        ]
+                    }
+                ],
+                "trees": [
+                    {
+                        "aliases": [
+                            {
+                                "heard_form": "keevee",
+                                "id": "a1",
+                                "state": "active"
+                            }
+                        ],
+                        "children": [
+                        ],
+                        "node": {
+                            "canonical_words": "Kivi",
+                            "created_at": "2020-05-01T09:00:00Z",
+                            "description": "The app",
+                            "id": "m1",
+                            "kind": "term",
+                            "learning_enabled": true,
+                            "origin": "manual",
+                            "scopes": [
+                                {
+                                    "display_name": "Everywhere",
+                                    "scope_node_id": "scope-all"
+                                }
+                            ],
+                            "state": "active"
+                        }
+                    }
+                ]
+            }
+        },
+        "requests": [
+            {
+                "headers": {
+                    "accept": "application/json",
+                    "authorization": "Bearer org-jwt",
+                    "host": "kivi.sarvam.ai",
+                    "user-agent": "Mozilla/5.0"
+                },
+                "method": "DELETE",
+                "path": "/v1/memory-forest/objects/m1?dictionary_metadata=1&mode=object"
+            }
+        ],
+        "step": "forget"
+    },
+    {
+        "args": {
+            "heardForm": " kiwi ",
+            "ownerId": "m1"
+        },
+        "command": "memory_add_alias",
+        "events": {
+            "memory": [
+                {
+                    "loading": true
+                },
+                {
+                    "loading": false
+                }
+            ]
+        },
+        "reply": {
+            "ok": true,
+            "result": {
+                "dictionary_metadata": {
+                    "terms": [
+                        {
+                            "categories": [
+                                "technical_terms"
+                            ],
+                            "object_id": "m1",
+                            "usage_count": 3
+                        }
+                    ]
+                },
+                "scope_catalog": [
+                    {
+                        "ancestor_scope_node_ids": [
+                        ],
+                        "id": "scope-all",
+                        "scope_type": "everywhere"
+                    }
+                ],
+                "tombstones": [
+                    {
+                        "canonical_words": "Old Name",
+                        "created_at": "2020-04-01T09:00:00Z",
+                        "description": "Forgotten",
+                        "id": "t1",
+                        "learning_enabled": true,
+                        "reason": "user_forgot",
+                        "scopes": [
+                        ]
+                    }
+                ],
+                "trees": [
+                    {
+                        "aliases": [
+                            {
+                                "heard_form": "keevee",
+                                "id": "a1",
+                                "state": "active"
+                            }
+                        ],
+                        "children": [
+                        ],
+                        "node": {
+                            "canonical_words": "Kivi",
+                            "created_at": "2020-05-01T09:00:00Z",
+                            "description": "The app",
+                            "id": "m1",
+                            "kind": "term",
+                            "learning_enabled": true,
+                            "origin": "manual",
+                            "scopes": [
+                                {
+                                    "display_name": "Everywhere",
+                                    "scope_node_id": "scope-all"
+                                }
+                            ],
+                            "state": "active"
+                        }
+                    }
+                ]
+            }
+        },
+        "requests": [
+            {
+                "body": {
+                    "creation_id": "<uuid-3>",
+                    "heard_form": "kiwi"
+                },
+                "headers": {
+                    "accept": "application/json",
+                    "authorization": "Bearer org-jwt",
+                    "content-type": "application/json",
+                    "host": "kivi.sarvam.ai",
+                    "user-agent": "Mozilla/5.0"
+                },
+                "method": "POST",
+                "path": "/v1/memory-forest/objects/m1/aliases?dictionary_metadata=1"
+            }
+        ],
+        "step": "add a wrong form"
+    },
+    {
+        "args": {
+            "id": "a1"
+        },
+        "command": "memory_delete_alias",
+        "events": {
+            "memory": [
+                {
+                    "loading": true
+                },
+                {
+                    "loading": false
+                }
+            ]
+        },
+        "reply": {
+            "ok": true,
+            "result": {
+                "dictionary_metadata": {
+                    "terms": [
+                        {
+                            "categories": [
+                                "technical_terms"
+                            ],
+                            "object_id": "m1",
+                            "usage_count": 3
+                        }
+                    ]
+                },
+                "scope_catalog": [
+                    {
+                        "ancestor_scope_node_ids": [
+                        ],
+                        "id": "scope-all",
+                        "scope_type": "everywhere"
+                    }
+                ],
+                "tombstones": [
+                    {
+                        "canonical_words": "Old Name",
+                        "created_at": "2020-04-01T09:00:00Z",
+                        "description": "Forgotten",
+                        "id": "t1",
+                        "learning_enabled": true,
+                        "reason": "user_forgot",
+                        "scopes": [
+                        ]
+                    }
+                ],
+                "trees": [
+                    {
+                        "aliases": [
+                            {
+                                "heard_form": "keevee",
+                                "id": "a1",
+                                "state": "active"
+                            }
+                        ],
+                        "children": [
+                        ],
+                        "node": {
+                            "canonical_words": "Kivi",
+                            "created_at": "2020-05-01T09:00:00Z",
+                            "description": "The app",
+                            "id": "m1",
+                            "kind": "term",
+                            "learning_enabled": true,
+                            "origin": "manual",
+                            "scopes": [
+                                {
+                                    "display_name": "Everywhere",
+                                    "scope_node_id": "scope-all"
+                                }
+                            ],
+                            "state": "active"
+                        }
+                    }
+                ]
+            }
+        },
+        "requests": [
+            {
+                "headers": {
+                    "accept": "application/json",
+                    "authorization": "Bearer org-jwt",
+                    "host": "kivi.sarvam.ai",
+                    "user-agent": "Mozilla/5.0"
+                },
+                "method": "DELETE",
+                "path": "/v1/memory-forest/objects/a1?dictionary_metadata=1&mode=object"
+            }
+        ],
+        "step": "remove a wrong form"
+    },
+    {
+        "args": {
+            "id": "m1",
+            "learningEnabled": false
+        },
+        "command": "memory_set_learning",
+        "events": {
+            "memory": [
+                {
+                    "loading": true
+                },
+                {
+                    "loading": false
+                }
+            ]
+        },
+        "reply": {
+            "ok": true,
+            "result": {
+                "dictionary_metadata": {
+                    "terms": [
+                        {
+                            "categories": [
+                                "technical_terms"
+                            ],
+                            "object_id": "m1",
+                            "usage_count": 3
+                        }
+                    ]
+                },
+                "scope_catalog": [
+                    {
+                        "ancestor_scope_node_ids": [
+                        ],
+                        "id": "scope-all",
+                        "scope_type": "everywhere"
+                    }
+                ],
+                "tombstones": [
+                    {
+                        "canonical_words": "Old Name",
+                        "created_at": "2020-04-01T09:00:00Z",
+                        "description": "Forgotten",
+                        "id": "t1",
+                        "learning_enabled": true,
+                        "reason": "user_forgot",
+                        "scopes": [
+                        ]
+                    }
+                ],
+                "trees": [
+                    {
+                        "aliases": [
+                            {
+                                "heard_form": "keevee",
+                                "id": "a1",
+                                "state": "active"
+                            }
+                        ],
+                        "children": [
+                        ],
+                        "node": {
+                            "canonical_words": "Kivi",
+                            "created_at": "2020-05-01T09:00:00Z",
+                            "description": "The app",
+                            "id": "m1",
+                            "kind": "term",
+                            "learning_enabled": true,
+                            "origin": "manual",
+                            "scopes": [
+                                {
+                                    "display_name": "Everywhere",
+                                    "scope_node_id": "scope-all"
+                                }
+                            ],
+                            "state": "active"
+                        }
+                    }
+                ]
+            }
+        },
+        "requests": [
+            {
+                "body": {
+                    "learning_enabled": false
+                },
+                "headers": {
+                    "accept": "application/json",
+                    "authorization": "Bearer org-jwt",
+                    "content-type": "application/json",
+                    "host": "kivi.sarvam.ai",
+                    "user-agent": "Mozilla/5.0"
+                },
+                "method": "PUT",
+                "path": "/v1/memory-forest/objects/m1/learning-enabled?dictionary_metadata=1"
+            }
+        ],
+        "step": "stop learning"
+    },
+    {
+        "args": {
+            "id": "t1"
+        },
+        "command": "memory_restore",
+        "events": {
+            "memory": [
+                {
+                    "loading": true
+                },
+                {
+                    "loading": false
+                }
+            ]
+        },
+        "reply": {
+            "ok": true,
+            "result": {
+                "dictionary_metadata": {
+                    "terms": [
+                        {
+                            "categories": [
+                                "technical_terms"
+                            ],
+                            "object_id": "m1",
+                            "usage_count": 3
+                        }
+                    ]
+                },
+                "scope_catalog": [
+                    {
+                        "ancestor_scope_node_ids": [
+                        ],
+                        "id": "scope-all",
+                        "scope_type": "everywhere"
+                    }
+                ],
+                "tombstones": [
+                    {
+                        "canonical_words": "Old Name",
+                        "created_at": "2020-04-01T09:00:00Z",
+                        "description": "Forgotten",
+                        "id": "t1",
+                        "learning_enabled": true,
+                        "reason": "user_forgot",
+                        "scopes": [
+                        ]
+                    }
+                ],
+                "trees": [
+                    {
+                        "aliases": [
+                            {
+                                "heard_form": "keevee",
+                                "id": "a1",
+                                "state": "active"
+                            }
+                        ],
+                        "children": [
+                        ],
+                        "node": {
+                            "canonical_words": "Kivi",
+                            "created_at": "2020-05-01T09:00:00Z",
+                            "description": "The app",
+                            "id": "m1",
+                            "kind": "term",
+                            "learning_enabled": true,
+                            "origin": "manual",
+                            "scopes": [
+                                {
+                                    "display_name": "Everywhere",
+                                    "scope_node_id": "scope-all"
+                                }
+                            ],
+                            "state": "active"
+                        }
+                    }
+                ]
+            }
+        },
+        "requests": [
+            {
+                "body": {
+                },
+                "headers": {
+                    "accept": "application/json",
+                    "authorization": "Bearer org-jwt",
+                    "content-type": "application/json",
+                    "host": "kivi.sarvam.ai",
+                    "user-agent": "Mozilla/5.0"
+                },
+                "method": "POST",
+                "path": "/v1/memory-forest/tombstones/t1/restore?dictionary_metadata=1"
+            }
+        ],
+        "step": "bring back"
+    }
+]

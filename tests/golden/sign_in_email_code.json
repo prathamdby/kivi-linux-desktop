@@ -1,0 +1,536 @@
+[
+    {
+        "args": {
+            "code": "123456"
+        },
+        "command": "otp_verify",
+        "events": {
+            "state": [
+                {
+                    "state": {
+                        "busy": true
+                    }
+                },
+                {
+                    "state": {
+                        "busy": false,
+                        "error": "Request a code first."
+                    }
+                }
+            ]
+        },
+        "reply": {
+            "ok": true,
+            "result": {
+                "busy": true,
+                "email": "",
+                "error": "",
+                "lastRaw": "",
+                "lastTakeId": "",
+                "lastTakeRetryable": false,
+                "lastTakeStatus": "",
+                "lastText": "",
+                "name": "",
+                "oauthPending": false,
+                "otpSent": false,
+                "outputWarning": "",
+                "partial": "",
+                "pendingEmail": "",
+                "phase": "idle",
+                "retrying": false,
+                "settings": {
+                    "appearance": "system",
+                    "audioWhenDictating": "keepPlaying",
+                    "autoPaste": true,
+                    "clipboardHistory": false,
+                    "idleTimeoutSecs": 180,
+                    "incognito": false,
+                    "inputDevice": "",
+                    "languageHint": "",
+                    "pillPosition": "bottom",
+                    "pillScale": 1.3,
+                    "pillVisibility": "show",
+                    "retainFailedTakeAudio": true,
+                    "screenContext": false,
+                    "sounds": true,
+                    "stylePreset": "",
+                    "voiceSendAllowTerminals": false,
+                    "voiceSendAllowUnverifiedFocus": false,
+                    "voiceSendAutoStop": true,
+                    "voiceSendEnabled": false,
+                    "voiceSendPressEnter": true,
+                    "voiceSendTrigger": "send"
+                },
+                "signedIn": false
+            }
+        },
+        "step": "code before an email"
+    },
+    {
+        "args": {
+            "email": "demo"
+        },
+        "command": "otp_request",
+        "events": {
+            "state": [
+                {
+                    "state": {
+                        "busy": true,
+                        "error": "",
+                        "pendingEmail": "demo"
+                    }
+                },
+                {
+                    "state": {
+                        "busy": false,
+                        "error": "Enter your email address first."
+                    }
+                }
+            ]
+        },
+        "reply": {
+            "ok": true,
+            "result": {
+                "busy": true,
+                "email": "",
+                "error": "",
+                "lastRaw": "",
+                "lastTakeId": "",
+                "lastTakeRetryable": false,
+                "lastTakeStatus": "",
+                "lastText": "",
+                "name": "",
+                "oauthPending": false,
+                "otpSent": false,
+                "outputWarning": "",
+                "partial": "",
+                "pendingEmail": "demo",
+                "phase": "idle",
+                "retrying": false,
+                "settings": {
+                    "appearance": "system",
+                    "audioWhenDictating": "keepPlaying",
+                    "autoPaste": true,
+                    "clipboardHistory": false,
+                    "idleTimeoutSecs": 180,
+                    "incognito": false,
+                    "inputDevice": "",
+                    "languageHint": "",
+                    "pillPosition": "bottom",
+                    "pillScale": 1.3,
+                    "pillVisibility": "show",
+                    "retainFailedTakeAudio": true,
+                    "screenContext": false,
+                    "sounds": true,
+                    "stylePreset": "",
+                    "voiceSendAllowTerminals": false,
+                    "voiceSendAllowUnverifiedFocus": false,
+                    "voiceSendAutoStop": true,
+                    "voiceSendEnabled": false,
+                    "voiceSendPressEnter": true,
+                    "voiceSendTrigger": "send"
+                },
+                "signedIn": false
+            }
+        },
+        "step": "not an email"
+    },
+    {
+        "args": {
+            "email": "demo@example.com"
+        },
+        "command": "otp_request",
+        "events": {
+            "state": [
+                {
+                    "state": {
+                        "busy": true,
+                        "error": "",
+                        "pendingEmail": "demo@example.com"
+                    }
+                },
+                {
+                    "state": {
+                        "busy": false,
+                        "otpSent": true
+                    }
+                }
+            ]
+        },
+        "reply": {
+            "ok": true,
+            "result": {
+                "busy": true,
+                "email": "",
+                "error": "",
+                "lastRaw": "",
+                "lastTakeId": "",
+                "lastTakeRetryable": false,
+                "lastTakeStatus": "",
+                "lastText": "",
+                "name": "",
+                "oauthPending": false,
+                "otpSent": false,
+                "outputWarning": "",
+                "partial": "",
+                "pendingEmail": "demo@example.com",
+                "phase": "idle",
+                "retrying": false,
+                "settings": {
+                    "appearance": "system",
+                    "audioWhenDictating": "keepPlaying",
+                    "autoPaste": true,
+                    "clipboardHistory": false,
+                    "idleTimeoutSecs": 180,
+                    "incognito": false,
+                    "inputDevice": "",
+                    "languageHint": "",
+                    "pillPosition": "bottom",
+                    "pillScale": 1.3,
+                    "pillVisibility": "show",
+                    "retainFailedTakeAudio": true,
+                    "screenContext": false,
+                    "sounds": true,
+                    "stylePreset": "",
+                    "voiceSendAllowTerminals": false,
+                    "voiceSendAllowUnverifiedFocus": false,
+                    "voiceSendAutoStop": true,
+                    "voiceSendEnabled": false,
+                    "voiceSendPressEnter": true,
+                    "voiceSendTrigger": "send"
+                },
+                "signedIn": false
+            }
+        },
+        "requests": [
+            {
+                "body": {
+                    "identifier": "demo@example.com",
+                    "method": "code"
+                },
+                "headers": {
+                    "accept": "application/json",
+                    "content-type": "application/json",
+                    "host": "login.sarvam.ai",
+                    "user-agent": "Kivi/1.9.9 (Windows NT 10.0; X64)"
+                },
+                "method": "POST",
+                "path": "/identity/self-service/login?flow=flow-1"
+            },
+            {
+                "headers": {
+                    "accept": "application/json",
+                    "content-type": "application/json",
+                    "host": "login.sarvam.ai",
+                    "user-agent": "Kivi/1.9.9 (Windows NT 10.0; X64)"
+                },
+                "method": "GET",
+                "path": "/identity/self-service/login/api"
+            }
+        ],
+        "step": "send a code"
+    },
+    {
+        "args": {
+            "code": "000000"
+        },
+        "command": "otp_verify",
+        "events": {
+            "state": [
+                {
+                    "state": {
+                        "busy": true
+                    }
+                },
+                {
+                    "state": {
+                        "busy": false,
+                        "error": "The provided credentials are invalid."
+                    }
+                }
+            ]
+        },
+        "reply": {
+            "ok": true,
+            "result": {
+                "busy": true,
+                "email": "",
+                "error": "",
+                "lastRaw": "",
+                "lastTakeId": "",
+                "lastTakeRetryable": false,
+                "lastTakeStatus": "",
+                "lastText": "",
+                "name": "",
+                "oauthPending": false,
+                "otpSent": true,
+                "outputWarning": "",
+                "partial": "",
+                "pendingEmail": "demo@example.com",
+                "phase": "idle",
+                "retrying": false,
+                "settings": {
+                    "appearance": "system",
+                    "audioWhenDictating": "keepPlaying",
+                    "autoPaste": true,
+                    "clipboardHistory": false,
+                    "idleTimeoutSecs": 180,
+                    "incognito": false,
+                    "inputDevice": "",
+                    "languageHint": "",
+                    "pillPosition": "bottom",
+                    "pillScale": 1.3,
+                    "pillVisibility": "show",
+                    "retainFailedTakeAudio": true,
+                    "screenContext": false,
+                    "sounds": true,
+                    "stylePreset": "",
+                    "voiceSendAllowTerminals": false,
+                    "voiceSendAllowUnverifiedFocus": false,
+                    "voiceSendAutoStop": true,
+                    "voiceSendEnabled": false,
+                    "voiceSendPressEnter": true,
+                    "voiceSendTrigger": "send"
+                },
+                "signedIn": false
+            }
+        },
+        "requests": [
+            {
+                "body": {
+                    "code": "000000",
+                    "identifier": "demo@example.com",
+                    "method": "code"
+                },
+                "headers": {
+                    "accept": "application/json",
+                    "content-type": "application/json",
+                    "host": "login.sarvam.ai",
+                    "user-agent": "Kivi/1.9.9 (Windows NT 10.0; X64)"
+                },
+                "method": "POST",
+                "path": "/identity/self-service/login?flow=flow-2"
+            }
+        ],
+        "step": "wrong code"
+    },
+    {
+        "args": {
+            "code": "123456"
+        },
+        "command": "otp_verify",
+        "events": {
+            "clipboard": [
+                {
+                    "owner": "user-1"
+                }
+            ],
+            "privacy": [
+                {
+                    "loading": true
+                },
+                {
+                    "loaded": true,
+                    "loading": false,
+                    "state": {
+                        "dataRetentionEnabled": true,
+                        "enforcePrivacyMode": false,
+                        "enforceZdr": false,
+                        "enforcedByOrg": false,
+                        "latestCompletedDeletion": null,
+                        "orgCanEdit": true,
+                        "orgId": "org-1",
+                        "orgName": "Demo Team",
+                        "orgPolicyKnown": true,
+                        "orgRoleKnown": true,
+                        "pendingDeletion": null,
+                        "privacyMode": false,
+                        "trainingOptOut": false,
+                        "zdrActive": false
+                    }
+                }
+            ],
+            "state": [
+                {
+                    "state": {
+                        "busy": true,
+                        "error": ""
+                    }
+                },
+                {
+                    "state": {
+                        "busy": false,
+                        "email": "demo@example.com",
+                        "name": "Demo User",
+                        "otpSent": false,
+                        "pendingEmail": "",
+                        "signedIn": true
+                    }
+                }
+            ],
+            "usage": [
+                {
+                    "loading": true
+                },
+                {
+                    "capped": true,
+                    "fraction": 0.2468,
+                    "hasLimit": true,
+                    "limit": 5000,
+                    "loaded": true,
+                    "loading": false,
+                    "periodEnd": "2020-07-01",
+                    "plan": "Pro",
+                    "planExpiresAt": "2100-01-01T00:00:00Z",
+                    "remainingText": "3,766 left",
+                    "resetLine": "Resets on Monday",
+                    "tooltip": "1,234 of 5,000 words this week",
+                    "usageText": "1,234 / 5,000 words this week",
+                    "valid": true,
+                    "weekly": true,
+                    "words": 1234,
+                    "wordsBenefit": "5,000 / week"
+                }
+            ]
+        },
+        "files": {
+            "data/session.json": {
+                "email": "demo@example.com",
+                "name": "Demo User",
+                "orgId": "org-1",
+                "orgJwt": "e30.eyJvcmdfaWQiOiJvcmctMSIsIndvcmtzcGFjZV9pZCI6IndvcmtzcGFjZS0xIn0.x",
+                "orgJwtExpires": "2100-01-01T00:00:00.000Z",
+                "sessionToken": "session-token",
+                "userId": "user-1",
+                "workspaceId": "workspace-1"
+            }
+        },
+        "reply": {
+            "ok": true,
+            "result": {
+                "busy": true,
+                "email": "",
+                "error": "",
+                "lastRaw": "",
+                "lastTakeId": "",
+                "lastTakeRetryable": false,
+                "lastTakeStatus": "",
+                "lastText": "",
+                "name": "",
+                "oauthPending": false,
+                "otpSent": true,
+                "outputWarning": "",
+                "partial": "",
+                "pendingEmail": "demo@example.com",
+                "phase": "idle",
+                "retrying": false,
+                "settings": {
+                    "appearance": "system",
+                    "audioWhenDictating": "keepPlaying",
+                    "autoPaste": true,
+                    "clipboardHistory": false,
+                    "idleTimeoutSecs": 180,
+                    "incognito": false,
+                    "inputDevice": "",
+                    "languageHint": "",
+                    "pillPosition": "bottom",
+                    "pillScale": 1.3,
+                    "pillVisibility": "show",
+                    "retainFailedTakeAudio": true,
+                    "screenContext": false,
+                    "sounds": true,
+                    "stylePreset": "",
+                    "voiceSendAllowTerminals": false,
+                    "voiceSendAllowUnverifiedFocus": false,
+                    "voiceSendAutoStop": true,
+                    "voiceSendEnabled": false,
+                    "voiceSendPressEnter": true,
+                    "voiceSendTrigger": "send"
+                },
+                "signedIn": false
+            }
+        },
+        "requests": [
+            {
+                "body": {
+                    "code": "123456",
+                    "identifier": "demo@example.com",
+                    "method": "code"
+                },
+                "headers": {
+                    "accept": "application/json",
+                    "content-type": "application/json",
+                    "host": "login.sarvam.ai",
+                    "user-agent": "Kivi/1.9.9 (Windows NT 10.0; X64)"
+                },
+                "method": "POST",
+                "path": "/identity/self-service/login?flow=flow-2"
+            },
+            {
+                "body": {
+                },
+                "headers": {
+                    "accept": "application/json",
+                    "content-type": "application/json",
+                    "host": "auth.sarvam.ai",
+                    "user-agent": "Kivi/1.9.9 (Windows NT 10.0; X64)",
+                    "x-session-token": "session-token"
+                },
+                "method": "POST",
+                "path": "/api/v2/auth/jwt"
+            },
+            {
+                "headers": {
+                    "accept": "application/json",
+                    "authorization": "Bearer e30.eyJvcmdfaWQiOiJvcmctMSIsIndvcmtzcGFjZV9pZCI6IndvcmtzcGFjZS0xIn0.x",
+                    "host": "auth.sarvam.ai",
+                    "user-agent": "Mozilla/5.0"
+                },
+                "method": "GET",
+                "path": "/api/v2/me/orgs-with-workspaces"
+            },
+            {
+                "headers": {
+                    "accept": "application/json",
+                    "authorization": "Bearer e30.eyJvcmdfaWQiOiJvcmctMSIsIndvcmtzcGFjZV9pZCI6IndvcmtzcGFjZS0xIn0.x",
+                    "host": "kivi.sarvam.ai",
+                    "user-agent": "Mozilla/5.0"
+                },
+                "method": "GET",
+                "path": "/v1/billing/entitlement"
+            },
+            {
+                "headers": {
+                    "accept": "application/json",
+                    "authorization": "Bearer e30.eyJvcmdfaWQiOiJvcmctMSIsIndvcmtzcGFjZV9pZCI6IndvcmtzcGFjZS0xIn0.x",
+                    "host": "kivi.sarvam.ai",
+                    "user-agent": "Mozilla/5.0"
+                },
+                "method": "GET",
+                "path": "/v1/privacy-settings"
+            },
+            {
+                "headers": {
+                    "accept": "application/json",
+                    "authorization": "Bearer e30.eyJvcmdfaWQiOiJvcmctMSIsIndvcmtzcGFjZV9pZCI6IndvcmtzcGFjZS0xIn0.x",
+                    "host": "kivi.sarvam.ai",
+                    "user-agent": "Mozilla/5.0"
+                },
+                "method": "GET",
+                "path": "/v1/usage"
+            },
+            {
+                "headers": {
+                    "accept": "application/json",
+                    "content-type": "application/json",
+                    "host": "login.sarvam.ai",
+                    "user-agent": "Kivi/1.9.9 (Windows NT 10.0; X64)",
+                    "x-session-token": "session-token"
+                },
+                "method": "GET",
+                "path": "/identity/sessions/whoami"
+            }
+        ],
+        "step": "right code"
+    }
+]

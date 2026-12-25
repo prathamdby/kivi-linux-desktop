@@ -33,23 +33,29 @@ target_compile_options(kivi_muffle PRIVATE -Wall -Wextra)
 target_link_libraries(kivi_muffle PRIVATE m)
 set_target_properties(kivi_muffle PROPERTIES PREFIX "lib" OUTPUT_NAME "kivi_muffle")
 
-# The tests load the real Main.qml, so they carry the resources too.
+# Each tests/*_tests.cpp is its own program. They load the real Main.qml, so
+# they carry the resources too.
 enable_testing()
-add_executable(kivi_tests tests/kivi_tests.cpp src/resources.qrc)
-target_link_libraries(kivi_tests PRIVATE kivi_core Qt6::Test)
-# The test file is mostly Qt template instantiations; unoptimized builds cut compile time.
-target_compile_options(kivi_tests PRIVATE -O0)
-add_test(NAME kivi_tests COMMAND kivi_tests)
-set_tests_properties(kivi_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;KIVI_DISABLE_SECRET_SERVICE=1")
+add_library(kivi_resources OBJECT src/resources.qrc)
+target_link_libraries(kivi_resources PRIVATE Qt6::Core)
+file(GLOB test_sources CONFIGURE_DEPENDS tests/*_tests.cpp)
+foreach(test_source ${test_sources})
+  get_filename_component(test_name ${test_source} NAME_WE)
+  add_executable(${test_name} ${test_source} $<TARGET_OBJECTS:kivi_resources>)
+  target_link_libraries(${test_name} PRIVATE kivi_core Qt6::Test Qt6::Widgets)
+  # The tests are mostly Qt template instantiations; unoptimized builds cut compile time.
+  target_compile_options(${test_name} PRIVATE -O0)
+  target_compile_definitions(${test_name} PRIVATE
+    KIVI_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests"
+    KIVI_TEST_BINARY="$<TARGET_FILE:kivi>"
+    KIVI_TEST_VERSION="${PROJECT_VERSION}")
+  add_dependencies(${test_name} kivi)
+  add_test(NAME ${test_name} COMMAND ${test_name})
+  set_tests_properties(${test_name} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;KIVI_DISABLE_SECRET_SERVICE=1")
+endforeach()
 
 # Sends keys to real windows on a headless sway; skipped where that is missing.
-add_executable(keys_tests tests/keys_tests.cpp)
-target_link_libraries(keys_tests PRIVATE kivi_core Qt6::Test Qt6::Widgets)
-target_compile_definitions(keys_tests PRIVATE KIVI_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests")
-add_test(NAME keys_tests COMMAND keys_tests)
-set_tests_properties(keys_tests PROPERTIES
-  ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
-  SKIP_REGULAR_EXPRESSION "SKIP   :")
+set_tests_properties(keys_tests PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP   :")
 
 # `cmake --install build --prefix ~/.local` puts the app in the launcher
 # before it is packaged; a package installs the same files under /usr.
