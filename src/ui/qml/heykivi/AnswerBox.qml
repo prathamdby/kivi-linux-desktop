@@ -450,6 +450,8 @@ Rectangle {
                             }
                         }
                         background: Rectangle {
+                            implicitWidth: 120
+                            implicitHeight: 40
                             radius: 8
                             color: "transparent"
                             border.width: 1
@@ -474,6 +476,8 @@ Rectangle {
                         root.editRequested(instruction);
                     }
                     background: Rectangle {
+                        implicitWidth: 120
+                        implicitHeight: 40
                         radius: 8
                         color: "transparent"
                         border.width: 1
@@ -685,6 +689,8 @@ Rectangle {
                             event.accepted = true;
                     }
                     background: Rectangle {
+                        implicitWidth: 120
+                        implicitHeight: 40
                         radius: 8
                         color: "transparent"
                         border.width: 1

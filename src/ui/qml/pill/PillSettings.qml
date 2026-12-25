@@ -313,6 +313,10 @@ ColumnLayout {
                                 width: 24
                                 height: 24
                                 padding: 0
+                                topInset: 0
+                                bottomInset: 0
+                                leftInset: 0
+                                rightInset: 0
                                 flat: true
                                 focusPolicy: Qt.StrongFocus
                                 Accessible.name: modelData.label

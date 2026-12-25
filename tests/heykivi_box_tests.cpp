@@ -344,6 +344,20 @@ private slots:
         QVERIFY(!box.view.rootObject()->property("editing").toBool());
     }
 
+    void theTextFieldsKeepTheirHeight() {
+        Box asked;
+        QVERIFY(asked.show(boxOf(oneQuestion())));
+        QTRY_VERIFY(asked.find("answerField"));
+        QTRY_VERIFY(asked.find("answerField")->height() >= 32.0);
+
+        Box edited;
+        QVERIFY(edited.show(plainBox("Paris.")));
+        QVERIFY(edited.doubleClick("answerText"));
+        QTRY_VERIFY(edited.view.rootObject()->property("editing").toBool());
+        QTRY_VERIFY(edited.find("boxEditor")->height() >= 32.0);
+        QTRY_VERIFY(edited.find("instructionField")->height() >= 32.0);
+    }
+
     void escapeDiscardsAnEdit() {
         Box box;
         QVERIFY(box.show(plainBox("Paris.")));

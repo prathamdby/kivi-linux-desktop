@@ -36,6 +36,8 @@ Rectangle {
                 Layout.preferredWidth: 96
                 text: modelData.label
                 flat: true
+                topInset: 0
+                bottomInset: 0
                 focusPolicy: Qt.StrongFocus
                 Material.roundedScale: Math.min(6, theme.radius)
                 background: Rectangle {

@@ -86,6 +86,15 @@ int countWhere(const QImage &image, const QRect &region, const std::function<boo
     return count;
 }
 
+QList<QQuickItem *> buttonsUnder(QQuickItem *from) {
+    QList<QQuickItem *> buttons;
+    if (from->inherits("QQuickAbstractButton"))
+        buttons << from;
+    for (auto *child : from->childItems())
+        buttons << buttonsUnder(child);
+    return buttons;
+}
+
 QImage grab(QQuickView &view, const QColor &background = Qt::transparent) {
     view.setColor(background);
     view.show();
@@ -688,6 +697,26 @@ private slots:
         QVERIFY(sawScaleReset);
         QCOMPARE(settings->property("shownVisibility").toString(), QStringLiteral("show"));
         QVERIFY2(qml.warnings.isEmpty(), qPrintable(qml.warnings.join('\n')));
+    }
+
+    void settingsButtonBackgroundsFillTheirHeight() {
+        QTemporaryDir dir;
+        Theme theme(dir.path() + "/theme");
+        QmlView qml(theme);
+        QVERIFY2(qml.load(QUrl(QStringLiteral("qrc:/pill/PillSettings.qml"))),
+                 qPrintable(qml.warnings.join('\n')));
+        qml.view.resize(760, 1600);
+        qml.view.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&qml.view));
+        for (const QString &name : {QStringLiteral("accentSwatches"), QStringLiteral("showOrbControl")}) {
+            const QList<QQuickItem *> buttons = buttonsUnder(qml.item(name));
+            QVERIFY(!buttons.isEmpty());
+            for (QQuickItem *button : buttons) {
+                QQuickItem *background = button->property("background").value<QQuickItem *>();
+                QVERIFY(background);
+                QTRY_COMPARE(background->height(), button->height());
+            }
+        }
     }
 
     void settingsStageDragRequestsPosition() {
