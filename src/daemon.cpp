@@ -179,6 +179,11 @@ bool KiviDaemon::listen() {
     KiviPaths::ensureDir(KiviPaths::dataDir());
     KiviPaths::ensureDir(KiviPaths::runtimeDir());
 
+    m_ownerLock = std::make_unique<QLockFile>(socketPath() + QStringLiteral(".lock"));
+    m_ownerLock->setStaleLockTime(0);
+    if (!m_ownerLock->tryLock())
+        return false;
+
     // Never steal a socket from a daemon that is still answering.
     QLocalSocket probe;
     probe.connectToServer(socketPath());
@@ -2092,7 +2097,8 @@ void KiviDaemon::handleRequest(QLocalSocket *socket, const QJsonObject &request)
         const QJsonObject body = Kivi::buildCreateMemoryRequest(
             QUuid::createUuid().toString(QUuid::WithoutBraces), word,
             request.value(QStringLiteral("description")).toString().trimmed(),
-            request.value(QStringLiteral("category")).toString(), scopeId);
+            request.value(QStringLiteral("category")).toString(), scopeId,
+            request.value(QStringLiteral("heardForm")).toString().trimmed());
         runMemoryMutation("POST", QStringLiteral("v1/memory-forest?dictionary_metadata=1"), body, socket, id);
     } else if (command == QLatin1String("memory_update")) {
         if (!m_auth->signedIn()) {

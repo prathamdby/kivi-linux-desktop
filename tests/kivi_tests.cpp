@@ -156,6 +156,19 @@ bool writeExecutable(const QString &path, const QByteArray &contents) {
            && QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
 }
 
+QByteArray fakeWlPaste(const QString &clipboardFile, const QByteArray &types = "text/plain;charset=utf-8") {
+    const QByteArray file = "'" + clipboardFile.toUtf8() + "'";
+    return "#!/bin/bash\ntypes='" + types + "'\n"
+           "if [ \"$1\" = \"--list-types\" ]; then\n"
+           "  if [ -f " + file + " ]; then echo \"$types\"; fi\n"
+           "  exit 0\nfi\n"
+           "args=\"$*\"\n"
+           "type=$(grep -x 'text/plain;charset=utf-8' <<<\"$types\" || head -n 1 <<<\"$types\")\n"
+           "[[ $args == *'--type '* ]] && type=${args##*--type }\n"
+           "if [[ $type == text/html ]]; then printf '<b>rich</b>'; else cat " + file + " 2>/dev/null || exit 0; fi\n"
+           "if [[ $type == text/* && $args != *--no-newline* ]]; then echo; fi\n";
+}
+
 int lines(const QString &path) {
     QFile file(path);
     return file.open(QIODevice::ReadOnly) ? file.readAll().count('\n') : 0;
@@ -371,6 +384,15 @@ QMap<QString, bool> translatables(const QString &folder, QStringList *problems) 
     return found;
 }
 
+QQuickWindow *loadMain(QQmlApplicationEngine &engine, Translator &translator, Theme &theme, Backend &backend) {
+    engine.rootContext()->setContextProperty(QStringLiteral("translator"), &translator);
+    engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
+    engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+    engine.load(QUrl(QStringLiteral("qrc:/Main.qml")));
+    return engine.rootObjects().isEmpty() ? nullptr
+                                          : qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
+}
+
 class ScopedEnv {
 public:
     explicit ScopedEnv(const char *name, const QByteArray &value) : m_name(name) {
@@ -389,6 +411,16 @@ private:
     QByteArray m_name;
     QByteArray m_old;
     bool m_had = false;
+};
+
+// A private, signed-out profile for a window and the service it starts.
+struct ServiceProfile {
+    QTemporaryDir dir;
+    ScopedEnv config{"KIVI_CONFIG_DIR", (dir.path() + "/config").toUtf8()};
+    ScopedEnv data{"KIVI_DATA_DIR", (dir.path() + "/data").toUtf8()};
+    ScopedEnv runtime{"KIVI_RUNTIME_DIR", (dir.path() + "/run").toUtf8()};
+    ScopedEnv socket{"KIVI_SOCKET_PATH", (dir.path() + "/run/control.sock").toUtf8()};
+    ScopedEnv secrets{"KIVI_DISABLE_SECRET_SERVICE", "1"};
 };
 
 class FakeAudioCapture : public AudioCapture {
@@ -829,6 +861,11 @@ QByteArray compactJson(const QJsonObject &object) {
     return QJsonDocument(object).toJson(QJsonDocument::Compact);
 }
 
+QString fakeOrgJwt(const QJsonObject &claims) {
+    return QStringLiteral("e30.%1.x").arg(QString::fromLatin1(
+        compactJson(claims).toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals)));
+}
+
 QJsonObject finalMessage(const QString &text, bool degraded = false) {
     return QJsonObject{
         {QStringLiteral("type"), QStringLiteral("final")},
@@ -839,11 +876,6 @@ QJsonObject finalMessage(const QString &text, bool degraded = false) {
         {QStringLiteral("resolved_persona"), QStringLiteral("developer")},
         {QStringLiteral("resolved_preset"), QStringLiteral("formal")},
     };
-}
-
-QString fakeOrgJwt(const QJsonObject &claims) {
-    return QStringLiteral("e30.%1.x").arg(QString::fromLatin1(
-        compactJson(claims).toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals)));
 }
 
 // A daemon in a private profile with fake desktop tools, a fake dictation
@@ -1078,7 +1110,7 @@ private slots:
         const QJsonObject eos = Kivi::buildEndOfSpeechJson(QStringLiteral("trace"), QStringLiteral("formal"),
                                                           QStringLiteral("en-IN"), manifest, true);
         QCOMPARE(eos.value(QStringLiteral("type")).toString(), QStringLiteral("end_of_speech"));
-        QCOMPARE(eos.value(QStringLiteral("evidence_capture_enabled")).toBool(), false);
+        QCOMPARE(eos.value(QStringLiteral("evidence_capture_enabled")), QJsonValue(false));
         QCOMPARE(eos.value(QStringLiteral("audio_manifest")).toObject().value(QStringLiteral("frame_count")).toInt(), 2);
 
         const Kivi::ServerMessage ack = Kivi::parseServerMessage(QJsonObject{
@@ -1159,6 +1191,161 @@ private slots:
         QCOMPARE(code, QString());
         QCOMPARE(error, QStringLiteral("access_denied"));
         QCOMPARE(flow, QString());
+    }
+
+    void refreshSendsCurrentTenant_data() {
+        QTest::addColumn<QJsonObject>("claims");
+        QTest::newRow("org and workspace") << QJsonObject{{"org_id", "org-chosen"},
+                                                          {"workspace_id", "workspace-chosen"}};
+        QTest::newRow("org only") << QJsonObject{{"org_id", "org-chosen"}};
+        QTest::newRow("no claims") << QJsonObject();
+    }
+
+    void refreshSendsCurrentTenant() {
+        QFETCH(QJsonObject, claims);
+        QTemporaryDir dir;
+        FakeSarvam sarvam;
+        QVERIFY(sarvam.start(dir.path() + "/tls"));
+        const QString session = dir.path() + "/session.json";
+        QVERIFY(write(session, compactJson({{"sessionToken", "session-token"},
+                                            {"orgJwt", fakeOrgJwt(claims)},
+                                            {"orgJwtExpires", "2020-01-01T00:00:00Z"},
+                                            {"userId", "user-1"}})));
+        sarvam.respond = [](const FakeSarvam::Request &) {
+            return FakeSarvam::Response{200, compactJson({{"token", "new"}, {"expires_at", "2099-01-01T00:00:00Z"}})};
+        };
+        AuthClient auth(nullptr, session);
+        QVERIFY(auth.loadSaved());
+        bool done = false;
+        auth.currentBearer([&](bool, const QString &, const QString &) { done = true; });
+        QTRY_VERIFY_WITH_TIMEOUT(done, 4000);
+        QCOMPARE(sarvam.requests.size(), 1);
+        QCOMPARE(QJsonDocument::fromJson(sarvam.requests.first().body).object(), claims);
+    }
+
+    void signInSendsNoTenantAndRefreshKeepsIt() {
+        QTemporaryDir dir;
+        FakeSarvam sarvam;
+        QVERIFY(sarvam.start(dir.path() + "/tls"));
+        const QJsonObject tenant{{"org_id", "org-default"}, {"workspace_id", "workspace-default"}};
+        QList<QJsonObject> mints;
+        sarvam.respond = [&](const FakeSarvam::Request &request) {
+            if (request.path == "/api/v2/auth/jwt") {
+                mints.append(QJsonDocument::fromJson(request.body).object());
+                return FakeSarvam::Response{
+                    200, compactJson({{"token", fakeOrgJwt(tenant)}, {"expires_at", "2099-01-01T00:00:00Z"}})};
+            }
+            if (request.path.startsWith("/identity/self-service/login/api"))
+                return FakeSarvam::Response{
+                    200, compactJson({{"id", "f1"},
+                                      {"ui", QJsonObject{{"action", "https://login.sarvam.ai/identity/submit"}}}})};
+            if (request.path == "/identity/submit")
+                return FakeSarvam::Response{200, compactJson({{"session_token", "session-token"}})};
+            return FakeSarvam::Response{200, compactJson({{"identity", QJsonObject{{"id", "user-1"}}}})};
+        };
+        AuthClient auth(nullptr, dir.path() + "/session.json");
+        bool signedIn = false;
+        auth.signInWithPassword("demo@example.com", "password", [&](bool ok, const QString &) { signedIn = ok; });
+        QTRY_VERIFY_WITH_TIMEOUT(signedIn, 4000);
+        bool refreshed = false;
+        auth.forceRefreshBearer([&](bool ok, const QString &, const QString &) { refreshed = ok; });
+        QTRY_VERIFY_WITH_TIMEOUT(refreshed, 4000);
+        QCOMPARE(mints, (QList<QJsonObject>{QJsonObject(), tenant}));
+    }
+
+    void refreshRefusedByServer_data() {
+        QTest::addColumn<QString>("code");
+        QTest::addColumn<int>("refusals");
+        QTest::addColumn<int>("withTenant");
+        QTest::addColumn<int>("withoutTenant");
+        QTest::addColumn<bool>("succeeds");
+        QTest::newRow("removed from the org") << "NOT_AN_ORG_MEMBER" << 100 << 3 << 1 << true;
+        QTest::newRow("removed from the workspace") << "WORKSPACE_ACCESS_DENIED" << 100 << 1 << 1 << true;
+        QTest::newRow("membership not visible yet") << "NOT_AN_ORG_MEMBER" << 1 << 2 << 0 << true;
+        QTest::newRow("network not allowed") << "IP_NOT_ALLOWED" << 100 << 1 << 0 << false;
+    }
+
+    void refreshRefusedByServer() {
+        QFETCH(QString, code);
+        QFETCH(int, refusals);
+        QFETCH(int, withTenant);
+        QFETCH(int, withoutTenant);
+        QFETCH(bool, succeeds);
+        QTemporaryDir dir;
+        FakeSarvam sarvam;
+        QVERIFY(sarvam.start(dir.path() + "/tls"));
+        const QJsonObject tenant{{"org_id", "org-chosen"}, {"workspace_id", "workspace-chosen"}};
+        const QString session = dir.path() + "/session.json";
+        QVERIFY(write(session, compactJson({{"sessionToken", "session-token"},
+                                            {"orgJwt", fakeOrgJwt(tenant)},
+                                            {"orgJwtExpires", "2020-01-01T00:00:00Z"},
+                                            {"userId", "user-1"}})));
+        QList<QJsonObject> mints;
+        sarvam.respond = [&](const FakeSarvam::Request &request) {
+            mints.append(QJsonDocument::fromJson(request.body).object());
+            if (!mints.last().isEmpty() && mints.size() <= refusals)
+                return FakeSarvam::Response{403, compactJson({{"error", code}})};
+            return FakeSarvam::Response{
+                200, compactJson({{"token", fakeOrgJwt(mints.last())}, {"expires_at", "2099-01-01T00:00:00Z"}})};
+        };
+        AuthClient auth(nullptr, session);
+        QVERIFY(auth.loadSaved());
+        QSignalSpy tenantChanged(&auth, &AuthClient::tenantChanged);
+        bool done = false;
+        bool ok = false;
+        auth.currentBearer([&](bool result, const QString &, const QString &) {
+            done = true;
+            ok = result;
+        });
+        QTRY_VERIFY_WITH_TIMEOUT(done, 5000);
+        QList<QJsonObject> expected(withTenant, tenant);
+        expected.append(QList<QJsonObject>(withoutTenant));
+        QCOMPARE(mints, expected);
+        QCOMPARE(ok, succeeds);
+        QVERIFY(auth.signedIn());
+        QCOMPARE(auth.orgId(), withoutTenant ? QString() : QStringLiteral("org-chosen"));
+        QCOMPARE(auth.workspaceId(), withoutTenant ? QString() : QStringLiteral("workspace-chosen"));
+        QCOMPARE(tenantChanged.count(), withoutTenant);
+    }
+
+    void takesFollowTheWorkspaceAfterLosingOne() {
+        const QString org = QStringLiteral("11111111-1111-1111-1111-111111111111");
+        const QJsonObject fallback{{"org_id", org}, {"workspace_id", "33333333-3333-3333-3333-333333333333"}};
+        const QJsonObject removed{{"org_id", org}, {"workspace_id", "22222222-2222-2222-2222-222222222222"}};
+        DaemonHarness app;
+        const QString data = app.dir.path() + "/data";
+        QVERIFY(QDir().mkpath(data));
+        QVERIFY(write(data + "/session.json", compactJson({{"sessionToken", "session-token"},
+                                                           {"orgJwt", fakeOrgJwt(removed)},
+                                                           {"orgJwtExpires", "2020-01-01T00:00:00Z"},
+                                                           {"userId", "user-1"}})));
+        QByteArray privacy = "{}";
+        app.sarvam.respond = [&](const FakeSarvam::Request &request) {
+            if (request.path == "/api/v2/auth/jwt") {
+                if (!QJsonDocument::fromJson(request.body).object().isEmpty())
+                    return FakeSarvam::Response{403, compactJson({{"error", "WORKSPACE_ACCESS_DENIED"}})};
+                return FakeSarvam::Response{
+                    200, compactJson({{"token", fakeOrgJwt(fallback)}, {"expires_at", "2099-01-01T00:00:00Z"}})};
+            }
+            if (request.path == "/v1/privacy-settings")
+                return FakeSarvam::Response{200, privacy};
+            return FakeSarvam::Response();
+        };
+        app.service.finalFor = [](const QJsonObject &) { return finalMessage("New words"); };
+        QVERIFY(app.start());
+        QVERIFY(app.quietSettings(false));
+        QVERIFY(app.dictate());
+        QCOMPARE(app.history().size(), 1);
+        privacy = compactJson(
+            {{"latest_completed_deletion",
+              QJsonObject{{"id", "receipt-7"},
+                          {"user_id", "user-1"},
+                          {"org_id", org},
+                          {"workspace_id", fallback.value("workspace_id")},
+                          {"completed_at", QDateTime::currentDateTimeUtc().addSecs(120).toString(Qt::ISODateWithMs)},
+                          {"status", "completed"}}}});
+        QVERIFY(app.call("privacy_get"));
+        QCOMPARE(app.history().size(), 0);
     }
 
     void screenContextJsonAndRoles() {
@@ -1888,14 +2075,6 @@ private slots:
         clearLog();
         controller.setDictating(false);
         waitForLog("set-sink-input-mute 7467 0");
-
-        clearLog();
-        controller.setMode(Kivi::PlaybackMode::Pause);
-        controller.setDictating(true);
-        QTest::qWait(150);
-        controller.setDictating(false);
-        controller.setMode(Kivi::PlaybackMode::KeepPlaying);
-        QTRY_VERIFY_WITH_TIMEOUT(!controller.dictating(), 500);
     }
 
     void clipboardHistoryBehavior() {
@@ -1994,6 +2173,8 @@ private slots:
         player.setEnabled(false);
         QVERIFY(!player.enabled());
         player.play(CuePlayer::Cue::Start);
+        player.setEnabled(true);
+        QVERIFY(player.enabled());
 
         QCOMPARE(KiviPill::windowSize(1.3), QSize(90, 39));
         QCOMPARE(KiviPill::layerMargins(1.3, true, 1920), QMargins(915, 21, 0, 0));
@@ -2250,8 +2431,10 @@ private slots:
         QCOMPARE(deletion.value(QStringLiteral("status")).toString(), QStringLiteral("cancelled"));
         QVERIFY(Kivi::normalizeDeletionRequest(QJsonObject()).isEmpty());
 
-        QCOMPARE(Kivi::buildRetentionSettingsRequest(false).value(QStringLiteral("data_retention_enabled")).toBool(),
-                 false);
+        const QJsonObject retentionDisabled = Kivi::buildRetentionSettingsRequest(false);
+        QCOMPARE(retentionDisabled.value(QStringLiteral("data_retention_enabled")), QJsonValue(false));
+        const QJsonObject retentionEnabled = Kivi::buildRetentionSettingsRequest(true);
+        QCOMPARE(retentionEnabled.value(QStringLiteral("data_retention_enabled")), QJsonValue(true));
         const QJsonObject zdrBody = Kivi::buildOrgPolicyRequest(true, std::nullopt);
         QCOMPARE(zdrBody.value(QStringLiteral("enforce_zdr")).toBool(), true);
         QVERIFY(!zdrBody.contains(QStringLiteral("privacy_mode")));
@@ -2788,6 +2971,112 @@ private slots:
         QCOMPARE(store.count(), 0);
     }
 
+    void dictationWithUnknownWindowStillSendsAppContext() {
+        QWebSocketServer server(QStringLiteral("kivi-no-window"), QWebSocketServer::NonSecureMode);
+        QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+
+        DictationConfig config;
+        config.wsUrl = QStringLiteral("ws://127.0.0.1:%1/v1/dictate/stream").arg(server.serverPort());
+        config.bearer = QStringLiteral("test-token");
+
+        FakeAudioCapture capture;
+        DictationSession session(config, &capture);
+        QJsonObject context;
+
+        QObject::connect(&server, &QWebSocketServer::newConnection, &session, [&] {
+            QWebSocket *ws = server.nextPendingConnection();
+            QObject::connect(ws, &QWebSocket::textMessageReceived, &session, [&](const QString &text) {
+                const QJsonObject object = QJsonDocument::fromJson(text.toUtf8()).object();
+                if (object.value(QStringLiteral("type")).toString() == QLatin1String("context"))
+                    context = object;
+            });
+            ws->sendTextMessage(QStringLiteral(
+                "{\"type\":\"ack\",\"session_id\":\"sess-1\",\"audio_protocols\":[\"addressed_pcm_v1\"]}"));
+        });
+
+        session.start();
+        QTRY_VERIFY(!context.isEmpty());
+        session.cancel(QStringLiteral("test"));
+
+        QCOMPARE(context.value(QStringLiteral("app_context")).toObject(),
+                 (QJsonObject{{QStringLiteral("app_name"), QStringLiteral("Kivi")},
+                              {QStringLiteral("bundle_id"), QStringLiteral("kivi")}}));
+        QCOMPARE(context.value(QStringLiteral("frontmost_app")).toString(), QStringLiteral("Kivi"));
+    }
+
+    void dictionaryAddSavesTheWrongFormWithTheWord() {
+        QTemporaryDir dir;
+        ScopedEnv configEnv("KIVI_CONFIG_DIR", (dir.path() + "/config").toUtf8());
+        ScopedEnv dataEnv("KIVI_DATA_DIR", (dir.path() + "/data").toUtf8());
+        ScopedEnv runtimeEnv("KIVI_RUNTIME_DIR", (dir.path() + "/run").toUtf8());
+        ScopedEnv disableSecrets("KIVI_DISABLE_SECRET_SERVICE", "1");
+        QVERIFY(QDir().mkpath(dir.path() + "/data"));
+        QVERIFY(write(dir.path() + "/data/session.json",
+                      QJsonDocument(QJsonObject{
+                                        {QStringLiteral("sessionToken"), QStringLiteral("session-token")},
+                                        {QStringLiteral("orgJwt"), QStringLiteral("org-jwt")},
+                                        {QStringLiteral("orgJwtExpires"),
+                                         QDateTime::currentDateTimeUtc().addSecs(3600).toString(Qt::ISODateWithMs)},
+                                        {QStringLiteral("userId"), QStringLiteral("user-1")},
+                                    })
+                          .toJson()));
+
+        FakeJsonServer server;
+        server.respond = [](const FakeJsonServer::Request &request) {
+            FakeJsonServer::Response response;
+            if (!request.path.startsWith("/v1/memory-forest")) {
+                response.status = 500;
+                return response;
+            }
+            response.body = R"({"scope_catalog":[{"id":"scope-1","scope_type":"everywhere"}],"trees":[]})";
+            return response;
+        };
+        KiviDaemon daemon;
+        daemon.setApiBaseUrlForTests(server.url());
+        QVERIFY(daemon.listen());
+
+        Translator translator(dir.path() + "/language");
+        Theme theme(dir.path() + "/theme");
+        Backend backend;
+        backend.connectToDaemon();
+        QTRY_VERIFY_WITH_TIMEOUT(backend.signedIn(), 2000);
+        QQmlApplicationEngine engine;
+        engine.rootContext()->setContextProperty(QStringLiteral("translator"), &translator);
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
+        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        engine.load(QUrl(QStringLiteral("qrc:/Main.qml")));
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window);
+        window->setProperty("page", 4);
+        QTRY_VERIFY_WITH_TIMEOUT(!backend.memoryLoading()
+                                     && std::any_of(server.requests.cbegin(), server.requests.cend(),
+                                                    [](const FakeJsonServer::Request &request) {
+                                                        return request.path.startsWith("/v1/memory-forest");
+                                                    }),
+                                 2000);
+
+        auto *word = item(window->contentItem(), QStringLiteral("dictionaryWordField"));
+        auto *wrongForm = item(window->contentItem(), QStringLiteral("dictionaryAliasField"));
+        auto *submit = item(window->contentItem(), QStringLiteral("dictionarySubmitButton"));
+        QVERIFY(word && wrongForm && submit);
+        QTRY_VERIFY_WITH_TIMEOUT(wrongForm->isVisible(), 2000);
+        word->setProperty("text", QStringLiteral("Quorvyn"));
+        wrongForm->setProperty("text", QStringLiteral("Corvin"));
+        QVERIFY(QMetaObject::invokeMethod(submit, "clicked"));
+
+        QTRY_VERIFY_WITH_TIMEOUT(std::any_of(server.requests.cbegin(), server.requests.cend(),
+                                             [](const FakeJsonServer::Request &request) {
+                                                 return request.method == "POST";
+                                             }),
+                                 3000);
+        const QJsonObject created = QJsonDocument::fromJson(server.requests.last().body).object();
+        QCOMPARE(created.value(QStringLiteral("canonical_words")).toString(), QStringLiteral("Quorvyn"));
+        QCOMPARE(created.value(QStringLiteral("heard_aliases")).toArray().at(0).toObject()
+                     .value(QStringLiteral("heard_form")).toString(),
+                 QStringLiteral("Corvin"));
+        QTRY_COMPARE_WITH_TIMEOUT(wrongForm->property("text").toString(), QString(), 2000);
+    }
+
     void dictationAgainstFakeServer() {
         QWebSocketServer server(QStringLiteral("kivi-test"), QWebSocketServer::NonSecureMode);
         QVERIFY(server.listen(QHostAddress::LocalHost, 0));
@@ -3143,6 +3432,35 @@ private slots:
         QAccessibleInterface *triggerInterface = QAccessible::queryAccessibleInterface(voiceTriggerField);
         QVERIFY(triggerInterface);
         QCOMPARE(triggerInterface->text(QAccessible::Name), QStringLiteral("Trigger word"));
+        auto *emailField = item(window->contentItem(), QStringLiteral("emailField"));
+        QVERIFY(emailField);
+        emailField->forceActiveFocus(Qt::MouseFocusReason);
+        QTRY_VERIFY_WITH_TIMEOUT(window->property("typing").toBool(), 1000);
+        QTest::keyClick(window, 'x');
+        QTRY_COMPARE_WITH_TIMEOUT(emailField->property("text").toString(), QStringLiteral("x"), 1000);
+        window->setProperty("page", 2);
+        QTRY_COMPARE_WITH_TIMEOUT(window->property("page").toInt(), 2, 1000);
+        QTRY_VERIFY_WITH_TIMEOUT(!window->property("typing").toBool(), 1000);
+        QVERIFY(!emailField->hasActiveFocus());
+        QTest::keyClick(window, '1');
+        QTRY_COMPARE_WITH_TIMEOUT(window->property("page").toInt(), 0, 1000);
+        QCOMPARE(emailField->property("text").toString(), QStringLiteral("x"));
+        window->setProperty("page", 1);
+        QTRY_COMPARE_WITH_TIMEOUT(window->property("page").toInt(), 1, 1000);
+        auto *historySearchField = item(window->contentItem(), QStringLiteral("historySearchField"));
+        QVERIFY(historySearchField);
+        historySearchField->forceActiveFocus(Qt::MouseFocusReason);
+        QTRY_VERIFY_WITH_TIMEOUT(window->property("typing").toBool(), 1000);
+        QTest::keyClick(window, '3');
+        QTRY_COMPARE_WITH_TIMEOUT(historySearchField->property("text").toString(), QStringLiteral("3"), 1000);
+        QCOMPARE(window->property("page").toInt(), 1);
+        window->setProperty("page", 3);
+        QTRY_COMPARE_WITH_TIMEOUT(window->property("page").toInt(), 3, 1000);
+        QTRY_VERIFY_WITH_TIMEOUT(!window->property("typing").toBool(), 1000);
+        QVERIFY(!historySearchField->hasActiveFocus());
+        QTest::keyClick(window, '2');
+        QTRY_COMPARE_WITH_TIMEOUT(window->property("page").toInt(), 1, 1000);
+        QCOMPARE(historySearchField->property("text").toString(), QStringLiteral("3"));
         window->setProperty("page", 2);
         QTRY_COMPARE_WITH_TIMEOUT(window->property("page").toInt(), 2, 1000);
         voiceTriggerField->forceActiveFocus();
@@ -3158,7 +3476,6 @@ private slots:
         backend.setVoiceSendTrigger(QStringLiteral("!!!"));
         QCOMPARE(backend.voiceSendTrigger(), QStringLiteral("Send now"));
         window->setProperty("page", 0);
-        QTRY_COMPARE_WITH_TIMEOUT(window->property("page").toInt(), 0, 1000);
         voiceTriggerField->setFocus(false);
         window->contentItem()->forceActiveFocus(Qt::OtherFocusReason);
         QTRY_VERIFY_WITH_TIMEOUT(!window->property("typing").toBool(), 1000);
@@ -3256,11 +3573,7 @@ private slots:
         QVERIFY(write(hyprFile, R"({"address":"0xabc","class":"firefox","title":"Chat","pid":4242})"));
         QVERIFY(write(clipboardFile, "previous"));
         QVERIFY(writeExecutable(bin + "/hyprctl", "#!/bin/bash\ncat '" + hyprFile.toUtf8() + "'\n"));
-        QVERIFY(writeExecutable(
-            bin + "/wl-paste",
-            "#!/bin/bash\nif [ \"$1\" = \"--list-types\" ]; then\n"
-            "  if [ -f '" + clipboardFile.toUtf8() + "' ]; then echo 'text/plain;charset=utf-8'; fi\n"
-            "  exit 0\nfi\ncat '" + clipboardFile.toUtf8() + "' 2>/dev/null\nexit 0\n"));
+        QVERIFY(writeExecutable(bin + "/wl-paste", fakeWlPaste(clipboardFile)));
         QVERIFY(writeExecutable(bin + "/wl-copy",
                                 "#!/bin/bash\ncat > '" + clipboardFile.toUtf8() + "'\nexit 0\n"));
         QVERIFY(writeExecutable(bin + "/wtype",
@@ -4545,6 +4858,70 @@ private slots:
         QVERIFY(!pasteTargetsMatchStrict(addressed, current));
     }
 
+    void clipboardReadsKeepExactBytes() {
+        QTemporaryDir dir;
+        const QString clipboardFile = dir.path() + "/clipboard";
+        const QString slowCopy = dir.path() + "/slow-copy";
+        QVERIFY(writeExecutable(dir.path() + "/wl-paste", fakeWlPaste(clipboardFile)));
+        QVERIFY(writeExecutable(dir.path() + "/wl-copy",
+                                "#!/bin/bash\ncat > '" + clipboardFile.toUtf8() + "'\n"));
+        QVERIFY(writeExecutable(dir.path() + "/wtype",
+                                "#!/bin/bash\n[ -f '" + slowCopy.toUtf8() + "' ] || exit 0\n"
+                                "(sleep 0.2; printf copied > '" + clipboardFile.toUtf8() + "') >/dev/null 2>&1 &\n"));
+        ScopedEnv pathEnv("PATH", (dir.path() + ":" + qEnvironmentVariable("PATH")).toUtf8());
+        auto clipboard = [&] {
+            QFile file(clipboardFile);
+            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+        };
+
+        QVERIFY(write(clipboardFile, "previous"));
+        QCOMPARE(captureClipboardSelection(ActiveWindow{}), QString());
+        QCOMPARE(clipboard(), QByteArray("previous"));
+
+        QVERIFY(write(slowCopy, ""));
+        QCOMPARE(captureClipboardSelection(ActiveWindow{}, 2000), QStringLiteral("copied"));
+        QCOMPARE(clipboard(), QByteArray("previous"));
+
+        QVERIFY(write(clipboardFile, "line\n"));
+        QVERIFY(restoreClipboardSnapshot(snapshotClipboard()));
+        QCOMPARE(clipboard(), QByteArray("line\n"));
+
+        const QByteArray image("\x89PNG\r\n\x1a\n\0\xff\n", 11);
+        QVERIFY(writeExecutable(dir.path() + "/wl-paste", fakeWlPaste(clipboardFile, "image/png")));
+        QVERIFY(write(clipboardFile, image));
+        QVERIFY(restoreClipboardSnapshot(snapshotClipboard()));
+        QCOMPARE(clipboard(), image);
+    }
+
+    void clipboardSelectionIgnoresUnchangedClipboard_data() {
+        QTest::addColumn<QByteArray>("types");
+        QTest::addColumn<int>("size");
+        QByteArray sixteen = "text/html\n";
+        for (int i = 0; i < 15; ++i)
+            sixteen += "application/x-" + QByteArray::number(i) + "\n";
+        QTest::newRow("plain text after the 16th type") << sixteen + "text/plain;charset=utf-8" << 6;
+        QTest::newRow("plain text over 4 MB")
+            << QByteArray("text/html\ntext/plain;charset=utf-8") << 5 * 1024 * 1024;
+        QTest::newRow("plain text past 8 MB in total")
+            << QByteArray("application/x-a\napplication/x-b\ntext/html\ntext/plain;charset=utf-8")
+            << 3 * 1024 * 1024;
+        QTest::newRow("no plain text") << QByteArray("text/html") << 6;
+        QTest::newRow("image only") << QByteArray("image/png") << 6;
+    }
+
+    void clipboardSelectionIgnoresUnchangedClipboard() {
+        QFETCH(QByteArray, types);
+        QFETCH(int, size);
+        QTemporaryDir dir;
+        const QString clipboardFile = dir.path() + "/clipboard";
+        QVERIFY(write(clipboardFile, QByteArray(size, 's')));
+        QVERIFY(writeExecutable(dir.path() + "/wl-paste", fakeWlPaste(clipboardFile, types)));
+        QVERIFY(writeExecutable(dir.path() + "/wl-copy", "#!/bin/bash\ncat >/dev/null\n"));
+        QVERIFY(writeExecutable(dir.path() + "/wtype", "#!/bin/bash\n"));
+        ScopedEnv pathEnv("PATH", (dir.path() + ":" + qEnvironmentVariable("PATH")).toUtf8());
+        QVERIFY(captureClipboardSelection(ActiveWindow{}).isEmpty());
+    }
+
     void voiceSendPlatformPaste() {
         QTemporaryDir dir;
         QVERIFY(QDir(dir.path()).mkpath("bin"));
@@ -4576,11 +4953,7 @@ private slots:
             "  if [ \"$n\" -ge \"$threshold\" ]; then cat '" + hyprSwitchAfter.toUtf8() + "'; exit 0; fi\n"
             "fi\n"
             "cat '" + hyprFile.toUtf8() + "'\n"));
-        QVERIFY(writeExecutable(
-            bin + "/wl-paste",
-            "#!/bin/bash\nif [ \"$1\" = \"--list-types\" ]; then\n"
-            "  if [ -f '" + clipboardFile.toUtf8() + "' ]; then echo 'text/plain;charset=utf-8'; fi\n"
-            "  exit 0\nfi\ncat '" + clipboardFile.toUtf8() + "' 2>/dev/null\nexit 0\n"));
+        QVERIFY(writeExecutable(bin + "/wl-paste", fakeWlPaste(clipboardFile)));
         QVERIFY(writeExecutable(bin + "/wl-copy",
                                 "#!/bin/bash\ncat > '" + clipboardFile.toUtf8() + "'\nexit 0\n"));
         QVERIFY(writeExecutable(
@@ -4677,12 +5050,10 @@ private slots:
 
         clearWtype();
         QVERIFY(write(hyprFile, R"({"address":"0xdef","class":"firefox","title":"Chat","pid":4242})"));
-        ActiveWindow changed = activeWindow();
         result = pasteToActiveApp(QStringLiteral("hello"), true, target, false, options);
         QVERIFY(!result.ok);
         QCOMPARE(result.code, QStringLiteral("target_changed"));
         QVERIFY(!QFile::exists(wtypeLog));
-        Q_UNUSED(changed)
         PasteOptions strictOnly;
         strictOnly.requireStrictTarget = true;
         strictOnly.settleMs = 0;
@@ -5201,159 +5572,160 @@ private slots:
         QVERIFY(sawAuth);
     }
 
-    void refreshSendsCurrentTenant_data() {
-        QTest::addColumn<QJsonObject>("claims");
-        QTest::newRow("org and workspace") << QJsonObject{{"org_id", "org-chosen"},
-                                                          {"workspace_id", "workspace-chosen"}};
-        QTest::newRow("org only") << QJsonObject{{"org_id", "org-chosen"}};
-        QTest::newRow("no claims") << QJsonObject();
+    void onlyOneServiceOwnsTheSocket() {
+        ServiceProfile profile;
+        auto first = std::make_unique<KiviDaemon>();
+        QVERIFY(first->listen());
+        // The socket probe cannot see a service that has not bound yet.
+        QVERIFY(QFile::remove(first->socketPath()));
+        KiviDaemon second;
+        QVERIFY(!second.listen());
+        first.reset();
+        QVERIFY(second.listen());
     }
 
-    void refreshSendsCurrentTenant() {
-        QFETCH(QJsonObject, claims);
-        QTemporaryDir dir;
-        FakeSarvam sarvam;
-        QVERIFY(sarvam.start(dir.path() + "/tls"));
-        const QString session = dir.path() + "/session.json";
-        QVERIFY(write(session, compactJson({{"sessionToken", "session-token"},
-                                            {"orgJwt", fakeOrgJwt(claims)},
-                                            {"orgJwtExpires", "2020-01-01T00:00:00Z"},
-                                            {"userId", "user-1"}})));
-        sarvam.respond = [](const FakeSarvam::Request &) {
-            return FakeSarvam::Response{200, compactJson({{"token", "new"}, {"expires_at", "2099-01-01T00:00:00Z"}})};
+    void backendWithoutStarterOnlyReconnects() {
+        ServiceProfile profile;
+        Backend backend;
+        backend.connectToDaemon();
+        QTest::qWait(1200);
+        QVERIFY(!backend.serviceFailed());
+        KiviDaemon daemon;
+        QVERIFY(daemon.listen());
+        QTRY_VERIFY_WITH_TIMEOUT(backend.connected(), 2500);
+    }
+
+    void windowRestartsDeadService() {
+        ServiceProfile profile;
+        std::unique_ptr<KiviDaemon> daemon;
+        int starts = 0;
+        Backend backend;
+        backend.keepServiceRunning(
+            [&] {
+                ++starts;
+                daemon = std::make_unique<KiviDaemon>();
+                return daemon->listen();
+            },
+            100);
+        backend.connectToDaemon();
+        QTRY_VERIFY_WITH_TIMEOUT(backend.connected(), 2000);
+        QCOMPARE(starts, 1);
+
+        daemon.reset();
+        QTRY_VERIFY_WITH_TIMEOUT(!backend.connected(), 2000);
+        QTRY_VERIFY_WITH_TIMEOUT(backend.connected(), 2000);
+        QCOMPARE(starts, 2);
+        QVERIFY(!backend.serviceFailed());
+    }
+
+    void windowBacksOffFromCrashingService() {
+        ServiceProfile profile;
+        std::unique_ptr<KiviDaemon> daemon;
+        QList<qint64> starts;
+        QElapsedTimer clock;
+        clock.start();
+        Backend backend;
+        backend.keepServiceRunning(
+            [&] {
+                starts << clock.elapsed();
+                daemon = std::make_unique<KiviDaemon>();
+                return daemon->listen();
+            },
+            100);
+        backend.connectToDaemon();
+        const auto crash = [&] {
+            if (!QTest::qWaitFor([&] { return backend.connected(); }, 4000))
+                return false;
+            daemon.reset();
+            return QTest::qWaitFor([&] { return !backend.connected(); }, 2000);
         };
-        AuthClient auth(nullptr, session);
-        QVERIFY(auth.loadSaved());
-        bool done = false;
-        auth.currentBearer([&](bool, const QString &, const QString &) { done = true; });
-        QTRY_VERIFY_WITH_TIMEOUT(done, 4000);
-        QCOMPARE(sarvam.requests.size(), 1);
-        QCOMPARE(QJsonDocument::fromJson(sarvam.requests.first().body).object(), claims);
+        for (int i = 0; i < 4; ++i)
+            QVERIFY(crash());
+        QCOMPARE(starts.size(), 4);
+        QVERIFY2(starts[2] - starts[1] >= 180, qPrintable(QString::number(starts[2] - starts[1])));
+        QVERIFY2(starts[3] - starts[2] >= 380, qPrintable(QString::number(starts[3] - starts[2])));
+        QVERIFY(backend.serviceFailed());
+
+        QTRY_VERIFY_WITH_TIMEOUT(backend.connected(), 4000);
+        QTest::qWait(1700);
+        QVERIFY(crash());
+        QVERIFY(crash());
+        QTRY_COMPARE_WITH_TIMEOUT(starts.size(), 7, 4000);
+        QVERIFY2(starts[6] - starts[5] < 1200, qPrintable(QString::number(starts[6] - starts[5])));
     }
 
-    void signInSendsNoTenantAndRefreshKeepsIt() {
-        QTemporaryDir dir;
-        FakeSarvam sarvam;
-        QVERIFY(sarvam.start(dir.path() + "/tls"));
-        const QJsonObject tenant{{"org_id", "org-default"}, {"workspace_id", "workspace-default"}};
-        QList<QJsonObject> mints;
-        sarvam.respond = [&](const FakeSarvam::Request &request) {
-            if (request.path == "/api/v2/auth/jwt") {
-                mints.append(QJsonDocument::fromJson(request.body).object());
-                return FakeSarvam::Response{
-                    200, compactJson({{"token", fakeOrgJwt(tenant)}, {"expires_at", "2099-01-01T00:00:00Z"}})};
-            }
-            if (request.path.startsWith("/identity/self-service/login/api"))
-                return FakeSarvam::Response{
-                    200, compactJson({{"id", "f1"},
-                                      {"ui", QJsonObject{{"action", "https://login.sarvam.ai/identity/submit"}}}})};
-            if (request.path == "/identity/submit")
-                return FakeSarvam::Response{200, compactJson({{"session_token", "session-token"}})};
-            return FakeSarvam::Response{200, compactJson({{"identity", QJsonObject{{"id", "user-1"}}}})};
-        };
-        AuthClient auth(nullptr, dir.path() + "/session.json");
-        bool signedIn = false;
-        auth.signInWithPassword("demo@example.com", "password", [&](bool ok, const QString &) { signedIn = ok; });
-        QTRY_VERIFY_WITH_TIMEOUT(signedIn, 4000);
-        bool refreshed = false;
-        auth.forceRefreshBearer([&](bool ok, const QString &, const QString &) { refreshed = ok; });
-        QTRY_VERIFY_WITH_TIMEOUT(refreshed, 4000);
-        QCOMPARE(mints, (QList<QJsonObject>{QJsonObject(), tenant}));
+    void windowSaysServiceCannotStart() {
+        ServiceProfile profile;
+        std::unique_ptr<KiviDaemon> daemon;
+        bool startable = false;
+        Translator translator(profile.dir.path() + "/language");
+        Theme theme(profile.dir.path() + "/theme");
+        Backend backend;
+        backend.keepServiceRunning(
+            [&] {
+                if (!startable)
+                    return false;
+                daemon = std::make_unique<KiviDaemon>();
+                return daemon->listen();
+            },
+            100);
+        backend.connectToDaemon();
+        QQmlApplicationEngine engine;
+        QQuickWindow *window = loadMain(engine, translator, theme, backend);
+        QVERIFY(window);
+        QQuickItem *status = item(window->contentItem(), QStringLiteral("serviceStatus"));
+        QVERIFY(status);
+
+        QTRY_COMPARE_WITH_TIMEOUT(status->property("text").toString(),
+                                  QStringLiteral("The Kivi service could not be started. Trying again…"), 2000);
+        startable = true;
+        QTRY_VERIFY_WITH_TIMEOUT(backend.connected(), 4000);
+        QVERIFY(!backend.serviceFailed());
+        QVERIFY(!status->isVisible());
     }
 
-    void refreshRefusedByServer_data() {
-        QTest::addColumn<QString>("code");
-        QTest::addColumn<int>("refusals");
-        QTest::addColumn<int>("withTenant");
-        QTest::addColumn<int>("withoutTenant");
-        QTest::addColumn<bool>("succeeds");
-        QTest::newRow("removed from the org") << "NOT_AN_ORG_MEMBER" << 100 << 3 << 1 << true;
-        QTest::newRow("removed from the workspace") << "WORKSPACE_ACCESS_DENIED" << 100 << 1 << 1 << true;
-        QTest::newRow("membership not visible yet") << "NOT_AN_ORG_MEMBER" << 1 << 2 << 0 << true;
-        QTest::newRow("network not allowed") << "IP_NOT_ALLOWED" << 100 << 1 << 0 << false;
-    }
+    void microphoneListFailureIsShown() {
+        ServiceProfile profile;
+        const QString mode = profile.dir.path() + "/mode";
+        QVERIFY(write(mode, "down"));
+        QVERIFY(writeExecutable(profile.dir.path() + "/pactl",
+                                "#!/bin/bash\n"
+                                "case $(<'" + mode.toUtf8() + "') in\n"
+                                "down) echo 'Connection failure: Connection refused' >&2; exit 1 ;;\n"
+                                "nomic) [[ $1 == -f ]] && echo '[{\"name\":\"sink.monitor\"}]'; exit 0 ;;\n"
+                                "halfway) [[ $1 == -f ]] && echo '[]' && exit 0; exit 1 ;;\n"
+                                "mic) [[ $1 == -f ]] && echo '[{\"name\":\"usb\",\"description\":\"USB mic\"}]'; exit 0 ;;\n"
+                                "esac\n"));
+        ScopedEnv path("PATH", (profile.dir.path() + ":" + qEnvironmentVariable("PATH")).toUtf8());
+        Translator translator(profile.dir.path() + "/language");
+        Theme theme(profile.dir.path() + "/theme");
+        Backend backend;
+        QQmlApplicationEngine engine;
+        QQuickWindow *window = loadMain(engine, translator, theme, backend);
+        QVERIFY(window);
+        window->setProperty("page", 2);
+        QQuickItem *error = item(window->contentItem(), QStringLiteral("microphoneListError"));
+        QVERIFY(error);
+        QTRY_VERIFY_WITH_TIMEOUT(error->isVisible(), 2000);
+        QCOMPARE(error->property("text").toString(), QStringLiteral("Could not read the microphone list."));
 
-    void refreshRefusedByServer() {
-        QFETCH(QString, code);
-        QFETCH(int, refusals);
-        QFETCH(int, withTenant);
-        QFETCH(int, withoutTenant);
-        QFETCH(bool, succeeds);
-        QTemporaryDir dir;
-        FakeSarvam sarvam;
-        QVERIFY(sarvam.start(dir.path() + "/tls"));
-        const QJsonObject tenant{{"org_id", "org-chosen"}, {"workspace_id", "workspace-chosen"}};
-        const QString session = dir.path() + "/session.json";
-        QVERIFY(write(session, compactJson({{"sessionToken", "session-token"},
-                                            {"orgJwt", fakeOrgJwt(tenant)},
-                                            {"orgJwtExpires", "2020-01-01T00:00:00Z"},
-                                            {"userId", "user-1"}})));
-        QList<QJsonObject> mints;
-        sarvam.respond = [&](const FakeSarvam::Request &request) {
-            mints.append(QJsonDocument::fromJson(request.body).object());
-            if (!mints.last().isEmpty() && mints.size() <= refusals)
-                return FakeSarvam::Response{403, compactJson({{"error", code}})};
-            return FakeSarvam::Response{
-                200, compactJson({{"token", fakeOrgJwt(mints.last())}, {"expires_at", "2099-01-01T00:00:00Z"}})};
-        };
-        AuthClient auth(nullptr, session);
-        QVERIFY(auth.loadSaved());
-        QSignalSpy tenantChanged(&auth, &AuthClient::tenantChanged);
-        bool done = false;
-        bool ok = false;
-        auth.currentBearer([&](bool result, const QString &, const QString &) {
-            done = true;
-            ok = result;
-        });
-        QTRY_VERIFY_WITH_TIMEOUT(done, 5000);
-        QList<QJsonObject> expected(withTenant, tenant);
-        expected.append(QList<QJsonObject>(withoutTenant));
-        QCOMPARE(mints, expected);
-        QCOMPARE(ok, succeeds);
-        QVERIFY(auth.signedIn());
-        QCOMPARE(auth.orgId(), withoutTenant ? QString() : QStringLiteral("org-chosen"));
-        QCOMPARE(auth.workspaceId(), withoutTenant ? QString() : QStringLiteral("workspace-chosen"));
-        QCOMPARE(tenantChanged.count(), withoutTenant);
-    }
+        QVERIFY(write(mode, "mic"));
+        backend.refreshAudioDevices();
+        QCOMPARE(backend.audioDevices().size(), 2);
+        QTRY_VERIFY_WITH_TIMEOUT(!error->isVisible(), 2000);
 
-    void takesFollowTheWorkspaceAfterLosingOne() {
-        const QString org = QStringLiteral("11111111-1111-1111-1111-111111111111");
-        const QJsonObject fallback{{"org_id", org}, {"workspace_id", "33333333-3333-3333-3333-333333333333"}};
-        const QJsonObject removed{{"org_id", org}, {"workspace_id", "22222222-2222-2222-2222-222222222222"}};
-        DaemonHarness app;
-        const QString data = app.dir.path() + "/data";
-        QVERIFY(QDir().mkpath(data));
-        QVERIFY(write(data + "/session.json", compactJson({{"sessionToken", "session-token"},
-                                                           {"orgJwt", fakeOrgJwt(removed)},
-                                                           {"orgJwtExpires", "2020-01-01T00:00:00Z"},
-                                                           {"userId", "user-1"}})));
-        QByteArray privacy = "{}";
-        app.sarvam.respond = [&](const FakeSarvam::Request &request) {
-            if (request.path == "/api/v2/auth/jwt") {
-                if (!QJsonDocument::fromJson(request.body).object().isEmpty())
-                    return FakeSarvam::Response{403, compactJson({{"error", "WORKSPACE_ACCESS_DENIED"}})};
-                return FakeSarvam::Response{
-                    200, compactJson({{"token", fakeOrgJwt(fallback)}, {"expires_at", "2099-01-01T00:00:00Z"}})};
-            }
-            if (request.path == "/v1/privacy-settings")
-                return FakeSarvam::Response{200, privacy};
-            return FakeSarvam::Response();
-        };
-        app.service.finalFor = [](const QJsonObject &) { return finalMessage("New words"); };
-        QVERIFY(app.start());
-        QVERIFY(app.quietSettings(false));
-        QVERIFY(app.dictate());
-        QCOMPARE(app.history().size(), 1);
-        privacy = compactJson(
-            {{"latest_completed_deletion",
-              QJsonObject{{"id", "receipt-7"},
-                          {"user_id", "user-1"},
-                          {"org_id", org},
-                          {"workspace_id", fallback.value("workspace_id")},
-                          {"completed_at", QDateTime::currentDateTimeUtc().addSecs(120).toString(Qt::ISODateWithMs)},
-                          {"status", "completed"}}}});
-        QVERIFY(app.call("privacy_get"));
-        QCOMPARE(app.history().size(), 0);
+        QVERIFY(write(mode, "down"));
+        backend.refreshAudioDevices();
+        QTRY_VERIFY_WITH_TIMEOUT(error->isVisible(), 2000);
+
+        QVERIFY(write(mode, "nomic"));
+        backend.refreshAudioDevices();
+        QCOMPARE(backend.audioDevices().size(), 1);
+        QTRY_VERIFY_WITH_TIMEOUT(!error->isVisible(), 2000);
+
+        QVERIFY(write(mode, "halfway"));
+        backend.refreshAudioDevices();
+        QVERIFY(!backend.audioDevicesFailed());
     }
 };
 

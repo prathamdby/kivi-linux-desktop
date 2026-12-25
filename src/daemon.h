@@ -12,11 +12,13 @@
 #include <QJsonObject>
 #include <QJsonValue>
 #include <QLocalServer>
+#include <QLockFile>
 #include <QObject>
 #include <QString>
 #include <QStringList>
 #include <QUrl>
 #include <functional>
+#include <memory>
 
 struct DictationConfig;
 struct TakeRecord;
@@ -158,6 +160,7 @@ private:
     qint64 m_clipboardQuietUntil = 0;
     KiviApi *m_api = nullptr;
     CuePlayer *m_cues = nullptr;
+    std::unique_ptr<QLockFile> m_ownerLock;
     QLocalServer *m_server = nullptr;
     QList<QLocalSocket *> m_clients;
     QHash<QLocalSocket *, QByteArray> m_buffers;
