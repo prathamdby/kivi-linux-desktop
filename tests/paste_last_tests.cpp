@@ -298,7 +298,6 @@ void PasteLastTests::ringNormalizesDedupesAndOrders() {
     KiviTextRing ring(profile.ringPath());
     ring.setScope(scopeA());
     QCOMPARE(ring.scope(), scopeA());
-    QVERIFY(!ring.captureToken().isValid());
     // Loaded for a signed-in scope, so the token is valid even before a text exists.
     const KiviRingToken token = ring.captureToken();
     QVERIFY(token.isValid());
@@ -1130,6 +1129,13 @@ void PasteLastTests::ringPurgeOwnerBefore() {
     QCOMPARE(ring.entryTexts(), QStringList({QStringLiteral("latest secret")}));
     QCOMPARE(ring.mostRecent(), QStringLiteral("latest secret"));
 
+    // Finish this file before another profile changes the clipboard key path.
+    QVERIFY(ring.purgeOwnerBefore(QStringLiteral("user-a"), utc("2026-12-25T13:00:00.000Z"),
+                                  QStringLiteral("org-1"), QStringLiteral("ws-1"), false));
+    QCOMPARE(ring.count(), 0);
+    QVERIFY(ring.mostRecent().isEmpty());
+    QVERIFY(!QFile::exists(path));
+
     // Owed retry for another account while signed in elsewhere leaves our state alone.
     RingProfile retryProfile;
     QDateTime retryClock = utc("2026-12-25T10:00:00.000Z");
@@ -1140,7 +1146,6 @@ void PasteLastTests::ringPurgeOwnerBefore() {
     retryClock = utc("2026-12-25T12:00:00.000Z");
     QVERIFY(retryOwner.recordText(QStringLiteral("owner new"), retryOwner.captureToken()));
     KiviTextRing otherAccount(retryProfile.ringPath());
-    otherAccount.setCrypto(testCrypto());
     otherAccount.setScope(scopeB());
     QVERIFY(otherAccount.entryTexts().isEmpty());
     QVERIFY(otherAccount.purgeOwnerBefore(QStringLiteral("user-a"), utc("2026-12-25T11:00:00.000Z"),
@@ -1148,13 +1153,6 @@ void PasteLastTests::ringPurgeOwnerBefore() {
     KiviTextRing retryReloaded(retryProfile.ringPath());
     retryReloaded.setScope(scopeA());
     QCOMPARE(retryReloaded.entryTexts(), QStringList({QStringLiteral("owner new")}));
-
-    // Purging everything removes the sidecar.
-    QVERIFY(ring.purgeOwnerBefore(QStringLiteral("user-a"), utc("2026-12-25T13:00:00.000Z"),
-                                  QStringLiteral("org-1"), QStringLiteral("ws-1"), false));
-    QCOMPARE(ring.count(), 0);
-    QVERIFY(ring.mostRecent().isEmpty());
-    QVERIFY(!QFile::exists(path));
 
     // Corrupt file: failure, untouched.
     QVERIFY(writeBytes(path, "garbage bytes"));
@@ -1726,6 +1724,7 @@ void PasteLastTests::controllerSnapshotAndForegroundRules() {
     QVERIFY(flipController.error().isEmpty());
 
     // Exceptions in eligibility, snapshot, frontmost or beforePaste all fail with the paste error.
+    h.insertCalls = 0;
     h.throwSnapshot = true;
     controller.paste();
     QVERIFY(controller.lastResult() == PasteLastResult::Failed);
@@ -1746,6 +1745,8 @@ void PasteLastTests::controllerSnapshotAndForegroundRules() {
     QCOMPARE(controller.error(), Kivi::PasteLastText::pasteFailedMessage());
     h.throwFrontmost = false;
 
+    h.beforeCalls = 0;
+    h.insertCalls = 0;
     h.beforeFn = [](const PasteLastTarget &) { throw std::runtime_error("hook failed"); };
     controller.paste();
     QVERIFY(controller.lastResult() == PasteLastResult::Delivered);
