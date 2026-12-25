@@ -2,6 +2,7 @@
 
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QPointer>
 
 namespace kivi::account {
 
@@ -30,7 +31,7 @@ KiviApi::KiviApi(Tokens bearer, Tokens refresh, const QString &baseUrl, int time
 
 void KiviApi::send(const QByteArray &method, const QString &path, const std::optional<QJsonObject> &body,
                    QObject *context, Callback callback) {
-    // A path never leaves the service, whatever it starts with.
+    // A leading slash would drop part of the service's address, and two name another host.
     QString relative = path;
     while (relative.startsWith(QLatin1Char('/')))
         relative.remove(0, 1);
@@ -41,9 +42,12 @@ void KiviApi::send(const QByteArray &method, const QString &path, const std::opt
 }
 
 void KiviApi::start(const Call &call, const Tokens &tokens, bool mayRefresh) {
-    tokens(call.context, [this, call, mayRefresh](bool ok, const QString &bearer, const QString &error) {
+    tokens(call.context, [self = QPointer<KiviApi>(this), call, mayRefresh](bool ok, const QString &bearer,
+                                                                          const QString &error) {
+        if (!self)
+            return;
         if (ok && !bearer.isEmpty()) {
-            transmit(call, bearer, mayRefresh);
+            self->transmit(call, bearer, mayRefresh);
             return;
         }
         // Without a status the request never left; with 401 the refresh failed.
@@ -65,7 +69,8 @@ void KiviApi::transmit(const Call &call, const QString &bearer, bool mayRefresh)
                                ? m_network.get(request)
                                : m_network.sendCustomRequest(request, call.method, call.body);
     reply->setParent(call.context);
-    connect(reply, &QNetworkReply::finished, call.context, [this, reply, call, mayRefresh] {
+    // The reply goes with its context, and this connection with the reply or with us.
+    connect(reply, &QNetworkReply::finished, this, [this, reply, call, mayRefresh] {
         reply->deleteLater();
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         const QJsonDocument document = QJsonDocument::fromJson(reply->readAll());

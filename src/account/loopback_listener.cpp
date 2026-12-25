@@ -67,8 +67,10 @@ void LoopbackListener::accept() {
             request->append(socket->readAll());
             const qsizetype lineEnd = request->indexOf("\r\n");
             if (lineEnd < 0) {
-                if (request->size() > 65536)
+                if (request->size() > 65536) {
+                    QObject::disconnect(socket, &QTcpSocket::readyRead, nullptr, nullptr);
                     socket->disconnectFromHost();
+                }
                 return;
             }
             const QList<QByteArray> line = request->left(lineEnd).split(' ');

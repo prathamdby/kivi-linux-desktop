@@ -72,8 +72,8 @@ private slots:
         QCOMPARE(rig.sarvam.count("/v1/edit", "POST"), 1);
     }
 
-    // The browser's time limit is over once the browser has come back.
-    void aSlowTokenAfterTheBrowserCameBackStillSignsIn() {
+    // The browser's time limit ends with the token exchange.
+    void aSlowTokenAfterTheExchangeStillSignsIn() {
         AccountRig rig;
         const QString bin = rig.root() + "/bin";
         QVERIFY(QDir().mkpath(bin));
