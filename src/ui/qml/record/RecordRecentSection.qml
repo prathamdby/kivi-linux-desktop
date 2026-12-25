@@ -25,12 +25,24 @@ Item {
     property int copiedAckMs: 1400
     property bool textFocused: false
     property bool keysActive: true
+    property int retrySummaryCount: 0
+    property bool retriesOpen: false
+    property bool offline: false
+    property bool buttonFocused: false
+    property string pendingFocusName: ""
+    property int focusRestoreTries: 0
+    property var shownBefore: []
+    property var shownAfter: []
 
-    readonly property bool sectionVisible: rows.length > 0 || retryable || retryAllCount > 0 || retryAllRunning || moreCount > 0
+    readonly property bool sectionVisible: rows.length > 0 || retryable || retryAllCount > 0 || retryAllRunning || moreCount > 0 || retrySummaryCount > 0
     readonly property bool showRetryAll: !retryAllRunning && (retryable || retryAllCount > 0)
     readonly property string retryAllTip: retryAllCount === 1 ? "1 take to retry" : (retryAllCount + " takes to retry")
     readonly property string busyText: retryAllBusyText.length > 0 ? retryAllBusyText : "Retrying"
     readonly property bool keysReady: keysActive && visible && !textFocused && !textItemFocused
+    readonly property bool canMoveSelection: keysReady && rows.length > 0
+    readonly property bool canCopySelection: keysReady && copyTextOf(rowAt(selectedId)).length > 0
+    readonly property bool canReturnSelection: canCopySelection && !buttonFocused
+    readonly property bool canOpenSelection: keysReady && !buttonFocused && selectedId.length > 0 && !!rowAt(selectedId)
     property bool textItemFocused: false
 
     signal retryAllRequested()
@@ -47,6 +59,7 @@ Item {
     signal clearRequested(string id)
     signal moreInHistoryRequested()
     signal copiedAckExpired()
+    signal retriesToggled()
 
     function focusIsText(item) {
         let node = item;
@@ -58,15 +71,29 @@ Item {
         return false;
     }
 
-    function syncTextFocus() {
+    function focusIsButton(item) {
+        let node = item;
+        while (node) {
+            if (node instanceof Button)
+                return true;
+            node = node.parent;
+        }
+        return false;
+    }
+
+    function syncFocusGuards() {
         const win = root.Window.window;
-        const next = !!(win && focusIsText(win.activeFocusItem));
-        if (next !== textItemFocused)
-            textItemFocused = next;
+        const focus = win ? win.activeFocusItem : null;
+        const text = !!(focus && focusIsText(focus));
+        const button = !!(focus && focusIsButton(focus));
+        if (text !== textItemFocused)
+            textItemFocused = text;
+        if (button !== buttonFocused)
+            buttonFocused = button;
     }
 
     function textGuard() {
-        syncTextFocus();
+        syncFocusGuards();
         return textFocused || textItemFocused;
     }
 
@@ -167,10 +194,182 @@ Item {
         return true;
     }
 
+    function groupedCount(value) {
+        const negative = value < 0;
+        const digits = String(Math.abs(Math.trunc(value)));
+        if (digits.length <= 3)
+            return (negative ? "-" : "") + digits;
+        const last = digits.slice(-3);
+        let head = digits.slice(0, -3);
+        let grouped = "";
+        while (head.length > 2) {
+            grouped = "," + head.slice(-2) + grouped;
+            head = head.slice(0, -2);
+        }
+        return (negative ? "-" : "") + head + grouped + "," + last;
+    }
+
+    function summaryTitle() {
+        const count = retrySummaryCount;
+        return groupedCount(count) + (count === 1 ? " take to retry" : " takes to retry");
+    }
+
+    function summaryLine() {
+        return offline ? "Retry when you\u2019re back online." : "Kivi kept what you said.";
+    }
+
+    function summaryToggleText() {
+        if (!retriesOpen)
+            return retrySummaryCount === 1 ? "View" : "View all";
+        return "Hide";
+    }
+
+    function flipRetries() {
+        retriesOpen = !retriesOpen;
+        retriesToggled();
+    }
+
+    function findNamed(name) {
+        function walk(item) {
+            if (!item)
+                return null;
+            if (item.objectName === name)
+                return item;
+            const kids = item.children;
+            for (let i = 0; i < kids.length; ++i) {
+                const found = walk(kids[i]);
+                if (found)
+                    return found;
+            }
+            return null;
+        }
+        return walk(root);
+    }
+
+    function focusObjectName(item) {
+        let node = item;
+        while (node && node !== root) {
+            const name = node.objectName ? String(node.objectName) : "";
+            if (name.length > 0)
+                return name;
+            node = node.parent;
+        }
+        return "";
+    }
+
+    function rememberFocus() {
+        const win = root.Window.window;
+        const focus = win ? win.activeFocusItem : null;
+        pendingFocusName = focus ? focusObjectName(focus) : "";
+    }
+
+    function canTakeFocus(item) {
+        if (!item || !item.enabled)
+            return false;
+        let node = item;
+        while (node) {
+            if (!node.visible)
+                return false;
+            node = node.parent;
+        }
+        return true;
+    }
+
+    function restoreFocus() {
+        if (pendingFocusName.length === 0)
+            return;
+        const item = findNamed(pendingFocusName);
+        if (!item || !canTakeFocus(item)) {
+            if (focusRestoreTries < 8) {
+                focusRestoreTries += 1;
+                Qt.callLater(restoreFocus);
+            }
+            return;
+        }
+        pendingFocusName = "";
+        item.forceActiveFocus();
+    }
+
+    function publishRows() {
+        rememberFocus();
+        focusRestoreTries = 0;
+        shownBefore = moreCount > 0 && moreBeforeIndex >= 0 ? sliceRows(0, moreBeforeIndex) : rows;
+        shownAfter = moreCount > 0 && moreBeforeIndex >= 0 ? sliceRows(moreBeforeIndex, -1) : [];
+        Qt.callLater(restoreFocus);
+    }
+
     function markCopied(id) {
         copiedId = id || "";
         if (copiedId.length > 0)
             copyAck.restart();
+    }
+
+    function addArc(ctx, x1, y1, rx, ry, phiDeg, large, sweep, x2, y2) {
+        if (rx === 0 || ry === 0) {
+            ctx.lineTo(x2, y2);
+            return;
+        }
+        const phi = phiDeg * Math.PI / 180;
+        const sinPhi = Math.sin(phi);
+        const cosPhi = Math.cos(phi);
+        let rxAbs = Math.abs(rx);
+        let ryAbs = Math.abs(ry);
+        const dx = (x1 - x2) / 2;
+        const dy = (y1 - y2) / 2;
+        const x1p = cosPhi * dx + sinPhi * dy;
+        const y1p = -sinPhi * dx + cosPhi * dy;
+        const lambda = (x1p * x1p) / (rxAbs * rxAbs) + (y1p * y1p) / (ryAbs * ryAbs);
+        if (lambda > 1) {
+            const grown = Math.sqrt(lambda);
+            rxAbs *= grown;
+            ryAbs *= grown;
+        }
+        const sign = large === sweep ? -1 : 1;
+        const num = rxAbs * rxAbs * ryAbs * ryAbs - rxAbs * rxAbs * y1p * y1p - ryAbs * ryAbs * x1p * x1p;
+        const den = rxAbs * rxAbs * y1p * y1p + ryAbs * ryAbs * x1p * x1p;
+        const coef = sign * Math.sqrt(Math.max(0, num / den));
+        const cxp = coef * (rxAbs * y1p) / ryAbs;
+        const cyp = coef * -(ryAbs * x1p) / rxAbs;
+        const cx = cosPhi * cxp - sinPhi * cyp + (x1 + x2) / 2;
+        const cy = sinPhi * cxp + cosPhi * cyp + (y1 + y2) / 2;
+        function turn(ux, uy, vx, vy) {
+            const dot = ux * vx + uy * vy;
+            const len = Math.hypot(ux, uy) * Math.hypot(vx, vy) || 1;
+            let angle = Math.acos(Math.max(-1, Math.min(1, dot / len)));
+            if (ux * vy - uy * vx < 0)
+                angle = -angle;
+            return angle;
+        }
+        const theta1 = turn(1, 0, (x1p - cxp) / rxAbs, (y1p - cyp) / ryAbs);
+        let delta = turn((x1p - cxp) / rxAbs, (y1p - cyp) / ryAbs, (-x1p - cxp) / rxAbs, (-y1p - cyp) / ryAbs);
+        if (!sweep && delta > 0)
+            delta -= Math.PI * 2;
+        if (sweep && delta < 0)
+            delta += Math.PI * 2;
+        const steps = Math.max(8, Math.ceil(Math.abs(delta) / (Math.PI / 16)));
+        for (let step = 1; step <= steps; ++step) {
+            const t = theta1 + delta * (step / steps);
+            const ex = rxAbs * Math.cos(t);
+            const ey = ryAbs * Math.sin(t);
+            ctx.lineTo(cx + cosPhi * ex - sinPhi * ey, cy + sinPhi * ex + cosPhi * ey);
+        }
+    }
+
+    function paintRetryMark(ctx, size, ink) {
+        const scale = size / 24;
+        ctx.clearRect(0, 0, size, size);
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 1.53 * 1.05;
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.beginPath();
+        ctx.moveTo(4 * scale, 12 * scale);
+        addArc(ctx, 4 * scale, 12 * scale, 8 * scale, 8 * scale, 0, true, false, 6.5 * scale, 6.2 * scale);
+        ctx.lineTo(4 * scale, 8.5 * scale);
+        ctx.moveTo(4 * scale, 4 * scale);
+        ctx.lineTo(4 * scale, 8.5 * scale);
+        ctx.lineTo(8.5 * scale, 8.5 * scale);
+        ctx.stroke();
     }
 
     function sliceRows(start, end) {
@@ -181,8 +380,10 @@ Item {
         return out;
     }
 
-    readonly property var rowsBeforeMore: moreCount > 0 && moreBeforeIndex >= 0 ? sliceRows(0, moreBeforeIndex) : rows
-    readonly property var rowsAfterMore: moreCount > 0 && moreBeforeIndex >= 0 ? sliceRows(moreBeforeIndex, -1) : []
+    onRowsChanged: publishRows()
+    onMoreCountChanged: publishRows()
+    onMoreBeforeIndexChanged: publishRows()
+    Component.onCompleted: publishRows()
 
     onCopiedIdChanged: {
         if (copiedId.length > 0)
@@ -202,10 +403,15 @@ Item {
 
     Connections {
         target: root.Window.window
-        function onActiveFocusItemChanged() { root.syncTextFocus() }
+        function onActiveFocusItemChanged() { root.syncFocusGuards() }
     }
 
     Keys.onPressed: function(event) {
+        if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
+            root.handleKey(Qt.Key_Tab, event.modifiers);
+            event.accepted = false;
+            return;
+        }
         event.accepted = root.handleKey(event.key, event.modifiers);
     }
 
@@ -213,28 +419,28 @@ Item {
         objectName: "recordKeyDown"
         sequences: ["Down"]
         context: Qt.WindowShortcut
-        enabled: root.keysReady
+        enabled: root.canMoveSelection
         onActivated: root.handleKey(Qt.Key_Down, Qt.NoModifier)
     }
     Shortcut {
         objectName: "recordKeyUp"
         sequences: ["Up"]
         context: Qt.WindowShortcut
-        enabled: root.keysReady
+        enabled: root.canMoveSelection
         onActivated: root.handleKey(Qt.Key_Up, Qt.NoModifier)
     }
     Shortcut {
         objectName: "recordKeyReturn"
         sequences: ["Return"]
         context: Qt.WindowShortcut
-        enabled: root.keysReady
+        enabled: root.canReturnSelection
         onActivated: root.handleKey(Qt.Key_Return, Qt.NoModifier)
     }
     Shortcut {
         objectName: "recordKeySpace"
         sequences: ["Space"]
         context: Qt.WindowShortcut
-        enabled: root.keysReady
+        enabled: root.canOpenSelection
         onActivated: root.handleKey(Qt.Key_Space, Qt.NoModifier)
     }
     Shortcut {
@@ -248,7 +454,7 @@ Item {
         objectName: "recordKeyCopy"
         sequences: ["Ctrl+C"]
         context: Qt.WindowShortcut
-        enabled: root.keysReady
+        enabled: root.canCopySelection
         onActivated: root.handleKey(Qt.Key_C, Qt.ControlModifier)
     }
 
@@ -263,6 +469,7 @@ Item {
             item.selected = Qt.binding(function() { return root.selectedId === id; });
             if (modelData.kind === "unfinished")
                 item.retryAllRunning = Qt.binding(function() { return root.retryAllRunning; });
+            Qt.callLater(root.restoreFocus);
         }
     }
 
@@ -329,7 +536,7 @@ Item {
                 color: theme.foreground
                 font.pixelSize: 14
                 font.weight: Font.Medium
-                Accessible.role: Accessible.StaticText
+                Accessible.role: Accessible.Heading
                 Accessible.name: "Recent"
             }
 
@@ -424,8 +631,144 @@ Item {
             }
         }
 
+        Rectangle {
+            id: retrySummary
+            objectName: "Record.RetrySummary"
+            x: -10
+            width: parent.width + 20
+            visible: root.retrySummaryCount > 0
+            height: visible ? summaryBody.implicitHeight + 20 : 0
+            radius: 10
+            color: Qt.rgba(summaryDanger.r, summaryDanger.g, summaryDanger.b, 15 / 255)
+            implicitHeight: height
+            Accessible.role: Accessible.StaticText
+            Accessible.name: root.summaryTitle() + ". " + root.summaryLine()
+
+            readonly property color summaryDanger: theme.colors.danger || theme.colors.red || theme.accent
+
+            MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onClicked: root.flipRetries()
+            }
+
+            RowLayout {
+                id: summaryBody
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.leftMargin: 10
+                anchors.rightMargin: 10
+                spacing: 0
+
+                Item {
+                    Layout.preferredWidth: 28
+                    Layout.preferredHeight: 18
+                    Layout.alignment: Qt.AlignVCenter
+
+                    Canvas {
+                        id: retryMark
+                        objectName: "recordRetrySummaryMark"
+                        width: 18
+                        height: 18
+                        anchors.left: parent.left
+                        anchors.verticalCenter: parent.verticalCenter
+                        onPaint: root.paintRetryMark(getContext("2d"), width, retrySummary.summaryDanger)
+                        Component.onCompleted: requestPaint()
+                        onWidthChanged: requestPaint()
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        onClicked: root.flipRetries()
+                    }
+                }
+
+                Item {
+                    Layout.preferredWidth: 14
+                    Layout.preferredHeight: 1
+                }
+
+                Column {
+                    Layout.fillWidth: true
+                    Layout.alignment: Qt.AlignVCenter
+                    spacing: 0
+
+                    Label {
+                        objectName: "recordRetrySummaryTitle"
+                        width: parent.width
+                        text: root.summaryTitle()
+                        color: theme.foreground
+                        font.pixelSize: 14
+                        font.weight: Font.Medium
+                        elide: Text.ElideRight
+                        maximumLineCount: 1
+                        MouseArea {
+                            anchors.fill: parent
+                            onClicked: root.flipRetries()
+                        }
+                    }
+                    Label {
+                        objectName: "recordRetrySummaryLine"
+                        width: parent.width
+                        text: root.summaryLine()
+                        color: theme.colors.inkSecondary || theme.colors.muted || theme.foreground
+                        font.pixelSize: 13
+                        topPadding: 2
+                        elide: Text.ElideRight
+                        maximumLineCount: 1
+                        MouseArea {
+                            anchors.fill: parent
+                            onClicked: root.flipRetries()
+                        }
+                    }
+                }
+
+                Button {
+                    id: summaryToggle
+                    objectName: "Record.RetrySummary.Toggle"
+                    Layout.leftMargin: 14
+                    Layout.alignment: Qt.AlignVCenter
+                    height: 28
+                    leftPadding: 10
+                    rightPadding: 10
+                    topPadding: 0
+                    bottomPadding: 0
+                    flat: true
+                    focusPolicy: Qt.TabFocus
+                    text: root.summaryToggleText()
+                    Accessible.description: root.summaryTitle()
+                    Material.roundedScale: theme.radius
+                    contentItem: Label {
+                        text: root.summaryToggleText()
+                        color: toggleHover.hovered ? theme.foreground
+                                                    : (theme.colors.inkSecondary || theme.colors.muted || theme.foreground)
+                        font.pixelSize: 13
+                        font.weight: Font.Medium
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                    background: Rectangle {
+                        radius: 6
+                        color: toggleHover.hovered ? (theme.colors.surface1 || theme.background) : "transparent"
+                    }
+                    HoverHandler { id: toggleHover }
+                    onClicked: root.flipRetries()
+                    Keys.onReleased: function(event) {
+                        if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && !pressed) {
+                            clicked();
+                            event.accepted = true;
+                        }
+                    }
+                }
+            }
+
+
+
+            onSummaryDangerChanged: retryMark.requestPaint()
+        }
+
         Repeater {
-            model: root.rowsBeforeMore
+            model: root.shownBefore
             delegate: RowSlot {
                 width: column.width
             }
@@ -440,7 +783,7 @@ Item {
         }
 
         Repeater {
-            model: root.rowsAfterMore
+            model: root.shownAfter
             delegate: RowSlot {
                 width: column.width
             }

@@ -30,6 +30,10 @@ Rectangle {
 
     readonly property bool emptyPreview: preview.trim().length === 0
     readonly property bool hasCopy: copyText.trim().length > 0
+    readonly property bool showAsk: ask.length > 0
+    readonly property string collapsedAsk: collapsePreview(ask)
+    readonly property string collapsedPreview: emptyPreview ? "" : collapsePreview(preview)
+    readonly property color previewInk: (emptyPreview || muted) ? secondary : theme.foreground
     readonly property string letter: {
         const label = appLabel.trim();
         return label.length === 0 ? "\u00b7" : label.charAt(0).toUpperCase();
@@ -58,6 +62,40 @@ Rectangle {
 
     function commitClick() {
         root.clicked(root.rowId);
+    }
+
+    function collapsePreview(text) {
+        const parts = [];
+        let current = "";
+        const source = text || "";
+        for (let i = 0; i < source.length; ++i) {
+            const code = source.charCodeAt(i);
+            if (source[i] === " " || source[i] === "\t" || source[i] === "\r" || source[i] === "\n"
+                    || code === 0x2028 || code === 0x2029) {
+                if (current.length > 0) {
+                    parts.push(current);
+                    current = "";
+                }
+            } else {
+                current += source[i];
+            }
+        }
+        if (current.length > 0)
+            parts.push(current);
+        return parts.join(" ");
+    }
+
+    function hexColor(color) {
+        function byte(channel) {
+            const n = Math.max(0, Math.min(255, Math.round(channel * 255)));
+            const hex = n.toString(16);
+            return hex.length < 2 ? "0" + hex : hex;
+        }
+        return "#" + byte(color.r) + byte(color.g) + byte(color.b);
+    }
+
+    function escapeRich(text) {
+        return String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     }
 
     Accessible.role: Accessible.ListItem
@@ -144,18 +182,22 @@ Rectangle {
                     color: theme.colors.surface1 || theme.background
                     border.width: 1
                     border.color: theme.colors.hairline || theme.colors.selection
-                    Accessible.name: "Edit"
+                    Accessible.name: "Voice edit"
+                    HoverHandler { id: badgeHover }
+                    ToolTip.text: "Voice edit"
+                    ToolTip.visible: badgeHover.hovered
                     Label {
                         anchors.centerIn: parent
                         text: "\u270e"
                         color: root.secondary
                         font.pixelSize: 9
+                        Accessible.ignored: true
                     }
                 }
 
                 HoverHandler { id: iconHover }
                 ToolTip.text: root.iconTip
-                ToolTip.visible: iconHover.hovered
+                ToolTip.visible: iconHover.hovered && !badgeHover.hovered
             }
         }
 
@@ -167,23 +209,21 @@ Rectangle {
             Label {
                 objectName: "recordFinishedPreview"
                 Layout.fillWidth: true
-                text: root.emptyPreview ? "No words in this take." : root.preview
-                color: root.emptyPreview || root.muted ? root.secondary : theme.foreground
+                textFormat: root.showAsk ? Text.RichText : Text.PlainText
+                text: {
+                    if (!root.showAsk)
+                        return root.emptyPreview ? "No words in this take." : root.preview;
+                    const askRun = " \u201c" + root.escapeRich(root.collapsedAsk) + "\u201d";
+                    return "<font color=\"" + root.hexColor(root.previewInk) + "\">"
+                            + root.escapeRich(root.collapsedPreview) + "</font><font color=\""
+                            + root.hexColor(root.secondary) + "\">" + askRun + "</font>";
+                }
+                color: root.showAsk ? root.previewInk : (root.emptyPreview || root.muted ? root.secondary : theme.foreground)
                 font.pixelSize: 14
-                font.italic: root.emptyPreview
+                font.italic: root.emptyPreview && !root.showAsk
                 wrapMode: Text.Wrap
                 elide: Text.ElideRight
                 maximumLineCount: 3
-            }
-            Label {
-                objectName: "recordFinishedAsk"
-                Layout.fillWidth: true
-                visible: root.ask.length > 0
-                text: "\u201c" + root.ask + "\u201d"
-                color: root.secondary
-                font.pixelSize: 14
-                elide: Text.ElideRight
-                maximumLineCount: 1
             }
         }
 
@@ -245,7 +285,7 @@ Rectangle {
                     flat: true
                     focusPolicy: Qt.TabFocus
                     Accessible.name: "Copy take"
-                    ToolTip.text: "Copy"
+                    ToolTip.text: "Copy  Enter"
                     ToolTip.visible: copyHover.hovered
                     Material.roundedScale: Material.FullScale
                     contentItem: Label {

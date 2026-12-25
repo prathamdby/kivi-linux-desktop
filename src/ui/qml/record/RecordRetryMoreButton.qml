@@ -15,8 +15,23 @@ Button {
     focusPolicy: Qt.TabFocus
     Material.roundedScale: theme.radius
     visible: moreCount > 0 || label.length > 0
-    text: label.length > 0 ? label : (moreCount + " more in History")
+    text: label.length > 0 ? label : (groupedCount(moreCount) + " more in History")
     Accessible.name: text
+
+    function groupedCount(value) {
+        const negative = value < 0;
+        const digits = String(Math.abs(Math.trunc(value)));
+        if (digits.length <= 3)
+            return (negative ? "-" : "") + digits;
+        const last = digits.slice(-3);
+        let head = digits.slice(0, -3);
+        let grouped = "";
+        while (head.length > 2) {
+            grouped = "," + head.slice(-2) + grouped;
+            head = head.slice(0, -2);
+        }
+        return (negative ? "-" : "") + head + grouped + "," + last;
+    }
 
     property int moreCount: 0
     property string label: ""

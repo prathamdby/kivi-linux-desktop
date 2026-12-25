@@ -141,18 +141,22 @@ Rectangle {
                     color: theme.colors.surface1 || theme.background
                     border.width: 1
                     border.color: root.danger
-                    Accessible.name: "Failed"
+                    Accessible.name: "Couldn\u2019t finish"
+                    HoverHandler { id: badgeHover }
+                    ToolTip.text: "Couldn\u2019t finish"
+                    ToolTip.visible: badgeHover.hovered
                     Label {
                         anchors.centerIn: parent
                         text: "!"
                         color: root.danger
                         font.pixelSize: 10
                         font.weight: Font.DemiBold
+                        Accessible.ignored: true
                     }
                 }
                 HoverHandler { id: iconHover }
                 ToolTip.text: root.iconTip
-                ToolTip.visible: iconHover.hovered
+                ToolTip.visible: iconHover.hovered && !badgeHover.hovered
             }
         }
 
@@ -254,6 +258,12 @@ Rectangle {
                 onClicked: {
                     singleClick.stop();
                     root.retryRequested(root.rowId);
+                }
+                Keys.onReleased: function(event) {
+                    if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && !pressed) {
+                        clicked();
+                        event.accepted = true;
+                    }
                 }
             }
 

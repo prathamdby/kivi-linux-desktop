@@ -5,12 +5,15 @@
 
 #include <QAccessible>
 #include <QDir>
+#include <QImage>
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlEngine>
+#include <QQmlExpression>
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QRegularExpression>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTimeZone>
@@ -80,11 +83,80 @@ QString textOf(QQuickItem *item) {
     return item ? item->property("text").toString() : QString();
 }
 
+QString toolTipText(QObject *item) {
+    if (!item)
+        return {};
+    QQmlExpression expr(qmlContext(item), item, QStringLiteral("ToolTip.text"));
+    const QVariant value = expr.evaluate();
+    return value.toString();
+}
+
 QString accessibleText(QQuickItem *item, QAccessible::Text kind) {
     if (!item)
         return {};
     QAccessibleInterface *iface = QAccessible::queryAccessibleInterface(item);
     return iface ? iface->text(kind) : QString();
+}
+
+QAccessible::Role accessibleRole(QQuickItem *item) {
+    QAccessibleInterface *iface = item ? QAccessible::queryAccessibleInterface(item) : nullptr;
+    return iface ? iface->role() : QAccessible::NoRole;
+}
+
+QString focusName(QQuickItem *item) {
+    while (item) {
+        if (!item->objectName().isEmpty())
+            return item->objectName();
+        item = item->parentItem();
+    }
+    return {};
+}
+
+QString plainRich(const QString &text) {
+    QString plain = text;
+    plain.remove(QRegularExpression(QStringLiteral("<[^>]+>")));
+    plain.replace(QStringLiteral("&amp;"), QStringLiteral("&"));
+    plain.replace(QStringLiteral("&lt;"), QStringLiteral("<"));
+    plain.replace(QStringLiteral("&gt;"), QStringLiteral(">"));
+    plain.replace(QStringLiteral("&quot;"), QStringLiteral("\""));
+    return plain;
+}
+
+QImage grabItem(QQuickWindow &window, QQuickItem *item) {
+    if (!item)
+        return {};
+    const QImage frame = window.grabWindow();
+    if (frame.isNull())
+        return {};
+    const qreal dpr = frame.devicePixelRatio();
+    const QPointF origin = item->mapToScene(QPointF(0, 0));
+    return frame.copy(qRound(origin.x() * dpr), qRound(origin.y() * dpr), qRound(item->width() * dpr),
+                      qRound(item->height() * dpr));
+}
+
+bool inkAt(const QImage &image, int x, int y, const QColor &background) {
+    if (image.isNull() || x < 0 || y < 0 || x >= image.width() || y >= image.height())
+        return false;
+    const QColor pixel = image.pixelColor(x, y);
+    return qAbs(pixel.red() - background.red()) + qAbs(pixel.green() - background.green())
+               + qAbs(pixel.blue() - background.blue())
+           > 48;
+}
+
+bool shortcutListsTab(QObject *root) {
+    const auto kids = root->findChildren<QObject *>();
+    for (QObject *kid : kids) {
+        const QVariant sequences = kid->property("sequences");
+        if (!sequences.isValid())
+            continue;
+        const auto listed = sequences.toList();
+        const QList<QVariant> values = listed.isEmpty() ? QList<QVariant>{sequences} : listed;
+        for (const QVariant &value : values) {
+            if (value.toString().contains(QStringLiteral("Tab"), Qt::CaseInsensitive))
+                return true;
+        }
+    }
+    return false;
 }
 
 QVariant callKey(QObject *item, int key, int modifiers) {
@@ -747,6 +819,367 @@ private slots:
         delete section;
     }
 
+    void retrySummarySitsAboveRows() {
+        UiHarness ui;
+        QQuickItem *host = ui.host(800, 520);
+        QVERIFY(host);
+        QVariantList rows{finishedRow(QStringLiteral("a"), QStringLiteral("Hello"), QStringLiteral("Hello"))};
+        QQuickItem *section = createItem(ui.engine, QStringLiteral("qrc:/record/RecordRecentSection.qml"),
+                                         {{QStringLiteral("rows"), rows},
+                                          {QStringLiteral("retryAllCount"), 1},
+                                          {QStringLiteral("retrySummaryCount"), 3},
+                                          {QStringLiteral("retriesOpen"), false},
+                                          {QStringLiteral("offline"), false}},
+                                         QSize(760, 420));
+        QVERIFY(section);
+        section->setParentItem(host);
+        QTest::qWait(40);
+        section->setHeight(std::max(420.0, section->implicitHeight()));
+
+        auto *card = findItem(section, QStringLiteral("Record.RetrySummary"));
+        QVERIFY(card && card->isVisible());
+        QCOMPARE(card->property("radius").toInt(), 10);
+        const auto *row = findItem(section, QStringLiteral("Record.Row.a"));
+        QVERIFY(row);
+        QVERIFY(card->mapToScene(QPointF(0, 0)).y() < row->mapToScene(QPointF(0, 0)).y());
+        QCOMPARE(textOf(findItem(card, QStringLiteral("recordRetrySummaryTitle"))), recordRetrySummaryTitle(3));
+        QCOMPARE(textOf(findItem(card, QStringLiteral("recordRetrySummaryLine"))), recordRetrySummaryLine(false));
+        QCOMPARE(accessibleText(card, QAccessible::Name),
+                 recordRetrySummaryTitle(3) + QStringLiteral(". ") + recordRetrySummaryLine(false));
+        auto *toggle = findItem(card, QStringLiteral("Record.RetrySummary.Toggle"));
+        QVERIFY(toggle && toggle->isVisible());
+        QCOMPARE(textOf(toggle), recordRetryToggleTitle(false, 3));
+        QCOMPARE(accessibleText(toggle, QAccessible::Description), recordRetrySummaryTitle(3));
+        auto *mark = findItem(card, QStringLiteral("recordRetrySummaryMark"));
+        QVERIFY(mark);
+        QCOMPARE(mark->width(), 18.0);
+        QCOMPARE(mark->height(), 18.0);
+
+        QSignalSpy toggled(section, SIGNAL(retriesToggled()));
+        QVERIFY(toggled.isValid());
+        QTest::mouseClick(&ui.window, Qt::LeftButton, Qt::NoModifier,
+                          toggle->mapToScene(QPointF(toggle->width() / 2, toggle->height() / 2)).toPoint());
+        QCOMPARE(section->property("retriesOpen").toBool(), true);
+        QCOMPARE(toggled.count(), 1);
+        QCOMPARE(textOf(toggle), recordRetryToggleTitle(true, 3));
+
+        auto *title = findItem(card, QStringLiteral("recordRetrySummaryTitle"));
+        QTest::mouseClick(&ui.window, Qt::LeftButton, Qt::NoModifier,
+                          title->mapToScene(QPointF(8, title->height() / 2)).toPoint());
+        QCOMPARE(section->property("retriesOpen").toBool(), false);
+        QCOMPARE(toggled.count(), 2);
+
+        section->setProperty("offline", true);
+        QCOMPARE(textOf(findItem(card, QStringLiteral("recordRetrySummaryLine"))), recordRetrySummaryLine(true));
+        section->setProperty("retrySummaryCount", 1);
+        section->setProperty("retriesOpen", false);
+        QCOMPARE(textOf(toggle), QStringLiteral("View"));
+        QCOMPARE(textOf(findItem(card, QStringLiteral("recordRetrySummaryTitle"))), recordRetrySummaryTitle(1));
+        section->setProperty("retrySummaryCount", 100000);
+        QCOMPARE(textOf(findItem(card, QStringLiteral("recordRetrySummaryTitle"))),
+                 QStringLiteral("1,00,000 takes to retry"));
+        section->setProperty("retrySummaryCount", 0);
+        QVERIFY(!card->isVisible());
+
+        section->setParentItem(nullptr);
+        delete section;
+    }
+
+    void shortcutsIgnoreKeysTheRowDidNotHandle() {
+        UiHarness ui;
+        QQuickItem *host = ui.host(800, 420);
+        QVERIFY(host);
+        QQuickItem *section = createItem(ui.engine, QStringLiteral("qrc:/record/RecordRecentSection.qml"),
+                                         {{QStringLiteral("retryAllCount"), 1}}, QSize(760, 320));
+        QVERIFY(section);
+        section->setParentItem(host);
+        QTest::qWait(30);
+        auto *down = section->findChild<QObject *>(QStringLiteral("recordKeyDown"));
+        auto *up = section->findChild<QObject *>(QStringLiteral("recordKeyUp"));
+        auto *ret = section->findChild<QObject *>(QStringLiteral("recordKeyReturn"));
+        auto *space = section->findChild<QObject *>(QStringLiteral("recordKeySpace"));
+        auto *copyKey = section->findChild<QObject *>(QStringLiteral("recordKeyCopy"));
+        QVERIFY(down && up && ret && space && copyKey);
+        QVERIFY(!section->findChild<QObject *>(QStringLiteral("recordKeyTab")));
+        QVERIFY(!shortcutListsTab(section));
+        QCOMPARE(down->property("enabled").toBool(), false);
+        QCOMPARE(up->property("enabled").toBool(), false);
+
+        QVariantList rows{finishedRow(QStringLiteral("a"), QStringLiteral("One")),
+                          finishedRow(QStringLiteral("b"), QStringLiteral("Two"), QStringLiteral("Two")),
+                          unfinishedRow(QStringLiteral("c"))};
+        section->setProperty("rows", rows);
+        QTest::qWait(40);
+        section->setHeight(std::max(320.0, section->implicitHeight()));
+        QCOMPARE(down->property("enabled").toBool(), true);
+        QCOMPARE(ret->property("enabled").toBool(), false);
+        QCOMPARE(space->property("enabled").toBool(), false);
+        QCOMPARE(copyKey->property("enabled").toBool(), false);
+
+        section->setProperty("selectedId", QStringLiteral("a"));
+        QCOMPARE(ret->property("enabled").toBool(), false);
+        QCOMPARE(space->property("enabled").toBool(), true);
+
+        auto *retry = findItem(section, QStringLiteral("Record.Retry.c"));
+        QVERIFY(retry && retry->isVisible());
+        retry->forceActiveFocus();
+        QTRY_COMPARE(focusName(ui.window.activeFocusItem()), QStringLiteral("Record.Retry.c"));
+        QCOMPARE(ret->property("enabled").toBool(), false);
+        QCOMPARE(space->property("enabled").toBool(), false);
+        QCOMPARE(down->property("enabled").toBool(), true);
+        QCOMPARE(up->property("enabled").toBool(), true);
+
+        QSignalSpy retried(section, SIGNAL(retryRequested(QString)));
+        QTest::keyClick(&ui.window, Qt::Key_Return);
+        QCOMPARE(retried.count(), 1);
+        QCOMPARE(retried.at(0).at(0).toString(), QStringLiteral("c"));
+
+        section->setProperty("selectedId", QStringLiteral("a"));
+        QTest::keyClick(&ui.window, Qt::Key_Down);
+        QCOMPARE(section->property("selectedId").toString(), QStringLiteral("b"));
+
+        section->forceActiveFocus();
+        section->setProperty("selectedId", QStringLiteral("b"));
+        QTest::keyClick(&ui.window, Qt::Key_Tab);
+        QCOMPARE(section->property("selectedId").toString(), QString());
+        QVERIFY(focusName(ui.window.activeFocusItem()) != QStringLiteral("Record.Recent"));
+
+        section->setParentItem(nullptr);
+        delete section;
+    }
+
+    void askSharesThePreviewLine() {
+        UiHarness ui;
+        QQuickItem *host = ui.host(800, 200);
+        QVERIFY(host);
+        QQuickItem *row = createItem(ui.engine, QStringLiteral("qrc:/record/RecordFinishedRow.qml"),
+                                     {{QStringLiteral("rowId"), QStringLiteral("c1")},
+                                      {QStringLiteral("appLabel"), QStringLiteral("Slack")},
+                                      {QStringLiteral("preview"), QStringLiteral("Hello")},
+                                      {QStringLiteral("ask"), QStringLiteral("  line\nbreak\t ")},
+                                      {QStringLiteral("copyText"), QStringLiteral("Hello")},
+                                      {QStringLiteral("timeLabel"), QStringLiteral("9:05\u202fAM")}},
+                                     QSize(720, 80));
+        QVERIFY(row);
+        row->setParentItem(host);
+        QTest::qWait(30);
+        auto *ask = findItem(row, QStringLiteral("recordFinishedAsk"));
+        QVERIFY(!ask || !ask->isVisible());
+        auto *preview = findItem(row, QStringLiteral("recordFinishedPreview"));
+        QVERIFY(preview);
+        const QString shown = plainRich(textOf(preview));
+        QCOMPARE(shown, QStringLiteral("Hello \u201cline break\u201d"));
+        QVERIFY(!textOf(preview).contains(QLatin1Char('\n')));
+        const QString primary = ui.theme.foreground().name();
+        const QString secondary = ui.theme.colors().value(QStringLiteral("inkSecondary")).value<QColor>().name();
+        QVERIFY2(textOf(preview).contains(primary, Qt::CaseInsensitive), qPrintable(textOf(preview)));
+        QVERIFY2(textOf(preview).contains(secondary, Qt::CaseInsensitive), qPrintable(textOf(preview)));
+
+        row->setProperty("muted", true);
+        row->setProperty("preview", QStringLiteral("Quiet"));
+        QTest::qWait(20);
+        const QString muted = textOf(preview);
+        QVERIFY2(muted.contains(secondary, Qt::CaseInsensitive), qPrintable(muted));
+        QVERIFY(!muted.contains(primary, Qt::CaseInsensitive));
+        QCOMPARE(plainRich(muted), QStringLiteral("Quiet \u201cline break\u201d"));
+
+        row->setProperty("preview", QString());
+        row->setProperty("ask", QStringLiteral("only ask"));
+        row->setProperty("muted", false);
+        QTest::qWait(20);
+        QCOMPARE(plainRich(textOf(preview)), QStringLiteral(" \u201conly ask\u201d"));
+        QVERIFY(!preview->property("font").value<QFont>().italic());
+
+        row->setParentItem(nullptr);
+        delete row;
+    }
+
+    void badgeTitlesMatchTheWindowsNames() {
+        UiHarness ui;
+        QQuickItem *host = ui.host(800, 240);
+        QVERIFY(host);
+        QQuickItem *row = createItem(ui.engine, QStringLiteral("qrc:/record/RecordFinishedRow.qml"),
+                                     {{QStringLiteral("rowId"), QStringLiteral("e1")},
+                                      {QStringLiteral("appLabel"), QStringLiteral("Slack")},
+                                      {QStringLiteral("preview"), QStringLiteral("Edited")},
+                                      {QStringLiteral("copyText"), QStringLiteral("Edited")},
+                                      {QStringLiteral("badgeKind"), QStringLiteral("edit")},
+                                      {QStringLiteral("timeLabel"), QStringLiteral("9:05\u202fAM")}},
+                                     QSize(720, 72));
+        QVERIFY(row);
+        row->setParentItem(host);
+        QTest::qWait(30);
+        auto *badge = findItem(row, QStringLiteral("recordFinishedBadge"));
+        QVERIFY(badge && badge->isVisible());
+        QCOMPARE(accessibleText(badge, QAccessible::Name), QStringLiteral("Voice edit"));
+        QCOMPARE(toolTipText(badge), QStringLiteral("Voice edit"));
+        QCOMPARE(toolTipText(findItem(row, QStringLiteral("recordFinishedIcon"))), QStringLiteral("Slack"));
+        auto *copy = findItem(row, QStringLiteral("Record.Copy.e1"));
+        QVERIFY(copy);
+        QCOMPARE(accessibleText(copy, QAccessible::Name), QStringLiteral("Copy take"));
+        const QString copyTip = toolTipText(copy);
+        QVERIFY(copyTip.contains(QStringLiteral("Copy")));
+        QVERIFY(copyTip.contains(QStringLiteral("Enter")));
+        QVERIFY(copyTip != QStringLiteral("Copy"));
+
+        QQuickItem *failed = createItem(ui.engine, QStringLiteral("qrc:/record/RecordUnfinishedRow.qml"),
+                                        {{QStringLiteral("rowId"), QStringLiteral("f1")},
+                                         {QStringLiteral("appLabel"), QStringLiteral("Chrome")},
+                                         {QStringLiteral("title"), QStringLiteral("We couldn\u2019t finish this take.")},
+                                         {QStringLiteral("line"), QStringLiteral("saved")}},
+                                        QSize(720, 72));
+        QVERIFY(failed);
+        failed->setParentItem(host);
+        failed->setY(90);
+        QTest::qWait(20);
+        auto *failedBadge = findItem(failed, QStringLiteral("recordUnfinishedBadge"));
+        QVERIFY(failedBadge);
+        QCOMPARE(accessibleText(failedBadge, QAccessible::Name), QStringLiteral("Couldn\u2019t finish"));
+        QCOMPARE(toolTipText(failedBadge), QStringLiteral("Couldn\u2019t finish"));
+        QCOMPARE(toolTipText(findItem(failed, QStringLiteral("recordUnfinishedIcon"))), QStringLiteral("Chrome"));
+
+        row->setParentItem(nullptr);
+        failed->setParentItem(nullptr);
+        delete row;
+        delete failed;
+    }
+
+    void offlineMarkDrawsWifiArcs() {
+        UiHarness ui;
+        QQuickItem *host = ui.host(240, 80);
+        QVERIFY(host);
+        QQuickItem *mark = createItem(ui.engine, QStringLiteral("qrc:/record/RecordOfflineMark.qml"), {}, QSize(120, 24));
+        QVERIFY(mark);
+        mark->setParentItem(host);
+        mark->setPosition(QPointF(20, 20));
+        QTest::qWait(40);
+        auto *icon = findItem(mark, QStringLiteral("recordOfflineIcon"));
+        QVERIFY(icon);
+        QCOMPARE(icon->width(), 16.0);
+        QCOMPARE(icon->height(), 16.0);
+        QCOMPARE(textOf(findItem(mark, QStringLiteral("recordOfflineText"))), QStringLiteral("Offline"));
+        QCOMPARE(mark->property("hint").toString(), recordOfflineHint());
+        QMetaObject::invokeMethod(icon, "requestPaint");
+        QTest::qWait(40);
+        const QImage image = grabItem(ui.window, icon);
+        QVERIFY(!image.isNull());
+        const qreal dpr = image.devicePixelRatio();
+        const QColor background = ui.theme.background();
+        const auto sample = [&](int x, int y) { return inkAt(image, qRound(x * dpr), qRound(y * dpr), background); };
+        QVERIFY2(sample(8, 12), qPrintable(QStringLiteral("wifi dot missing, image %1x%2 dpr %3")
+                                                .arg(image.width())
+                                                .arg(image.height())
+                                                .arg(dpr)));
+        QVERIFY2(sample(13, 13), qPrintable(QStringLiteral("slash end missing")));
+        QCOMPARE(mark->property("glyphPaths").toString(),
+                 QStringLiteral("M3.5 3.5l17 17|M8.6 15.4a5 5 0 0 1 5.6-.75M5.2 12a10 10 0 0 1 4.1-2.2M18.8 "
+                                "12a10 10 0 0 0-2.4-1.6M2 8.5a15 15 0 0 1 3.6-2.3M22 8.5a15 15 0 0 0-11.4-3.8"));
+
+        mark->setParentItem(nullptr);
+        delete mark;
+    }
+
+    void headingsUseHeadingRole() {
+        UiHarness ui;
+        QQuickItem *host = ui.host(720, 200);
+        QVERIFY(host);
+        QQuickItem *header = createItem(ui.engine, QStringLiteral("qrc:/record/RecordHomeHeader.qml"), {}, QSize(640, 48));
+        QVERIFY(header);
+        header->setParentItem(host);
+        QTest::qWait(20);
+        QCOMPARE(accessibleRole(findItem(header, QStringLiteral("recordHomeTitle"))), QAccessible::Heading);
+
+        QQuickItem *section = createItem(ui.engine, QStringLiteral("qrc:/record/RecordRecentSection.qml"),
+                                         {{QStringLiteral("rows"), QVariantList{finishedRow(QStringLiteral("a"), QStringLiteral("One"), QStringLiteral("One"))}}},
+                                         QSize(640, 120));
+        QVERIFY(section);
+        section->setParentItem(host);
+        section->setY(60);
+        QTest::qWait(30);
+        QCOMPARE(accessibleRole(findItem(section, QStringLiteral("recordRecentHeading"))), QAccessible::Heading);
+
+        header->setParentItem(nullptr);
+        section->setParentItem(nullptr);
+        delete header;
+        delete section;
+    }
+
+    void focusReturnsToTheSameVisibleButton() {
+        UiHarness ui;
+        QQuickItem *host = ui.host(800, 420);
+        QVERIFY(host);
+        QVariantList rows{finishedRow(QStringLiteral("a"), QStringLiteral("One"), QStringLiteral("One")),
+                          unfinishedRow(QStringLiteral("c"))};
+        QQuickItem *section = createItem(ui.engine, QStringLiteral("qrc:/record/RecordRecentSection.qml"),
+                                         {{QStringLiteral("rows"), rows}}, QSize(760, 320));
+        QVERIFY(section);
+        section->setParentItem(host);
+        QTest::qWait(40);
+        section->setHeight(std::max(320.0, section->implicitHeight()));
+        auto *copy = findItem(section, QStringLiteral("Record.Copy.a"));
+        QVERIFY(copy);
+        copy->forceActiveFocus();
+        QTRY_COMPARE(focusName(ui.window.activeFocusItem()), QStringLiteral("Record.Copy.a"));
+
+        rows = {finishedRow(QStringLiteral("a"), QStringLiteral("One changed"), QStringLiteral("One changed")),
+                unfinishedRow(QStringLiteral("c")),
+                finishedRow(QStringLiteral("b"), QStringLiteral("Two"), QStringLiteral("Two"))};
+        section->setProperty("rows", rows);
+        QTRY_COMPARE(focusName(ui.window.activeFocusItem()), QStringLiteral("Record.Copy.a"));
+        QVERIFY(findItem(section, QStringLiteral("Record.Copy.a"))->isVisible());
+        QVERIFY(findItem(section, QStringLiteral("Record.Copy.a"))->isEnabled());
+
+        auto *retry = findItem(section, QStringLiteral("Record.Retry.c"));
+        QVERIFY(retry);
+        retry->forceActiveFocus();
+        QTRY_COMPARE(focusName(ui.window.activeFocusItem()), QStringLiteral("Record.Retry.c"));
+        section->setProperty("rows", rows);
+        QTRY_COMPARE(focusName(ui.window.activeFocusItem()), QStringLiteral("Record.Retry.c"));
+
+        auto *clear = findItem(section, QStringLiteral("Record.Clear.c"));
+        QVERIFY(clear);
+        clear->forceActiveFocus();
+        QTRY_COMPARE(focusName(ui.window.activeFocusItem()), QStringLiteral("Record.Clear.c"));
+        section->setProperty("rows", rows);
+        QTRY_COMPARE(focusName(ui.window.activeFocusItem()), QStringLiteral("Record.Clear.c"));
+
+        QQmlComponent fieldComponent(&ui.engine);
+        fieldComponent.setData("import QtQuick\nimport QtQuick.Controls\nTextField { objectName: 'outsideField'; width: 120 }",
+                               QUrl());
+        auto *field = qobject_cast<QQuickItem *>(fieldComponent.create(ui.engine.rootContext()));
+        QVERIFY(field);
+        field->setParentItem(host);
+        field->forceActiveFocus();
+        QTRY_COMPARE(ui.window.activeFocusItem(), field);
+        section->setProperty("rows", rows);
+        QTest::qWait(40);
+        QCOMPARE(ui.window.activeFocusItem(), field);
+
+        section->setParentItem(nullptr);
+        field->setParentItem(nullptr);
+        delete field;
+        delete section;
+    }
+
+    void moreInHistoryGroupsTheCount() {
+        UiHarness ui;
+        QQuickItem *host = ui.host(420, 80);
+        QVERIFY(host);
+        QQuickItem *more = createItem(ui.engine, QStringLiteral("qrc:/record/RecordRetryMoreButton.qml"),
+                                      {{QStringLiteral("moreCount"), 1000}}, QSize(280, 32));
+        QVERIFY(more);
+        more->setParentItem(host);
+        QCOMPARE(textOf(more), recordRetryMoreTitle(1000));
+        more->setProperty("moreCount", 100000);
+        QCOMPARE(textOf(more), recordRetryMoreTitle(100000));
+        more->setProperty("moreCount", 1);
+        QCOMPARE(textOf(more), recordRetryMoreTitle(1));
+        more->setProperty("label", QStringLiteral("custom label"));
+        QCOMPARE(textOf(more), QStringLiteral("custom label"));
+        more->setParentItem(nullptr);
+        delete more;
+    }
+
     void screenshotsRenderWhenRequested() {
         const QString dir = qEnvironmentVariable("KIVI_RENDER_DIR");
         if (dir.isEmpty())
@@ -786,12 +1219,13 @@ private slots:
                                              {{QStringLiteral("rows"), QVariantList{retried, blank, failed}},
                                               {QStringLiteral("retryable"), true},
                                               {QStringLiteral("retryAllCount"), 2},
+                                              {QStringLiteral("retrySummaryCount"), 3},
                                               {QStringLiteral("moreCount"), 3}},
-                                             QSize(720, 280));
+                                             QSize(720, 360));
             QVERIFY(section);
             QTest::qWait(40);
-            section->setHeight(std::max(280.0, section->implicitHeight()));
-            QVERIFY(grab(section, QStringLiteral("RecordRecentSection"), 760, 320));
+            section->setHeight(std::max(360.0, section->implicitHeight()));
+            QVERIFY(grab(section, QStringLiteral("RecordRecentSection"), 760, 420));
         }
     }
 };

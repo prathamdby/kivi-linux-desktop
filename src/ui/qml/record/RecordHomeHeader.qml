@@ -20,7 +20,7 @@ Item {
         color: theme.foreground
         font.family: theme.displayFont
         font.pixelSize: 32
-        Accessible.role: Accessible.StaticText
+        Accessible.role: Accessible.Heading
         Accessible.name: "Home"
     }
 
