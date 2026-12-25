@@ -1,9 +1,13 @@
 #pragma once
 
+#include "audio/parec_log.h"
+#include "core/timings.h"
+
 #include <QByteArray>
 #include <QObject>
 #include <QProcess>
 #include <QString>
+#include <QTimer>
 
 // Cue level for a PCM16 chunk using Kivi's -45..-3 dB window and 0.3 EMA.
 double audioLevelFromPcm16(const QByteArray &pcm, double previousLevel);
@@ -25,13 +29,14 @@ signals:
     void finished();
 };
 
-// Captures through PipeWire/PulseAudio's `parec`, which resamples the chosen
-// source to the exact format the Kivi service expects.
+// Captures every channel of the chosen source through PipeWire/PulseAudio's
+// `parec`, which resamples them to 16 kHz, and mixes them to mono. The sound
+// server's own mix averages the channels or leaves some out.
 class ParecAudioCapture : public AudioCapture {
     Q_OBJECT
 
 public:
-    explicit ParecAudioCapture(QObject *parent = nullptr);
+    explicit ParecAudioCapture(QObject *parent = nullptr, const Kivi::Timings &timings = Kivi::kTimings);
     ~ParecAudioCapture() override;
 
     void start(const QString &device) override;
@@ -41,9 +46,14 @@ private:
     void readAvailable();
     void onFinished(int exitCode, QProcess::ExitStatus status);
     void onError(QProcess::ProcessError error);
+    void fail(const QString &why); // parec's own reason wins over `why`
+    static QString unknownFormat();
 
+    const Kivi::Timings &m_timings;
     QProcess m_process;
-    QByteArray m_stderr;
+    kivi::audio::ParecLog m_log;
+    QByteArray m_unmixed; // held until the channel count and whole frames are there
+    QTimer m_formatTimer;
     bool m_stopping = false;
     bool m_emittedError = false;
     double m_level = 0.0;

@@ -1,5 +1,6 @@
 #include "audio/audio.h"
-#include "core/timings.h"
+
+#include "audio/downmix.h"
 
 #include <QtGlobal>
 #include <cmath>
@@ -22,13 +23,19 @@ double audioLevelFromPcm16(const QByteArray &pcm, double previousLevel) {
     return previousLevel + 0.3 * (normalized - previousLevel);
 }
 
-ParecAudioCapture::ParecAudioCapture(QObject *parent) : AudioCapture(parent) {
+QString ParecAudioCapture::unknownFormat() {
+    return tr("Kivi could not tell how many channels your microphone has. Choose another microphone in Settings.");
+}
+
+ParecAudioCapture::ParecAudioCapture(QObject *parent, const Kivi::Timings &timings)
+    : AudioCapture(parent), m_timings(timings) {
+    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+    environment.insert(QStringLiteral("LC_ALL"), QStringLiteral("C")); // for ParecLog
+    m_process.setProcessEnvironment(environment);
+    m_formatTimer.setSingleShot(true);
+    connect(&m_formatTimer, &QTimer::timeout, this, [this] { fail(unknownFormat()); });
     connect(&m_process, &QProcess::readyReadStandardOutput, this, &ParecAudioCapture::readAvailable);
-    connect(&m_process, &QProcess::readyReadStandardError, this, [this] {
-        m_stderr.append(m_process.readAllStandardError());
-        if (m_stderr.size() > 4096)
-            m_stderr = m_stderr.right(4096);
-    });
+    connect(&m_process, &QProcess::readyReadStandardError, this, &ParecAudioCapture::readAvailable);
     connect(&m_process, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
             &ParecAudioCapture::onFinished);
     connect(&m_process, &QProcess::errorOccurred, this, &ParecAudioCapture::onError);
@@ -36,9 +43,9 @@ ParecAudioCapture::ParecAudioCapture(QObject *parent) : AudioCapture(parent) {
 
 ParecAudioCapture::~ParecAudioCapture() {
     if (m_process.state() != QProcess::NotRunning) {
-        m_stopping = true;
+        m_process.disconnect(this);
         m_process.kill();
-        m_process.waitForFinished(Kivi::kTimings.audio.captureKill);
+        m_process.waitForFinished(m_timings.audio.captureKill);
     }
 }
 
@@ -46,14 +53,16 @@ void ParecAudioCapture::start(const QString &device) {
     stop();
     m_stopping = false;
     m_emittedError = false;
-    m_stderr.clear();
+    m_log = {};
+    m_unmixed.clear();
     m_level = 0.0;
     QStringList args{
         QStringLiteral("--client-name=kivi"),
         QStringLiteral("--stream-name=Kivi dictation"),
         QStringLiteral("--rate=16000"),
         QStringLiteral("--format=s16le"),
-        QStringLiteral("--channels=1"),
+        QStringLiteral("--fix-channels"), // the source's own
+        QStringLiteral("--verbose"),      // says how many
         QStringLiteral("--latency-msec=20"),
     };
     if (!device.isEmpty())
@@ -67,31 +76,54 @@ void ParecAudioCapture::stop() {
     readAvailable();
     m_stopping = true;
     m_process.terminate();
-    if (!m_process.waitForFinished(Kivi::kTimings.audio.captureStop)) {
+    if (!m_process.waitForFinished(m_timings.audio.captureStop)) {
         m_process.kill();
-        m_process.waitForFinished(Kivi::kTimings.audio.captureKill);
+        m_process.waitForFinished(m_timings.audio.captureKill);
     }
     emit finished();
 }
 
 void ParecAudioCapture::readAvailable() {
+    m_log.read(m_process.readAllStandardError());
     const QByteArray data = m_process.readAllStandardOutput();
-    if (data.isEmpty())
+    if (m_emittedError)
         return;
-    emit chunk(data);
-    m_level = audioLevelFromPcm16(data, m_level);
-    emit levelChanged(m_level);
+    m_unmixed.append(data);
+    const std::optional<int> channels = m_log.channels();
+    if (!channels) {
+        if (!m_unmixed.isEmpty() && !m_formatTimer.isActive())
+            m_formatTimer.start(m_timings.audio.captureFormat);
+        return;
+    }
+    m_formatTimer.stop();
+    const qsizetype frameBytes = *channels * qsizetype(sizeof(qint16));
+    const qsizetype whole = m_unmixed.size() - m_unmixed.size() % frameBytes;
+    if (whole == 0)
+        return;
+    const QByteArray mono = kivi::audio::mixToMono(m_unmixed.first(whole), *channels);
+    m_unmixed.remove(0, whole);
+    m_level = audioLevelFromPcm16(mono, m_level);
+    const double level = m_level;
+    emit chunk(mono);
+    emit levelChanged(level);
+}
+
+void ParecAudioCapture::fail(const QString &why) {
+    if (m_emittedError)
+        return;
+    m_emittedError = true;
+    m_formatTimer.stop();
+    const QString problem = m_log.problem();
+    emit error(problem.isEmpty() ? why : problem);
 }
 
 void ParecAudioCapture::onFinished(int exitCode, QProcess::ExitStatus status) {
     readAvailable();
-    if (!m_stopping && !m_emittedError && (status != QProcess::NormalExit || exitCode != 0)) {
-        m_emittedError = true;
-        QString detail = QString::fromLocal8Bit(m_stderr).trimmed();
-        if (detail.isEmpty())
-            detail = tr("Microphone capture stopped unexpectedly.");
-        emit error(detail);
-    }
+    m_formatTimer.stop();
+    if (!m_stopping && (status != QProcess::NormalExit || exitCode != 0))
+        fail(tr("Microphone capture stopped unexpectedly."));
+    else if (!m_log.channels() && !m_unmixed.isEmpty())
+        fail(unknownFormat());
     emit finished();
 }
 
