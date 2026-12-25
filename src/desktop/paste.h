@@ -11,8 +11,8 @@ struct PasteTimings {
     int readersQuiet = 60;     // no request for this long: clipboard watchers have read
     int readersMax = 400;
     int keyRelease = 2000;     // how long held keys may delay the shortcut
+    int modifierRelease = 250; // after a shortcut's release, for its other keys to come up
     int confirm = 2500;        // how long the app has to ask for the text
-    int unconfirmed = 250;     // the wait instead, where the clipboard cannot say who asked
     int settle = 300;          // between the paste and Enter
 };
 

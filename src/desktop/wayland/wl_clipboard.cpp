@@ -46,15 +46,18 @@ public:
         ClipboardContent content;
         const std::optional<QByteArray> listed =
             run(QStringLiteral("wl-paste"), {QStringLiteral("--list-types")}, kListMs);
+        // A clipboard that could not be listed is unknown, not empty: nothing
+        // may be put back over it.
+        if (!listed)
+            return content;
         QStringList types;
-        for (const QByteArray &line : listed.value_or(QByteArray()).split('\n')) {
+        for (const QByteArray &line : listed->split('\n')) {
             const QString mime = QString::fromUtf8(line).trimmed();
             if (!mime.isEmpty() && !types.contains(mime))
                 types.append(mime);
         }
         if (types.isEmpty()) {
-            // wl-paste fails on an empty clipboard, and then there is nothing to put back.
-            if (const auto text = paste({}, kReadMs))
+            if (const auto text = paste({}, kReadMs); text && !text->isEmpty())
                 content.formats.append({QStringLiteral("text/plain;charset=utf-8"), *text});
             content.complete = true;
             return content;

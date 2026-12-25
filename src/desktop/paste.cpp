@@ -1,5 +1,6 @@
 #include "desktop/paste.h"
 
+#include "core/timings.h"
 #include "desktop/loop.h"
 #include "desktop/targets.h"
 
@@ -10,7 +11,15 @@ namespace kivi::desktop {
 
 namespace {
 
-constexpr qint64 kRememberMs = 10000;
+// Two copies are the same when only trailing space tells them apart.
+QString historyKey(const QString &text) {
+    QString key = text.normalized(QString::NormalizationForm_C);
+    qsizetype end = key.size();
+    while (end > 0 && key.at(end - 1).isSpace())
+        --end;
+    key.truncate(end);
+    return key;
+}
 
 Message message(const char *source) {
     Message out;
@@ -167,13 +176,10 @@ DeliveryResult Paster::pasteText(const Delivery &delivery, std::optional<Focused
     const bool terminal = current && isTerminalApp(current->appId);
     if (!m_keys.paste(current, terminal))
         return leaveOnClipboard(delivery.text);
-    if (!m_clipboard.reportsRequests()) {
-        serveFor(m_timings.unconfirmed);
-    } else {
-        if (!waitUntil([&] { return m_clipboard.requests() > before; }, m_timings.confirm))
-            return leaveOnClipboard(delivery.text);
-        waitForReaders();
-    }
+    if (!m_clipboard.reportsRequests()
+        || !waitUntil([&] { return m_clipboard.requests() > before; }, m_timings.confirm))
+        return leaveOnClipboard(delivery.text);
+    waitForReaders();
 
     if (!delivery.pressReturn) {
         restore(previous);
@@ -259,9 +265,18 @@ CopyProbe Paster::copySelection(const FocusedWindow &window, bool allowTerminal,
 }
 
 bool Paster::waitForKeys() {
-    return waitUntil(
-        [&] { return !(m_hotkeyHeld && m_hotkeyHeld()) && !m_keys.modifiersHeld().value_or(false); },
+    bool shortcut = false;
+    const bool released = waitUntil(
+        [&] {
+            const bool held = m_hotkeyHeld && m_hotkeyHeld();
+            shortcut |= held;
+            return !held && !m_keys.modifiersHeld().value_or(false);
+        },
         m_timings.keyRelease);
+    // Wayland does not say which keys are down, and the others may come up last.
+    if (released && shortcut)
+        serveFor(m_timings.modifierRelease);
+    return released;
 }
 
 // Clipboard managers ask for new content at once. Their requests must be over
@@ -293,14 +308,16 @@ void Paster::rememberText(const Formats &formats) {
 
 void Paster::remember(const QString &text) {
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
-    m_written.removeIf([&](const auto &entry) { return now - entry.first > kRememberMs; });
-    m_written.append({now, text});
+    const qint64 keep = Kivi::kTimings.desktop.ownClipboardWrite;
+    m_written.removeIf([&](const auto &entry) { return now - entry.first > keep; });
+    m_written.append({now, historyKey(text)});
 }
 
 bool Paster::wrote(const QString &text) const {
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const QString key = historyKey(text);
     for (const auto &[at, written] : m_written) {
-        if (now - at <= kRememberMs && written == text)
+        if (now - at <= Kivi::kTimings.desktop.ownClipboardWrite && written == key)
             return true;
     }
     return false;
