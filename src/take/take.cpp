@@ -64,7 +64,6 @@ void Take::start() {
             refuse(Message::text(error));
             return;
         }
-        m_hasBearer = true;
         m_bearer = bearer;
         onAuthorized();
     });
@@ -80,7 +79,7 @@ void Take::refuse(const Message &error) {
 }
 
 void Take::onAuthorized() {
-    if (!m_hasBearer || !m_hasWindow)
+    if (!m_bearer || !m_hasWindow)
         return;
     const TakeRecord &original = m_spec.retry.original;
     m_appName = firstOf(original.appName, nameOf(m_window));
@@ -108,7 +107,7 @@ SessionConfig Take::sessionConfig() const {
     const TakeRecord &original = m_spec.retry.original;
     const bool edit = m_spec.kind == Kind::Edit;
     SessionConfig config;
-    config.bearer = m_bearer;
+    config.bearer = *m_bearer;
     config.languageHint = firstOf(original.languageHint, settings.languageHint);
     config.stylePreset = edit ? QString() : firstOf(original.stylePreset, settings.stylePreset);
     config.appName = m_appName;
