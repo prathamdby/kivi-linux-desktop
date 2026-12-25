@@ -2405,13 +2405,15 @@ void KiviDaemon::handleRequest(QLocalSocket *socket, const QJsonObject &request)
         else
             reply(socket, id, true, stateJson());
     } else if (command == QLatin1String("edit_toggle")) {
-        if (m_editMode || m_editPending) {
-            if (m_session && m_session->isActive())
+        const bool editing = m_editMode || m_editPending;
+        if (editing) {
+            const bool connecting = m_starting && m_retryCurrentId.isEmpty();
+            if (connecting || (m_session && m_session->isActive()))
                 stopDictation();
         } else {
             startEdit();
         }
-        if (!m_editMode && !m_editPending && m_phase == QLatin1String("idle") && !m_error.isEmpty())
+        if (!editing && !m_editMode && !m_editPending && m_phase == QLatin1String("idle") && !m_error.isEmpty())
             reply(socket, id, false, QJsonObject(), m_error);
         else
             reply(socket, id, true, stateJson());
@@ -2422,18 +2424,17 @@ void KiviDaemon::handleRequest(QLocalSocket *socket, const QJsonObject &request)
     } else if (command == QLatin1String("edit_cancel")) {
         cancelDictation();
         reply(socket, id, true, stateJson());
-    } else if (command == QLatin1String("start")) {
-        startDictation();
-        reply(socket, id, true, stateJson());
     } else if (command == QLatin1String("stop")) {
         stopDictation();
         reply(socket, id, true, stateJson());
-    } else if (command == QLatin1String("toggle")) {
-        if (m_session && m_session->isActive())
+    } else if (command == QLatin1String("start") || command == QLatin1String("toggle")) {
+        const bool connecting = m_starting && !m_editMode && m_retryCurrentId.isEmpty();
+        bool accepted = true;
+        if (command == QLatin1String("toggle") && (connecting || (m_session && m_session->isActive())))
             stopDictation();
         else
-            startDictation();
-        reply(socket, id, true, stateJson());
+            accepted = startDictation();
+        reply(socket, id, accepted, accepted ? stateJson() : QJsonObject(), m_error);
     } else if (command == QLatin1String("cancel")) {
         cancelDictation();
         reply(socket, id, true, stateJson());
@@ -2442,18 +2443,18 @@ void KiviDaemon::handleRequest(QLocalSocket *socket, const QJsonObject &request)
     }
 }
 
-void KiviDaemon::startDictation() {
+bool KiviDaemon::startDictation() {
     if (m_session && m_session->isActive())
-        return;
+        return true;
     if (m_editMode || m_editPending) {
         m_error = tr("Finish the current edit first.");
         broadcastState();
-        return;
+        return false;
     }
     if (!m_auth->signedIn()) {
         m_error = tr("Sign in with your Sarvam account first.");
         broadcastState();
-        return;
+        return false;
     }
     if (m_retryApiActive || !m_retryCurrentId.isEmpty() || m_retryAll) {
         ++m_retryGeneration;
@@ -2492,6 +2493,7 @@ void KiviDaemon::startDictation() {
         m_starting = false;
         beginSession(bearer);
     });
+    return true;
 }
 
 void KiviDaemon::startEdit() {
