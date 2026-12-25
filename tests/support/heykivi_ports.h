@@ -47,7 +47,9 @@ public:
     }
     void focusedField(const std::optional<FocusedWindow> &, QObject *context,
                       std::function<void(FieldState)> done) override {
-        QTimer::singleShot(0, context, [this, done] {
+        const int after = slowReads > 0 ? 200 : 0;
+        slowReads = qMax(0, slowReads - 1);
+        QTimer::singleShot(after, context, [this, done] {
             FieldState state;
             if (silentReads > 0) {
                 --silentReads;
@@ -130,7 +132,7 @@ public:
     Kivi::ScreenContext screen;
     QStringList delivered, copied;
     int probes = 0;
-    int silentReads = 0, unknownCopies = 0;
+    int silentReads = 0, slowReads = 0, unknownCopies = 0;
     bool swallowPaste = false;
     QString pastedInto;
     QString copyable;

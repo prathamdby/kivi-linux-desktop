@@ -24,6 +24,7 @@ struct Waits {
     int undoLinger = 5000;
     QList<int> readBack{120, 100, 200, 300};
     QList<int> readBackUndo{80, 160, 280, 480, 800};
+    int selectionSpent = 1000;
 };
 
 class Controller : public QObject {
@@ -95,6 +96,11 @@ private:
         QJsonObject screen;
     };
 
+    struct Spent {
+        QString windowId, fieldId, text;
+        QElapsedTimer since;
+    };
+
     struct Change {
         std::optional<FocusedWindow> window;
         QString fieldId, before, after, inserted;
@@ -104,6 +110,7 @@ private:
     void resolveTarget(bool answering, std::function<void(Target)> done);
     void inspectField(Target target, const FocusedWindow &window, std::function<void(Target)> done);
     void takeField(Target target, const FieldState &field, std::function<void(Target)> done);
+    bool isSpent(const Target &target, const FieldState &field) const;
     void probeCopy(Target target, const FieldState &field, bool retry, std::function<void(Target)> done);
     void takeSelection(Target target, const FieldState &field, const QString &selection, bool fromCopy,
                        std::function<void(Target)> done);
@@ -145,6 +152,7 @@ private:
     ConversationStore m_store;
     Waits m_waits;
     LastDictations m_dictations;
+    Spent m_spent;
 
     Conversation m_conversation;
     bool m_closed = false;

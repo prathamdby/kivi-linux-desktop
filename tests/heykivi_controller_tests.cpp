@@ -352,6 +352,42 @@ private slots:
         QCOMPARE(rig.account.bodies.constFirst().value("target_kind").toString(), "focused_destination");
     }
 
+    void aDictationStillBeingReadBackCanAlreadyBeRewritten() {
+        Rig rig;
+        rig.desktop.field.set("See you at five.");
+        rig.desktop.slowReads = 1;
+        rig.kivi.dictationDelivered(*rig.desktop.window, "see you at five", "See you at five.");
+        rig.account.envelope = authorEnvelope("new", "See you at six.", "replace_target", "edit");
+        rig.say("make it six");
+        QVERIFY(rig.settled());
+        QCOMPARE(rig.account.bodies.constFirst().value("target_kind").toString(), "last_kivi_paste");
+        QTest::qWait(250);
+        rig.say("again");
+        QVERIFY(rig.settled());
+        QVERIFY(rig.account.bodies.constLast().value("target_kind").toString() != "last_kivi_paste");
+    }
+
+    void aSelectionJustRewrittenIsNotTakenAgain() {
+        Rig rig;
+        rig.rewriteSelection();
+        QVERIFY(rig.settled());
+        QTRY_COMPARE(rig.desktop.field.value, "Hello small world");
+        rig.desktop.field.set("Hello big world");
+        rig.desktop.field.select("big");
+        rig.desktop.copyable = "";
+        rig.say("make it smaller");
+        QVERIFY(rig.settled());
+        QVERIFY(rig.account.bodies.constLast().value("target_kind").toString() != "active_host_selection");
+    }
+
+    void theBoxNamesTheAppItIsAbout() {
+        Rig rig;
+        QCOMPARE(rig.kivi.box().value("appName").toString(), "");
+        rig.rewriteSelection();
+        QVERIFY(rig.settled());
+        QCOMPARE(rig.kivi.box().value("appName").toString(), "TextEditor");
+    }
+
     void typingIntoAnEmptyFieldBeforeSendingKeepsTheAnswer() {
         Rig rig;
         rig.kivi.setScreenContext(true);

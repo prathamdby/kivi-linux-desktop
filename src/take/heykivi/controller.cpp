@@ -23,13 +23,17 @@ bool sameWindow(const std::optional<FocusedWindow> &a, const std::optional<Focus
     return a && b && a->appId == b->appId && a->id == b->id && a->pid == b->pid;
 }
 
-QString appName(const std::optional<FocusedWindow> &window) {
-    if (!window || window->appId.isEmpty())
+QString appName(const QString &appId) {
+    if (appId == wireAppId(QString()))
         return QString();
-    QStringList words = window->appId.section('.', -1).split('-', Qt::SkipEmptyParts);
+    QStringList words = appId.section('.', -1).split('-', Qt::SkipEmptyParts);
     for (QString &word : words)
         word[0] = word.at(0).toUpper();
     return words.join(' ');
+}
+
+QString appName(const std::optional<FocusedWindow> &window) {
+    return window ? appName(window->appId) : QString();
 }
 
 bool caretKnown(const FieldState &field) {
@@ -205,7 +209,7 @@ void Controller::takeField(Target target, const FieldState &field, std::function
             wire.insert("value", QString());
         target.screen = QJsonObject{{"focused_field", wire}};
     }
-    if (!field.selection.isEmpty()) {
+    if (!field.selection.isEmpty() && !isSpent(target, field)) {
         takeSelection(target, field, field.selection, false, done);
         return;
     }
@@ -218,6 +222,11 @@ void Controller::takeField(Target target, const FieldState &field, std::function
         probeCopy(target, field, true, done);
     else
         tryLastDictation(target, field, done);
+}
+
+bool Controller::isSpent(const Target &target, const FieldState &field) const {
+    return m_spent.since.isValid() && !m_spent.since.hasExpired(m_waits.selectionSpent)
+           && target.window->id == m_spent.windowId && field.id == m_spent.fieldId && field.selection == m_spent.text;
 }
 
 void Controller::probeCopy(Target target, const FieldState &field, bool retry, std::function<void(Target)> done) {
@@ -381,7 +390,8 @@ void Controller::finishTarget(Target target, const FieldState &field, std::funct
         target.label = tr("ask kivi");
     if (target.window && !refused && field.answered && !field.secure && field.value) {
         const auto last = m_dictations.find(target.window->appId, QDateTime::currentMSecsSinceEpoch());
-        if (last && !last->raw.isEmpty() && field.id == last->fieldId && *field.value == last->valueAfter) {
+        if (last && !last->raw.isEmpty() && !last->fieldId.isEmpty() && field.id == last->fieldId
+            && *field.value == last->valueAfter) {
             target.openingRaw = last->raw;
             target.openingPasted = last->pasted;
             target.openingShown = target.kind == QLatin1String("last_kivi_paste") || target.text == last->pasted;
@@ -619,6 +629,8 @@ void Controller::replaceTarget(const Applied &applied) {
             const QString replacement = keepEdgeSpaces(m_target.text, applied.text);
             const auto write = [this, applied, window, replacement, value = field.value] {
                 m_target.restoreCaret.reset();
+                m_spent = {window->id, m_target.fieldId, m_target.text, {}};
+                m_spent.since.start();
                 deliver(applied.turnId, *window, replacement, value, true);
             };
             if (field.secure) {
@@ -926,15 +938,20 @@ void Controller::dictationDelivered(const FocusedWindow &window, const QString &
     m_undo = {};
     if (pasted.isEmpty() || m_desktop.isKivi(window) || m_desktop.isTerminal(window) || m_desktop.isSensitive(window))
         return;
-    m_desktop.focusedField(window, this, [this, window, raw, pasted, signOuts = m_signOuts](const FieldState &field) {
-        if (signOuts != m_signOuts || field.secure || field.terminal)
+    const Dictation dictation{window.appId, {}, raw, pasted, {}, QDateTime::currentMSecsSinceEpoch()};
+    m_dictations.remember(dictation);
+    m_desktop.focusedField(window, this, [this, dictation, signOuts = m_signOuts](const FieldState &field) {
+        const auto current = m_dictations.find(dictation.appId, dictation.at);
+        if (signOuts != m_signOuts || !current || current->at != dictation.at || current->pasted != dictation.pasted)
             return;
-        Dictation dictation{window.appId, {}, raw, pasted, {}, QDateTime::currentMSecsSinceEpoch()};
-        if (field.answered && field.value && field.value->contains(pasted)) {
-            dictation.fieldId = field.id;
-            dictation.valueAfter = *field.value;
+        if (field.secure || field.terminal) {
+            m_dictations.forget(dictation.appId);
+        } else if (field.answered && field.value && field.value->contains(dictation.pasted)) {
+            Dictation read = dictation;
+            read.fieldId = field.id;
+            read.valueAfter = *field.value;
+            m_dictations.remember(read);
         }
-        m_dictations.remember(dictation);
     });
 }
 
@@ -1095,6 +1112,7 @@ QVariantMap Controller::box() const {
     const int count = plain ? 0 : eventCount(m_conversation);
     const QString output = plain ? m_text : outputText(m_conversation, selected());
     return {{"open", m_open},
+            {"appName", plain ? QString() : appName(m_conversation.appId)},
             {"sections", list},
             {"expanded", m_expanded},
             {"canExpand", !m_conversation.isEmpty() && !plain},
