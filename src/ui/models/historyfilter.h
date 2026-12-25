@@ -7,7 +7,6 @@
 
 #include <optional>
 
-// Which takes match a query, app, kind and time window, and that window's title.
 namespace kivi::ui {
 
 enum class HistoryWindow {

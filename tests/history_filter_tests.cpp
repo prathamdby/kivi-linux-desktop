@@ -88,8 +88,17 @@ private slots:
         QCOMPARE(filter.title(), u"Dec 20 \u2013 24"_s);
     }
 
-    void openCustomRangeDoesNotRestrict() {
+    void invertedCustomRangeMatchesOrderedDays() {
         const HistoryFilter filter = windowed(HistoryWindow::Custom, {QDate(2026, 12, 24), QDate(2026, 12, 20)});
+        QVERIFY(filter.matches(takeOn(QDate(2026, 12, 20))));
+        QVERIFY(filter.matches(takeOn(QDate(2026, 12, 24))));
+        QVERIFY(!filter.matches(takeOn(QDate(2026, 12, 19))));
+        QVERIFY(!filter.matches(takeOn(QDate(2026, 12, 25))));
+        QCOMPARE(filter.title(), u"Dec 20 \u2013 24"_s);
+    }
+
+    void missingCustomDateDoesNotRestrict() {
+        const HistoryFilter filter = windowed(HistoryWindow::Custom, {QDate(), QDate(2026, 12, 20)});
         QVERIFY(filter.matches(takeOn(QDate(2020, 1, 1))));
         QCOMPARE(filter.title(), u"Any time"_s);
     }
@@ -115,12 +124,19 @@ private slots:
         QVERIFY(!filter.matches(takeOn(kToday, u"one two three four"_s)));
     }
 
-    void searchFoldsApostrophesAndDropsStopWords() {
-        const HistoryFilter folded(kToday, u"don’t panic"_s);
-        QVERIFY(folded.matches(takeOn(kToday, u"don't panic"_s)));
-        const HistoryFilter stops(kToday, u"Please show me the quarterly report"_s);
-        QVERIFY(stops.matches(takeOn(kToday, u"Quarterly report for the team"_s)));
-        QVERIFY(!stops.matches(takeOn(kToday, u"Please show me"_s)));
+    void searchFoldsApostrophes() {
+        const HistoryFilter filter(kToday, u"don’t panic"_s);
+        QVERIFY(filter.matches(takeOn(kToday, u"don't panic"_s)));
+    }
+
+    void searchDropsStopWords() {
+        const HistoryFilter filter(kToday, u"Please show me the quarterly report"_s);
+        QVERIFY(filter.matches(takeOn(kToday, u"Quarterly report for the team"_s)));
+        QVERIFY(!filter.matches(takeOn(kToday, u"Please show me"_s)));
+    }
+
+    void cafeMatchesAccentedCafe() {
+        QVERIFY(HistoryFilter(kToday, u"cafe"_s).matches(takeOn(kToday, u"café"_s)));
     }
 
     void appKeyMustMatch() {
@@ -128,6 +144,12 @@ private slots:
         take.appKey = u"slack"_s;
         QVERIFY(HistoryFilter(kToday, {}, u"slack"_s).matches(take));
         QVERIFY(!HistoryFilter(kToday, {}, u"chrome"_s).matches(take));
+    }
+
+    void appKeyIgnoresCase() {
+        HistoryTake take = takeOn(kToday);
+        take.appKey = u"Slack"_s;
+        QVERIFY(HistoryFilter(kToday, {}, u"slack"_s).matches(take));
     }
 
     void kindMustMatch() {
@@ -145,6 +167,22 @@ private slots:
         QVERIFY(HistoryFilter(kToday, u"report"_s).matches(ask));
         ask.kind = HistoryKind::Dictation;
         QVERIFY(!HistoryFilter(kToday, u"report"_s).matches(ask));
+    }
+
+    void statusOnlyWordMatchesConversation() {
+        HistoryTake take = takeOn(kToday, u"unrelated"_s);
+        take.kind = HistoryKind::HeyKivi;
+        take.conversationStatusText = u"needs a detail"_s;
+        QVERIFY(HistoryFilter(kToday, u"detail"_s).matches(take));
+        take.kind = HistoryKind::Dictation;
+        QVERIFY(!HistoryFilter(kToday, u"detail"_s).matches(take));
+    }
+
+    void editAskIsSearched() {
+        HistoryTake take = takeOn(kToday, u"unrelated"_s);
+        take.kind = HistoryKind::Edit;
+        take.conversationAsk = u"rewrite the agenda"_s;
+        QVERIFY(HistoryFilter(kToday, u"agenda"_s).matches(take));
     }
 
     void dayFirstForSwedishAndFrenchCanada() {

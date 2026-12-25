@@ -155,11 +155,32 @@ QString fold(const QString &value) {
 
 QString haystack(const HistoryTake &take) {
     QString text = take.formattedText + u'\n' + take.rawText;
-    if (take.kind != HistoryKind::HeyKivi)
+    if (take.kind == HistoryKind::Dictation)
         return text;
     if (take.conversationCopyText)
         text += u'\n' + *take.conversationCopyText;
+    if (take.conversationStatusText)
+        text += u'\n' + *take.conversationStatusText;
     return text + u'\n' + take.conversationAsk + u'\n' + take.conversationTitle;
+}
+
+bool asciiOnly(const QString &text) {
+    for (const QChar character : text) {
+        if (character.unicode() > 0x7F)
+            return false;
+    }
+    return true;
+}
+
+QString stripNonspacing(const QString &value) {
+    const QString decomposed = value.normalized(QString::NormalizationForm_D);
+    QString out;
+    out.reserve(decomposed.size());
+    for (const QChar character : decomposed) {
+        if (character.category() != QChar::Mark_NonSpacing)
+            out.append(character);
+    }
+    return out;
 }
 
 bool matchesWords(const HistoryTake &take, const QStringList &words) {
@@ -167,7 +188,12 @@ bool matchesWords(const HistoryTake &take, const QStringList &words) {
         return true;
     const QString folded = fold(haystack(take));
     for (const QString &word : words) {
-        if (!folded.contains(word))
+        if (asciiOnly(folded) && asciiOnly(word)) {
+            if (!folded.contains(word))
+                return false;
+            continue;
+        }
+        if (!stripNonspacing(folded).contains(stripNonspacing(word), Qt::CaseInsensitive))
             return false;
     }
     return true;
@@ -211,7 +237,7 @@ std::optional<Bounds> boundsFor(HistoryWindow window, const HistorySpan &span, c
         end = today.addDays(1);
         break;
     case HistoryWindow::Custom:
-        if (!span.start.isValid() || !span.end.isValid() || span.start > span.end)
+        if (!span.start.isValid() || !span.end.isValid())
             return std::nullopt;
         start = span.start;
         end = span.end.addDays(1);
@@ -282,12 +308,8 @@ QString monthDayPattern(const QLocale &locale) {
     return out;
 }
 
-// A year-first pattern, such as yyyy-MM-dd, is not month-day order.
 bool dayFirst() {
-    const QString pattern = monthDayPattern(QLocale()).trimmed();
-    if (pattern.isEmpty() || pattern.startsWith(u'y') || pattern.startsWith(u'Y'))
-        return false;
-    return !pattern.startsWith(u'M');
+    return !monthDayPattern(QLocale()).trimmed().startsWith(u'M');
 }
 
 QString monthShort(const QDate &date) {
@@ -335,17 +357,26 @@ const char *windowSource(HistoryWindow window) {
     return QT_TRANSLATE_NOOP("Kivi", "Any time");
 }
 
+HistorySpan orderedSpan(HistorySpan span) {
+    if (span.start.isValid() && span.end.isValid() && span.start > span.end) {
+        const QDate first = span.end;
+        span.end = span.start;
+        span.start = first;
+    }
+    return span;
+}
+
 } // namespace
 
 HistoryFilter::HistoryFilter(QDate today, QString query, QString appKey, std::optional<HistoryKind> kind,
                              HistoryWindow window, HistorySpan span)
     : m_today(today), m_query(std::move(query)), m_appKey(std::move(appKey)), m_kind(kind), m_window(window),
-      m_span(span) {}
+      m_span(orderedSpan(span)) {}
 
 bool HistoryFilter::matches(const HistoryTake &take) const {
     if (!matchesWords(take, searchWords(m_query)))
         return false;
-    if (!m_appKey.isEmpty() && take.appKey != m_appKey)
+    if (!m_appKey.isEmpty() && take.appKey.compare(m_appKey, Qt::CaseInsensitive) != 0)
         return false;
     if (m_kind && take.kind != *m_kind)
         return false;
