@@ -67,6 +67,7 @@ struct Timings {
         int themeReconnect = 1000;
         int themeReconnectMax = 60000;
         int confirmDisarm = 5000;
+        int undo = 5000;
     } ui;
     struct {
         int busCall = 400;
