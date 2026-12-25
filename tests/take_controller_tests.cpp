@@ -544,6 +544,7 @@ private slots:
         else
             QVERIFY2(kivi.state().outputWarning.contains(warning), qPrintable(kivi.state().outputWarning));
         QCOMPARE(kivi.row(id).isEmpty(), text.isEmpty());
+        QCOMPARE(kivi.row(id).value("formatted_text").toString(), text);
     }
 
     void theFieldIsCheckedBeforeListening() {
@@ -1534,9 +1535,12 @@ private slots:
         QVERIFY(retryUntil(app, first, Stage::Listening));
         QVERIFY(app.call(TakeCommand::Retry, second));
         QVERIFY(app.state().retrying);
+        const int sessions = app.sessionCount();
         app.controller->signedOut();
+        QTest::qWait(20);
         QCOMPARE(app.phase(), "idle");
         QVERIFY(!app.state().retrying);
+        QCOMPARE(app.sessionCount(), sessions);
     }
 
     void retentionTurnedOffDropsWaitingRetries() {
@@ -1548,6 +1552,7 @@ private slots:
         QVERIFY(app.state().retrying);
         const int sessions = app.sessionCount();
         app.controller->recordingsDiscarded();
+        QTest::qWait(20);
         QVERIFY(!app.state().retrying);
         QCOMPARE(app.phase(), "idle");
         QCOMPARE(app.cancelReason(sessions - 1), "retention_off");
@@ -1588,6 +1593,25 @@ private slots:
         QVERIFY(app.cues.isEmpty());
         app.session()->answer("Done");
         QCOMPARE(app.state().lastText, "Done");
+        QTest::qWait(20);
+        QCOMPARE(app.phase(), "idle");
+        QCOMPARE(app.sessionCount(), sessions);
+    }
+
+    void anEditIgnoresTheSendWord() {
+        TakeHarness app;
+        app.edit([](Settings &all) {
+            all.autoPaste = true;
+            all.voiceSendEnabled = true;
+        });
+        app.account.answers["v1/edit"].json = {{"text", "Edited"}};
+        QVERIFY(startEdit(app));
+        emit app.session()->partial("make it shorter send");
+        QCOMPARE(app.phase(), "listening");
+        QVERIFY(askForEdit(app, "Make it shorter, send"));
+        QTRY_COMPARE(app.desktop.deliveries.size(), 1);
+        QCOMPARE(app.desktop.deliveries.first().text, "Edited");
+        QVERIFY(!app.desktop.deliveries.first().pressReturn);
     }
 
     void otherAudioIsLoweredOnlyWhileConnectingOrListening() {
