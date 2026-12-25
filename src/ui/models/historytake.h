@@ -21,6 +21,8 @@ struct HistoryTake {
     QDateTime createdAt;
     bool hasRetainedAudio = false;
     bool incompleteAudio = false;
+    bool partialRecording = false;
+    bool audioIncomplete = false;
     bool canRetry = false;
     std::optional<QString> conversationCopyText;
     std::optional<QString> conversationStatusText;
@@ -29,4 +31,4 @@ struct HistoryTake {
     bool retried = false;
 };
 
-}
+} // namespace kivi::ui

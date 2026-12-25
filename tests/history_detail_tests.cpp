@@ -40,9 +40,11 @@ private slots:
         HistoryTake failed = takeAt(9, 5);
         failed.status = HistoryStatus::Failed;
         failed.canRetry = true;
+        failed.formattedText.clear();
+        failed.rawText.clear();
 
         const HistoryPane first = HistoryDetail(failed, today).pane();
-        QVERIFY(first.failed);
+        QCOMPARE(first.state, HistoryPaneState::Failed);
         QCOMPARE(first.failureTitle.english(), QStringLiteral("Kivi couldn’t finish this take"));
 
         const HistoryPane again = HistoryDetail(failed, today, false, true).pane();
@@ -53,15 +55,15 @@ private slots:
 
         HistoryTake open = takeAt(9, 5);
         open.status = HistoryStatus::Unfinished;
+        open.canRetry = true;
         const HistoryPane unfinished = HistoryDetail(open, today).pane();
-        QVERIFY(unfinished.unfinished);
-        QVERIFY(!unfinished.failed);
+        QCOMPARE(unfinished.state, HistoryPaneState::Unfinished);
         QCOMPARE(unfinished.failureTitle.english(), QStringLiteral("Kivi couldn’t finish this take"));
         QVERIFY(unfinished.failureMessage.isEmpty());
 
         const HistoryPane finished = HistoryDetail(takeAt(9, 5), today).pane();
         QVERIFY(finished.failureTitle.isEmpty());
-        QVERIFY(!finished.failed);
+        QCOMPARE(finished.state, HistoryPaneState::Shown);
     }
 
     void downloadLabelWhenAudioKept() {
@@ -77,7 +79,7 @@ private slots:
         const HistoryPane incomplete = HistoryDetail(kept, today).pane();
         QCOMPARE(incomplete.downloadLabel.english(), QStringLiteral("Download incomplete audio"));
         QCOMPARE(incomplete.downloadDescription.english(),
-                 QStringLiteral("Your audio is on this PC but is incomplete, so it can only be downloaded."));
+                 QStringLiteral("incomplete recording · some audio is missing"));
 
         kept.hasRetainedAudio = false;
         kept.incompleteAudio = false;
@@ -270,6 +272,110 @@ private slots:
 
         take.capture = HistoryCapture::AudioPending;
         QCOMPARE(HistoryDetail(take, today).pane().failureMessage.english(), dropped);
+    }
+
+    void pendingAudioWithTextIsFailed() {
+        const QDate today(2026, 12, 25);
+        HistoryTake take = takeAt(9, 5);
+        take.capture = HistoryCapture::AudioPending;
+
+        const HistoryPane pending = HistoryDetail(take, today).pane();
+        QCOMPARE(pending.state, HistoryPaneState::Failed);
+        QVERIFY(!pending.hasText);
+
+        take.capture = HistoryCapture::Complete;
+        const HistoryPane kept = HistoryDetail(take, today).pane();
+        QCOMPARE(kept.state, HistoryPaneState::Shown);
+        QVERIFY(kept.hasText);
+        QCOMPARE(kept.displayText, QStringLiteral("Final text"));
+    }
+
+    void retryStillFailedKeepsTheWords() {
+        const QDate today(2026, 12, 25);
+        HistoryTake take = takeAt(9, 5);
+        take.status = HistoryStatus::Failed;
+
+        const HistoryPane again = HistoryDetail(take, today, false, true).pane();
+        QCOMPARE(again.state, HistoryPaneState::Shown);
+        QVERIFY(again.hasText);
+        QCOMPARE(again.displayText, QStringLiteral("Final text"));
+        QCOMPARE(again.failureTitle.english(), QStringLiteral("Still couldn’t finish"));
+        QVERIFY(again.failureMessage.isEmpty());
+    }
+
+    void mutedStatusTextStaysVisible() {
+        const QDate today(2026, 12, 25);
+        HistoryTake hey = takeAt(10, 30);
+        hey.kind = HistoryKind::HeyKivi;
+        hey.conversationAsk = QStringLiteral("What happened?");
+        hey.conversationStatusText = QStringLiteral("Declined");
+
+        const HistoryPane declined = HistoryDetail(hey, today).pane();
+        QVERIFY(declined.muted);
+        QCOMPARE(declined.outcomeText.english(), QStringLiteral("Declined"));
+        QCOMPARE(declined.displayText, QStringLiteral("Declined"));
+        QCOMPARE(declined.quotedAsk, QStringLiteral("“What happened?”"));
+
+        hey.conversationAsk = QStringLiteral("Declined");
+        QVERIFY(HistoryDetail(hey, today).pane().quotedAsk.isEmpty());
+
+        hey.conversationAsk = QStringLiteral("Kivi couldn’t finish this one.");
+        hey.conversationStatusText = QString();
+        const HistoryPane emptyStatus = HistoryDetail(hey, today).pane();
+        QCOMPARE(emptyStatus.outcomeText.english(), QString());
+        QCOMPARE(emptyStatus.displayText, QString());
+        QCOMPARE(emptyStatus.quotedAsk, QStringLiteral("“Kivi couldn’t finish this one.”"));
+
+        hey.conversationStatusText.reset();
+        const HistoryPane missing = HistoryDetail(hey, today).pane();
+        QCOMPARE(missing.outcomeText.english(), QStringLiteral("Kivi couldn’t finish this one."));
+        QVERIFY(missing.displayText.isEmpty());
+        QVERIFY(missing.quotedAsk.isEmpty());
+    }
+
+    void whitespaceAskDoesNotUseTheTitle() {
+        const QDate today(2026, 12, 25);
+        HistoryTake hey = takeAt(10, 30);
+        hey.kind = HistoryKind::HeyKivi;
+        hey.conversationCopyText = QStringLiteral("The reply text");
+        hey.conversationAsk = QStringLiteral("   ");
+        hey.conversationTitle = QStringLiteral("Weekly summary");
+        QVERIFY(HistoryDetail(hey, today).pane().quotedAsk.isEmpty());
+    }
+
+    void unfinishedWithoutRetryHasNoTitle() {
+        const QDate today(2026, 12, 25);
+        HistoryTake open = takeAt(9, 5);
+        open.status = HistoryStatus::Unfinished;
+
+        const HistoryPane blocked = HistoryDetail(open, today).pane();
+        QCOMPARE(blocked.state, HistoryPaneState::Unfinished);
+        QVERIFY(blocked.hasText);
+        QVERIFY(blocked.failureTitle.isEmpty());
+
+        open.canRetry = true;
+        const HistoryPane again = HistoryDetail(open, today, false, true).pane();
+        QCOMPARE(again.state, HistoryPaneState::Unfinished);
+        QVERIFY(again.hasText);
+        QCOMPARE(again.displayText, QStringLiteral("Final text"));
+        QCOMPARE(again.failureTitle.english(), QStringLiteral("Still couldn’t finish"));
+    }
+
+    void downloadDescriptionNamesTheKeptAudio() {
+        const QDate today(2026, 12, 25);
+        HistoryTake kept = takeAt(9, 5);
+        kept.hasRetainedAudio = true;
+        kept.incompleteAudio = true;
+        QCOMPARE(HistoryDetail(kept, today).pane().downloadDescription.english(),
+                 QStringLiteral("incomplete recording · some audio is missing"));
+
+        kept.audioIncomplete = true;
+        QCOMPARE(HistoryDetail(kept, today).pane().downloadDescription.english(),
+                 QStringLiteral("incomplete recording · only the saved beginning is available"));
+
+        kept.partialRecording = true;
+        QCOMPARE(HistoryDetail(kept, today).pane().downloadDescription.english(),
+                 QStringLiteral("partial recording · kivi closed before it finished — retry sends what was saved"));
     }
 };
 

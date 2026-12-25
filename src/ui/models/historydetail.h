@@ -9,6 +9,8 @@
 
 namespace kivi::ui {
 
+enum class HistoryPaneState { Shown, Failed, Unfinished };
+
 // Detail pane for one take. Does not filter the list or page it.
 struct HistoryPane {
     QString appLabel;
@@ -20,8 +22,7 @@ struct HistoryPane {
     QString quotedAsk;
     QString replyText;
     Message outcomeText;
-    bool failed = false;
-    bool unfinished = false;
+    HistoryPaneState state = HistoryPaneState::Shown;
     bool hasText = false;
     bool hasOriginal = false;
     Message originalNote;

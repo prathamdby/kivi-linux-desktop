@@ -1,10 +1,11 @@
 #include "ui/models/historydetail.h"
 
-#include <QCoreApplication>
 #include <QLocale>
 #include <QRegularExpression>
 
 #include <utility>
+
+using namespace Qt::StringLiterals;
 
 namespace kivi::ui {
 
@@ -14,54 +15,53 @@ Message sentence(const char *source) {
     return Message{source, {}, {}};
 }
 
-QString translated(const char *source) {
-    return QCoreApplication::translate("Kivi", source);
+QString sourceText(const char *source) {
+    return QString::fromUtf8(source);
 }
 
 bool heyKivi(const HistoryTake &take) {
     return take.kind == HistoryKind::HeyKivi;
 }
 
-bool textIsBlank(const HistoryTake &take) {
-    const QString full = take.formattedText.trimmed().isEmpty() ? take.rawText : take.formattedText;
-    return full.trimmed().isEmpty();
+bool textHasWords(const HistoryTake &take) {
+    return !take.formattedText.trimmed().isEmpty() || !take.rawText.trimmed().isEmpty();
 }
 
 bool failedTake(const HistoryTake &take) {
-    if (heyKivi(take))
-        return false;
-    return take.status == HistoryStatus::Failed || textIsBlank(take);
+    if (textHasWords(take))
+        return take.capture == HistoryCapture::AudioPending;
+    return true;
 }
 
 QString collapseWhitespace(const QString &text) {
-    const QStringList parts = text.split(QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts);
+    const QStringList parts = text.split(QRegularExpression(u"\\s+"_s), Qt::SkipEmptyParts);
     return parts.join(QLatin1Char(' '));
 }
 
 bool dayFirstLocale() {
-    const QString pattern = QLocale().dateFormat(QLocale::ShortFormat);
-    return pattern.indexOf(QLatin1Char('d')) < pattern.indexOf(QLatin1Char('M'));
+    const QString pattern = QLocale().dateFormat(QLocale::ShortFormat).trimmed();
+    return !pattern.startsWith(QLatin1Char('M'));
 }
 
 QString dayTitle(const QDate &day, const QDate &today) {
     if (day == today)
-        return translated(QT_TRANSLATE_NOOP("Kivi", "Today"));
+        return sourceText(QT_TRANSLATE_NOOP("Kivi", "Today"));
     if (day == today.addDays(-1))
-        return translated(QT_TRANSLATE_NOOP("Kivi", "Yesterday"));
+        return sourceText(QT_TRANSLATE_NOOP("Kivi", "Yesterday"));
     if (day >= today.addDays(-6) && day < today)
         return QLocale().dayName(day.dayOfWeek(), QLocale::LongFormat);
 
     const bool thisYear = day.year() == today.year();
     const QString month = QLocale().monthName(day.month(), QLocale::LongFormat);
     if (dayFirstLocale()) {
-        QString title = QStringLiteral("%1 %2").arg(day.day()).arg(month);
+        QString title = u"%1 %2"_s.arg(day.day()).arg(month);
         if (!thisYear)
-            title += QStringLiteral(" %1").arg(day.year());
+            title += u" %1"_s.arg(day.year());
         return title;
     }
-    QString title = QStringLiteral("%1 %2").arg(month).arg(day.day());
+    QString title = u"%1 %2"_s.arg(month).arg(day.day());
     if (!thisYear)
-        title += QStringLiteral(", %1").arg(day.year());
+        title += u", %1"_s.arg(day.year());
     return title;
 }
 
@@ -69,37 +69,46 @@ QString timeLabel(const QDateTime &local) {
     int hour = local.time().hour() % 12;
     if (hour == 0)
         hour = 12;
-    const QString minute = QStringLiteral("%1").arg(local.time().minute(), 2, 10, QLatin1Char('0'));
+    const QString minute = u"%1"_s.arg(local.time().minute(), 2, 10, QLatin1Char('0'));
     const char *meridiem = local.time().hour() < 12 ? QT_TRANSLATE_NOOP("Kivi", "AM")
                                                      : QT_TRANSLATE_NOOP("Kivi", "PM");
-    return QStringLiteral("%1:%2\u202f%3").arg(hour).arg(minute).arg(translated(meridiem));
+    return u"%1:%2\u202f%3"_s.arg(hour).arg(minute).arg(sourceText(meridiem));
 }
 
 QString metadataLine(const QDateTime &created, const QDate &today) {
     const QDateTime local = created.toLocalTime();
-    return QStringLiteral("%1, %2").arg(dayTitle(local.date(), today), timeLabel(local));
+    return u"%1, %2"_s.arg(dayTitle(local.date(), today), timeLabel(local));
 }
 
 QString appLabel(const HistoryTake &take) {
     const QString name = take.appName.trimmed();
     if (!name.isEmpty())
         return name;
-    return translated(QT_TRANSLATE_NOOP("Kivi", "Unknown app"));
+    return sourceText(QT_TRANSLATE_NOOP("Kivi", "Unknown app"));
 }
 
 QString quotedAsk(const HistoryTake &take, const QString &compared) {
-    QString ask = take.conversationAsk.trimmed();
-    if (ask.isEmpty())
-        ask = take.conversationTitle.trimmed();
+    QString ask = take.conversationAsk.isEmpty() ? take.conversationTitle : take.conversationAsk;
+    ask = ask.trimmed();
     if (ask.isEmpty() || collapseWhitespace(ask) == collapseWhitespace(compared))
         return {};
     ask.replace(QLatin1Char('\n'), QLatin1Char(' '));
     ask.replace(QLatin1Char('\r'), QLatin1Char(' '));
-    return QStringLiteral("“%1”").arg(ask);
+    return u"“%1”"_s.arg(ask);
+}
+
+const char *couldNotFinishThisOneSource() {
+    return QT_TRANSLATE_NOOP("Kivi", "Kivi couldn’t finish this one.");
 }
 
 Message couldNotFinishThisOne() {
-    return sentence(QT_TRANSLATE_NOOP("Kivi", "Kivi couldn’t finish this one."));
+    return sentence(couldNotFinishThisOneSource());
+}
+
+QString mutedLine(const HistoryTake &take) {
+    if (take.conversationStatusText.has_value())
+        return *take.conversationStatusText;
+    return sourceText(couldNotFinishThisOneSource());
 }
 
 Message stillCouldNotFinish() {
@@ -138,6 +147,18 @@ Message failureMessage(const HistoryTake &take, bool retryStillFailed) {
         "Kivi", "The connection dropped before any audio reached Kivi, so there is nothing to try again with."));
 }
 
+Message audioDescription(const HistoryTake &take) {
+    if (take.partialRecording) {
+        return sentence(QT_TRANSLATE_NOOP(
+            "Kivi", "partial recording · kivi closed before it finished — retry sends what was saved"));
+    }
+    if (take.audioIncomplete) {
+        return sentence(QT_TRANSLATE_NOOP(
+            "Kivi", "incomplete recording · only the saved beginning is available"));
+    }
+    return sentence(QT_TRANSLATE_NOOP("Kivi", "incomplete recording · some audio is missing"));
+}
+
 struct TextMeasure {
     double size = 23.0;
     double line = 32.0;
@@ -162,11 +183,20 @@ Message originalNote(const HistoryTake &take, bool hasOriginal) {
 
 void fillConversation(HistoryPane &view, const HistoryTake &take) {
     const QString copy = take.conversationCopyText.value_or(QString());
-    view.outcomeText = view.muted ? couldNotFinishThisOne() : Message{};
-    view.replyText = view.muted ? QString() : copy;
-    view.displayText = view.muted ? view.outcomeText.english() : copy;
-    view.copyText = view.replyText;
-    view.quotedAsk = quotedAsk(take, view.muted ? view.outcomeText.english() : copy);
+    if (view.muted) {
+        if (take.conversationStatusText.has_value()) {
+            view.outcomeText = Message::text(*take.conversationStatusText);
+            view.displayText = *take.conversationStatusText;
+        } else {
+            view.outcomeText = couldNotFinishThisOne();
+        }
+        view.quotedAsk = quotedAsk(take, mutedLine(take));
+    } else {
+        view.replyText = copy;
+        view.displayText = copy;
+        view.copyText = copy;
+        view.quotedAsk = quotedAsk(take, copy);
+    }
     view.textSize = 20.0;
     view.textLineHeight = 29.0;
 }
@@ -183,11 +213,12 @@ void fillBody(HistoryPane &view, const HistoryTake &take, bool showOriginal) {
 }
 
 void fillFailure(HistoryPane &view, const HistoryTake &take, bool retryStillFailed) {
-    const bool showTitle = view.failed || view.unfinished || retryStillFailed;
-    if (!showTitle)
+    const bool failed = view.state == HistoryPaneState::Failed;
+    const bool unfinishedStrip = view.state == HistoryPaneState::Unfinished && take.canRetry;
+    if (!failed && !unfinishedStrip && !retryStillFailed)
         return;
     view.failureTitle = retryStillFailed ? stillCouldNotFinish() : couldNotFinishThisTake();
-    if (view.failed || retryStillFailed)
+    if (failed)
         view.failureMessage = failureMessage(take, retryStillFailed);
 }
 
@@ -196,8 +227,9 @@ void fillDownload(HistoryPane &view, const HistoryTake &take, bool hey) {
     view.downloadLabel = take.incompleteAudio
                              ? sentence(QT_TRANSLATE_NOOP("Kivi", "Download incomplete audio"))
                              : sentence(QT_TRANSLATE_NOOP("Kivi", "Download audio"));
-    view.downloadDescription = take.incompleteAudio
-                                   ? incompleteAudioSentence()
+    const bool incomplete = take.hasRetainedAudio && take.incompleteAudio;
+    view.downloadDescription = incomplete
+                                   ? audioDescription(take)
                                    : sentence(QT_TRANSLATE_NOOP("Kivi", "Save the kept recording as a WAV file"));
 }
 
@@ -215,9 +247,11 @@ HistoryPane HistoryDetail::pane() const {
     view.conversation = hey;
     view.retried = !hey && m_take.retried;
     view.muted = hey && !m_take.conversationCopyText.has_value();
-    view.failed = failedTake(m_take) || (!hey && m_retryStillFailed);
-    view.unfinished = !hey && !view.failed && m_take.status == HistoryStatus::Unfinished;
-    view.hasText = hey ? !view.muted : !view.failed;
+    if (!hey && failedTake(m_take))
+        view.state = HistoryPaneState::Failed;
+    else if (!hey && m_take.status == HistoryStatus::Unfinished)
+        view.state = HistoryPaneState::Unfinished;
+    view.hasText = hey ? !view.muted : view.state != HistoryPaneState::Failed;
     if (hey)
         fillConversation(view, m_take);
     else
