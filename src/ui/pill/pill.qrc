@@ -1,0 +1,11 @@
+<RCC>
+    <qresource prefix="/">
+        <file alias="pill/PillLook.js">../qml/pill/PillLook.js</file>
+        <file alias="pill/PillOrb.qml">../qml/pill/PillOrb.qml</file>
+        <file alias="pill/PillSurface.qml">../qml/pill/PillSurface.qml</file>
+        <file alias="pill/PillSegmented.qml">../qml/pill/PillSegmented.qml</file>
+        <file alias="pill/PillSettingRow.qml">../qml/pill/PillSettingRow.qml</file>
+        <file alias="pill/OrbPlacementStage.qml">../qml/pill/OrbPlacementStage.qml</file>
+        <file alias="pill/PillSettings.qml">../qml/pill/PillSettings.qml</file>
+    </qresource>
+</RCC>
