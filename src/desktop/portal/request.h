@@ -1,0 +1,37 @@
+#pragma once
+
+#include <QString>
+#include <QVariantList>
+#include <QVariantMap>
+
+#include <optional>
+
+class QDBusConnection;
+
+// The request and response pattern of xdg-desktop-portal.
+namespace kivi::desktop::portal {
+
+inline constexpr char kService[] = "org.freedesktop.portal.Desktop";
+inline constexpr char kPath[] = "/org/freedesktop/portal/desktop";
+
+struct Response {
+    bool granted = false;
+    QVariantMap results;
+};
+
+// The interface's `version` property, 0 when the portal lacks the interface.
+uint version(const QString &interface);
+
+// Calls a method that answers through a Request object, serving events until the
+// answer arrives. `arguments` come before the options, which get their
+// handle_token. Nothing when the call failed or timed out.
+std::optional<Response> call(const QString &interface, const QString &method, const QVariantList &arguments,
+                             QVariantMap options, int timeoutMs);
+
+// A token for a session or request, unique in this process.
+QString token();
+
+// Tells the portal which app this is, once, so grants are stored under it.
+void registerApp();
+
+} // namespace kivi::desktop::portal

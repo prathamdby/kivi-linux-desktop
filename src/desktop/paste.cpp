@@ -1,0 +1,313 @@
+#include "desktop/paste.h"
+
+#include "desktop/loop.h"
+#include "desktop/targets.h"
+
+#include <QDateTime>
+#include <QElapsedTimer>
+
+namespace kivi::desktop {
+
+namespace {
+
+constexpr qint64 kRememberMs = 10000;
+
+Message message(const char *source) {
+    Message out;
+    out.source = source;
+    return out;
+}
+
+DeliveryResult failed(const char *source) {
+    DeliveryResult result;
+    result.error = message(source);
+    return result;
+}
+
+DeliveryResult delivered() {
+    DeliveryResult result;
+    result.ok = true;
+    return result;
+}
+
+} // namespace
+
+Formats textFormats(const QString &text, bool transient) {
+    const QByteArray utf8 = text.toUtf8();
+    Formats formats;
+    for (const char *mime : {"text/plain;charset=utf-8", "text/plain", "UTF8_STRING", "TEXT", "STRING"})
+        formats.append({QString::fromLatin1(mime), utf8});
+    if (transient)
+        formats.append({QStringLiteral("x-kde-passwordManagerHint"), QByteArrayLiteral("secret")});
+    return formats;
+}
+
+Paster::Paster(Clipboard &clipboard, KeySender &keys, WindowTracker &windows, AccessibilityReader &reader,
+               PasteTimings timings)
+    : m_clipboard(clipboard), m_keys(keys), m_windows(windows), m_reader(reader), m_timings(timings) {}
+
+bool Paster::copy(const QString &text) {
+    remember(text);
+    return m_clipboard.own(textFormats(text));
+}
+
+DeliveryResult Paster::deliver(const Delivery &delivery) {
+    const bool hasText = !delivery.text.isEmpty();
+    if (!hasText && !delivery.pressReturn)
+        return failed(QT_TRANSLATE_NOOP("Desktop", "No text to paste."));
+    if (delivery.targetIsKivi || !delivery.autoPaste) {
+        if (!hasText)
+            return failed(QT_TRANSLATE_NOOP("Desktop", "No text to paste."));
+        return copy(delivery.text) ? delivered()
+                                   : failed(QT_TRANSLATE_NOOP("Desktop", "Could not copy to the clipboard."));
+    }
+
+    const bool strict = delivery.pressReturn || delivery.requireSameWindow;
+    if (strict && (!delivery.target || !isVerifiable(*delivery.target))) {
+        return delivery.pressReturn
+                   ? failed(QT_TRANSLATE_NOOP("Desktop", "Kivi needs a verified window before pressing Enter."))
+                   : failed(QT_TRANSLATE_NOOP("Desktop", "Kivi needs a verified window for voice send."));
+    }
+
+    const std::optional<FocusedWindow> current = m_windows.current();
+    DeliveryResult refusal;
+    if (refused(delivery, current, Stage::BeforePaste, &refusal))
+        return refusal;
+    return hasText ? pasteText(delivery, current) : pressReturnOnly(delivery, current);
+}
+
+bool Paster::refused(const Delivery &delivery, const std::optional<FocusedWindow> &current, Stage stage,
+                     DeliveryResult *result) {
+    const bool pasted = stage == Stage::BeforeReturn;
+    const bool strict = delivery.pressReturn || delivery.requireSameWindow;
+    const auto refuse = [&](const char *before, const char *after) {
+        *result = failed(pasted ? after : before);
+        result->ok = pasted;
+        return true;
+    };
+
+    if (delivery.target) {
+        // A title may change once the text is in (a chat adds "typing"), so
+        // the check after pasting leaves the title out.
+        const bool same = current
+                          && (!strict ? isSameApp(*delivery.target, *current)
+                              : pasted ? isSameWindow(*delivery.target, *current)
+                                       : isSameView(*delivery.target, *current));
+        if (!same) {
+            return refuse(
+                QT_TRANSLATE_NOOP("Desktop", "The active window changed. Your text is still in Kivi."),
+                QT_TRANSLATE_NOOP("Desktop",
+                                  "Kivi pasted the text but did not press Enter because the active window changed."));
+        }
+    }
+
+    const char *sensitiveBefore = QT_TRANSLATE_NOOP(
+        "Desktop", "Kivi won't paste into a password or sensitive field. Copy it from Kivi if you need it.");
+    const char *sensitiveAfter = QT_TRANSLATE_NOOP(
+        "Desktop", "Kivi pasted the text but did not press Enter in a password or sensitive field.");
+    if (current && isSensitiveWindow(*current))
+        return refuse(sensitiveBefore, sensitiveAfter);
+
+    const bool terminal = current && isTerminalApp(current->appId);
+    if (delivery.pressReturn && terminal && !delivery.allowTerminalReturn) {
+        return refuse(QT_TRANSLATE_NOOP("Desktop", "Kivi won't press Enter in a terminal."),
+                      QT_TRANSLATE_NOOP("Desktop", "Kivi pasted the text but did not press Enter in a terminal."));
+    }
+
+    // A terminal exposes no password role, so there is nothing to ask.
+    if (terminal)
+        return false;
+    switch (m_reader.sensitivity(current, m_timings.sensitiveFocus)) {
+    case Kivi::SensitiveFocus::Sensitive:
+        return refuse(sensitiveBefore, sensitiveAfter);
+    case Kivi::SensitiveFocus::Unknown:
+        if (strict && !delivery.allowUnverifiedFocus) {
+            return refuse(
+                QT_TRANSLATE_NOOP("Desktop",
+                                  "Kivi couldn't verify the focused field, so it did not paste or press Enter."),
+                QT_TRANSLATE_NOOP(
+                    "Desktop", "Kivi pasted the text but could not verify the focused field, so it did not press Enter."));
+        }
+        break;
+    case Kivi::SensitiveFocus::Clear:
+        break;
+    }
+    return false;
+}
+
+DeliveryResult Paster::leaveOnClipboard(const QString &text) {
+    if (!copy(text))
+        return failed(QT_TRANSLATE_NOOP("Desktop", "Could not copy the text to the clipboard for pasting."));
+    return failed(QT_TRANSLATE_NOOP("Desktop", "Copied. Press Ctrl+V."));
+}
+
+DeliveryResult Paster::pasteText(const Delivery &delivery, std::optional<FocusedWindow> current) {
+    Message why;
+    if (!m_keys.ready(&why))
+        return leaveOnClipboard(delivery.text);
+
+    const ClipboardContent previous = m_clipboard.save();
+    remember(delivery.text);
+    if (!m_clipboard.own(textFormats(delivery.text, true)))
+        return failed(QT_TRANSLATE_NOOP("Desktop", "Could not copy the text to the clipboard for pasting."));
+    waitForReaders();
+    if (!waitForKeys())
+        return leaveOnClipboard(delivery.text);
+
+    // Everything above took time, so look again right before typing.
+    current = m_windows.current();
+    DeliveryResult refusal;
+    if (refused(delivery, current, Stage::BeforePaste, &refusal)) {
+        restore(previous);
+        return refusal;
+    }
+
+    serveNow();
+    const quint64 before = m_clipboard.requests();
+    const bool terminal = current && isTerminalApp(current->appId);
+    if (!m_keys.paste(current, terminal))
+        return leaveOnClipboard(delivery.text);
+    if (!m_clipboard.reportsRequests()
+        || !waitUntil([&] { return m_clipboard.requests() > before; }, m_timings.confirm))
+        return leaveOnClipboard(delivery.text);
+    waitForReaders();
+
+    if (!delivery.pressReturn) {
+        restore(previous);
+        return delivered();
+    }
+
+    serveFor(m_timings.settle);
+    current = m_windows.current();
+    if (refused(delivery, current, Stage::BeforeReturn, &refusal)) {
+        restore(previous);
+        return refusal;
+    }
+    const bool returned = current && m_keys.pressReturn(*current);
+    restore(previous);
+    DeliveryResult result = delivered();
+    result.submitted = returned;
+    if (!returned)
+        result.error = message(QT_TRANSLATE_NOOP("Desktop", "Kivi pasted the text but could not press Enter."));
+    return result;
+}
+
+DeliveryResult Paster::pressReturnOnly(const Delivery &delivery, const std::optional<FocusedWindow> &current) {
+    Message why;
+    if (!current || !m_keys.ready(&why) || !waitForKeys())
+        return failed(QT_TRANSLATE_NOOP("Desktop", "Could not press Enter."));
+    const std::optional<FocusedWindow> latest = m_windows.current();
+    DeliveryResult refusal;
+    if (refused(delivery, latest, Stage::BeforePaste, &refusal))
+        return refusal;
+    if (!latest || !m_keys.pressReturn(*latest))
+        return failed(QT_TRANSLATE_NOOP("Desktop", "Could not press Enter."));
+    DeliveryResult result = delivered();
+    result.submitted = true;
+    return result;
+}
+
+void Paster::restore(const ClipboardContent &content) {
+    // A newer copy wins, and a snapshot with holes is never put back.
+    if (!content.complete || !m_clipboard.owns())
+        return;
+    if (content.formats.isEmpty()) {
+        m_clipboard.clear();
+        return;
+    }
+    rememberText(content.formats);
+    m_clipboard.own(content.formats);
+}
+
+CopyProbe Paster::copySelection(const FocusedWindow &window, bool allowTerminal, int timeoutMs) {
+    CopyProbe probe;
+    const bool terminal = isTerminalApp(window.appId);
+    Message why;
+    if (isSensitiveWindow(window) || (terminal && !allowTerminal) || !m_keys.ready(&why) || !waitForKeys())
+        return probe;
+    const std::optional<FocusedWindow> current = m_windows.current();
+    if (!current || !isSameApp(window, *current))
+        return probe;
+
+    const ClipboardContent previous = m_clipboard.save();
+    bool changed = false;
+    const auto connection = QObject::connect(&m_clipboard, &Clipboard::copied, [&] { changed = true; });
+    serveNow();
+    changed = false;
+    if (!m_keys.copy(*current, terminal)) {
+        QObject::disconnect(connection);
+        return probe;
+    }
+    const bool copied = waitUntil([&] { return changed; }, timeoutMs);
+    QObject::disconnect(connection);
+    if (!copied) {
+        probe.outcome = CopyProbe::Nothing;
+        return probe;
+    }
+    const std::optional<QString> selected = m_clipboard.text();
+    if (selected) {
+        probe.outcome = selected->isEmpty() ? CopyProbe::Nothing : CopyProbe::Text;
+        probe.text = *selected;
+        remember(*selected);
+    }
+    // The app owns the clipboard now, so put the old content back over it.
+    if (previous.complete) {
+        if (previous.formats.isEmpty()) {
+            m_clipboard.clear();
+        } else {
+            rememberText(previous.formats);
+            m_clipboard.own(previous.formats);
+        }
+    }
+    return probe;
+}
+
+bool Paster::waitForKeys() {
+    return waitUntil(
+        [&] { return !(m_hotkeyHeld && m_hotkeyHeld()) && !m_keys.modifiersHeld().value_or(false); },
+        m_timings.keyRelease);
+}
+
+// Clipboard managers ask for new content at once. Their requests must be over
+// before the shortcut, or they would pass for the app's.
+void Paster::waitForReaders() {
+    QElapsedTimer total, quiet;
+    total.start();
+    quiet.start();
+    quint64 seen = m_clipboard.requests();
+    waitUntil(
+        [&] {
+            if (m_clipboard.requests() != seen) {
+                seen = m_clipboard.requests();
+                quiet.restart();
+            }
+            return quiet.elapsed() >= m_timings.readersQuiet;
+        },
+        m_timings.readersMax);
+}
+
+// What goes back on the clipboard is not a new copy either.
+void Paster::rememberText(const Formats &formats) {
+    for (const Format &format : formats) {
+        if (format.mime.startsWith(QLatin1String("text/plain")) || format.mime == QLatin1String("UTF8_STRING")
+            || format.mime == QLatin1String("STRING"))
+            remember(QString::fromUtf8(format.data));
+    }
+}
+
+void Paster::remember(const QString &text) {
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    m_written.removeIf([&](const auto &entry) { return now - entry.first > kRememberMs; });
+    m_written.append({now, text});
+}
+
+bool Paster::wrote(const QString &text) const {
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    for (const auto &[at, written] : m_written) {
+        if (now - at <= kRememberMs && written == text)
+            return true;
+    }
+    return false;
+}
+
+} // namespace kivi::desktop
