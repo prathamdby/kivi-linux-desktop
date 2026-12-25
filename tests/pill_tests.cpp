@@ -971,6 +971,12 @@ private slots:
         });
         QVERIFY2(gray > 4, qPrintable(QStringLiteral("warmup pixels %1").arg(gray)));
         QCOMPARE(processing, 0);
+        const QPoint middle(warming.width() / 2, warming.height() / 2);
+        const QPoint end(middle.x() - qRound(18.0 * 1.3), middle.y());
+        QVERIFY2(warming.pixelColor(middle).red() > warming.pixelColor(end).red() + 30,
+                 qPrintable(QStringLiteral("middle %1, end %2")
+                                .arg(warming.pixelColor(middle).red())
+                                .arg(warming.pixelColor(end).red())));
         QVERIFY2(qml.warnings.isEmpty(), qPrintable(qml.warnings.join('\n')));
     }
 

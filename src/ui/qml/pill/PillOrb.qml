@@ -197,26 +197,14 @@ Item {
         }
     }
 
-    function drawWarmup(ctx, s, height, baseX, opacity) {
+    function drawWarmup(ctx, s, baseX, opacity) {
         if (opacity <= 0.001)
             return;
-        const now = Date.now() / 1000;
-        const voice = PillLook.voiceHeight(micLevel);
-        const barW = 2.6 * s;
-        const pulsed = barW * (1 + 0.09 * Math.sin(now * 2.45));
+        const dot = 2.6 * s * (1 + 0.09 * Math.sin(Date.now() / 1000 * 2.45));
         for (let i = 0; i < 7; ++i) {
-            const phase = Math.abs(Math.sin(now * (2.6 + 1.1 * PillLook.barSeeds[i])
-                                            + PillLook.barPhases[i]));
-            const amount = voice * PillLook.quietShape[i] * (0.62 + 0.38 * phase);
-            let barH = barW + (height - 7 * s - barW) * amount;
-            let width = barW;
-            let alpha = 1;
-            barH += (pulsed - barH);
-            width += (pulsed - width);
-            alpha += (0.9 - alpha);
             const cx = baseX + (-18.0 + 6.0 * i) * s;
-            ctx.fillStyle = PillLook.rgba(PillLook.warmupColor(), alpha * opacity);
-            capsulePath(ctx, cx, 0, width, barH);
+            ctx.fillStyle = PillLook.rgba(PillLook.warmupColor(), 0.9 * PillLook.edgeDim[i] * opacity);
+            capsulePath(ctx, cx, 0, dot, dot);
             ctx.fill();
         }
     }
@@ -352,7 +340,7 @@ Item {
         }
 
         if (warming)
-            drawWarmup(ctx, s, bodyH, baseX, pop);
+            drawWarmup(ctx, s, baseX, pop);
         else if (speaking)
             drawHairline(ctx, s, bodyH, baseX, pop, true);
         else if (talking) {

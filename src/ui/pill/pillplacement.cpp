@@ -246,10 +246,6 @@ void PillPlacement::dock() {
     setTopLeft(next);
 }
 
-void PillPlacement::clampParked() {
-    holdWhereItIs();
-}
-
 void PillPlacement::holdWhereItIs() {
     const QPointF center = clampOrbCenter(orbCenter(), m_workArea, m_scale);
     const QPoint next = windowTopLeftForCenter(center, m_scale);

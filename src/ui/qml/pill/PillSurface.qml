@@ -79,7 +79,7 @@ Item {
             const unit = 0.8 + 0.35 * lit;
             const spacing = 7.0 * unit;
             const radius = 2.0 * unit;
-            const num8 = 1.0 + 2.0 * lit;
+            const spread = 1.0 + 2.0 * lit;
             const halo = strength * (0.4 * (1.0 - lit) + 0.7 * lit);
             const cx = width / 2;
             const cy = 10;
@@ -90,11 +90,11 @@ Item {
                     if (lit > 0.001) {
                         ctx.fillStyle = PillLook.rgba("#F6F3EA", halo * 0.1);
                         ctx.beginPath();
-                        ctx.arc(x, y, radius + num8 * 0.85 * unit, 0, Math.PI * 2);
+                        ctx.arc(x, y, radius + spread * 0.85 * unit, 0, Math.PI * 2);
                         ctx.fill();
                         ctx.fillStyle = PillLook.rgba("#F6F3EA", halo * 0.3);
                         ctx.beginPath();
-                        ctx.arc(x, y, radius + num8 * 0.35 * unit, 0, Math.PI * 2);
+                        ctx.arc(x, y, radius + spread * 0.35 * unit, 0, Math.PI * 2);
                         ctx.fill();
                     }
                     ctx.fillStyle = PillLook.mixRgba("#878787", "#F6F3EA", lit, strength);

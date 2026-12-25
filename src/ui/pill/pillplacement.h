@@ -103,7 +103,6 @@ private:
     void setHold(Hold hold);
     void dock();
     void setTopLeft(const QPoint &topLeft);
-    void clampParked();
     void holdWhereItIs();
     void applyDrag(const QPoint &globalPos);
     void beginDockReturn(bool animate);
