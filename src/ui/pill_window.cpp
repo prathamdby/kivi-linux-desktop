@@ -4,7 +4,7 @@
 #include "desktop/targets.h"
 #include "ipc/client.h"
 #include "ui/models/models.h"
-#include "ui/theme.h"
+#include "ui/kivi_theme.h"
 #include "ui/translator.h"
 
 #include <QQmlContext>
@@ -39,6 +39,10 @@ void applyLayout(QQmlContext &context, PillPlacement &placement) {
 
 } // namespace
 
+std::unique_ptr<Theme> makePillTheme(const QString &directory, kivi::desktop::Compositor &compositor, QObject *parent) {
+    return std::make_unique<Theme>(directory, &compositor, parent);
+}
+
 int runPill(QGuiApplication &app) {
     app.setDesktopFileName(QString::fromLatin1(kivi::desktop::kAppId));
     app.setQuitOnLastWindowClosed(false);
@@ -57,6 +61,10 @@ int runPill(QGuiApplication &app) {
         return 1;
     }
 
+    // The view holds the theme, and the theme holds the compositor.
+    std::unique_ptr<kivi::desktop::Compositor> compositor;
+    std::unique_ptr<Theme> theme;
+
     QQuickView view;
     view.setColor(Qt::transparent);
     view.setResizeMode(QQuickView::SizeRootObjectToView);
@@ -67,18 +75,18 @@ int runPill(QGuiApplication &app) {
     QObject::connect(&translator, &Translator::changed, view.engine(), &QQmlEngine::retranslate);
     view.rootContext()->setContextProperty(QStringLiteral("translator"), &translator);
 
-    // The first argument is a config directory, not a parent.
-    Theme theme({}, &app);
-    view.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
+    compositor = kivi::desktop::makeCompositor();
+    theme = makePillTheme({}, *compositor, &app);
+    view.rootContext()->setContextProperty(QStringLiteral("theme"), theme.get());
 
     kivi::ipc::Client client(QStringLiteral("pill"), &app);
-    addViewModels(client, *view.rootContext(), [&theme](const QString &appearance) { theme.setAppearance(appearance); });
+    addViewModels(client, *view.rootContext(),
+                  [theme = theme.get()](const QString &appearance) { theme->setAppearance(appearance); });
 
     view.setSource(QUrl(QStringLiteral("qrc:/Pill.qml")));
     if (view.status() == QQuickView::Error)
         return 1;
 
-    const auto compositor = kivi::desktop::makeCompositor();
     PillPlacement placement(&view, *surface, *compositor);
     applyLayout(*view.rootContext(), placement);
     QObject::connect(&client, &kivi::ipc::Client::event, &view,

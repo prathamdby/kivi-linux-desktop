@@ -3,6 +3,7 @@
 
 #include "core/paths.h"
 #include "desktop/pill/surface.h"
+#include "ui/kivi_theme.h"
 #include "ui/pill.h"
 #include "ui/pill_window.h"
 
@@ -200,14 +201,26 @@ class FakeCompositor : public kivi::desktop::Compositor {
 public:
     using kivi::desktop::Compositor::Compositor;
     QString focusedOutput() override { return m_name; }
-    int cornerRadius() override { return 0; }
+    int cornerRadius() override { return m_radius; }
     void setName(const QString &name) {
         m_name = name;
         emit focusedOutputChanged();
     }
+    void setRadius(int radius) { m_radius = radius; }
 
 private:
     QString m_name;
+    int m_radius = 0;
+};
+
+class CountingSurface : public kivi::desktop::PillSurface {
+public:
+    bool attach(QWindow *) override { return true; }
+    void place(QScreen *, bool, const QSize &, const QMargins &) override { ++m_places; }
+    int places() const { return m_places; }
+
+private:
+    int m_places = 0;
 };
 
 int runFollow(int argc, char **argv) {
@@ -520,6 +533,37 @@ private slots:
         qputenv("XDG_CONFIG_HOME", m_home.filePath(QStringLiteral("config")).toUtf8());
         qputenv("XDG_DATA_HOME", m_home.filePath(QStringLiteral("data")).toUtf8());
         qputenv("XDG_CACHE_HOME", m_home.filePath(QStringLiteral("cache")).toUtf8());
+    }
+
+    void unchangedLayoutDoesNotReplaceTheWindow() {
+        QWindow window;
+        CountingSurface surface;
+        FakeCompositor compositor;
+        QVERIFY(QGuiApplication::primaryScreen());
+        kivi::ui::PillPlacement placement(&window, surface, compositor);
+        placement.setLayout(false, 1.3);
+        QCOMPARE(surface.places(), 1);
+        placement.setLayout(false, 1.3);
+        QCOMPARE(surface.places(), 1);
+        placement.setLayout(true, 1.5);
+        QCOMPARE(surface.places(), 2);
+        placement.setLayout(true, 1.5);
+        QCOMPARE(surface.places(), 2);
+        compositor.setName(QStringLiteral("DP-9"));
+        QCOMPARE(surface.places(), 3);
+    }
+
+    void pillThemeFollowsItsCompositor() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        FakeCompositor compositor;
+        compositor.setRadius(7);
+        QObject parent;
+        const auto theme = kivi::ui::makePillTheme(dir.path(), compositor, &parent);
+        QVERIFY(theme);
+        QCOMPARE(theme->radius(), 7);
+        compositor.setRadius(4);
+        QCOMPARE(theme->radius(), 4);
     }
 
     void gnomeWaylandChoosesXcb_data() {

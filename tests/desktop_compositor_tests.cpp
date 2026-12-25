@@ -340,6 +340,51 @@ private slots:
         QTRY_COMPARE(compositor->focusedOutput(), QStringLiteral("DP-2"));
     }
 
+    void swayKeepsFocusWhenAnOldOutputReplyArrives() {
+        Quiet quiet;
+        QTemporaryDir runtime;
+        const QString socketPath = runtime.filePath(QStringLiteral("sway.sock"));
+        QLocalServer server;
+        QVERIFY(server.listen(socketPath));
+        ScopedEnv sway("SWAYSOCK", socketPath.toUtf8());
+        const auto compositor = kivi::desktop::makeCompositor();
+        QTRY_VERIFY(server.hasPendingConnections());
+        QLocalSocket *client = server.nextPendingConnection();
+        QVERIFY(client);
+        QByteArray buffer;
+        int getOutputs = 0;
+        auto drain = [&] {
+            buffer += client->readAll();
+            while (auto message = kivi::desktop::sway::take(buffer)) {
+                if (message->first == kivi::desktop::sway::kGetOutputs)
+                    ++getOutputs;
+            }
+        };
+        QTRY_VERIFY((drain(), getOutputs >= 1));
+
+        const QByteArray focus = R"({"change":"focus","current":{"output":"HDMI-A-1","focused":true}})";
+        client->write(kivi::desktop::sway::frame(0x80000000u, focus));
+        client->flush();
+        QTRY_COMPARE(compositor->focusedOutput(), QStringLiteral("HDMI-A-1"));
+
+        client->write(kivi::desktop::sway::frame(0x80000001u, QByteArrayLiteral(R"({"change":"focus"})")));
+        client->flush();
+        QCoreApplication::processEvents();
+        drain();
+        const int inflight = getOutputs;
+
+        const QByteArray stale = R"([{"name":"DP-1","focused":true}])";
+        client->write(kivi::desktop::sway::frame(kivi::desktop::sway::kGetOutputs, stale));
+        client->flush();
+        QTRY_VERIFY((drain(), getOutputs > inflight || compositor->focusedOutput() != QLatin1String("HDMI-A-1")));
+        QCOMPARE(compositor->focusedOutput(), QStringLiteral("HDMI-A-1"));
+
+        const QByteArray fresh = R"([{"name":"DP-2","focused":true}])";
+        client->write(kivi::desktop::sway::frame(kivi::desktop::sway::kGetOutputs, fresh));
+        client->flush();
+        QTRY_COMPARE(compositor->focusedOutput(), QStringLiteral("DP-2"));
+    }
+
     void kdeActiveOutputNameAndSignal() {
         Quiet quiet;
         QDBusConnection bus = QDBusConnection::sessionBus();

@@ -197,6 +197,8 @@ public:
             m_reconnect.stop();
             m_reconnect.setInterval(Kivi::kTimings.ui.themeReconnect);
             m_buffer.clear();
+            m_outputsPending = false;
+            m_outputsAgain = false;
             m_socket.write(sway::frame(sway::kSubscribe, QByteArrayLiteral("[\"workspace\",\"output\"]")));
             askOutputs();
         });
@@ -229,14 +231,25 @@ private:
     void askOutputs() {
         if (m_socket.state() != QLocalSocket::ConnectedState)
             return;
+        if (m_outputsPending) {
+            m_outputsAgain = true;
+            return;
+        }
+        m_outputsPending = true;
         m_outputsGeneration = m_outputGeneration;
         m_socket.write(sway::frame(sway::kGetOutputs));
     }
 
     void onMessage(uint32_t type, const QByteArray &payload) {
         if (type == sway::kGetOutputs) {
+            m_outputsPending = false;
+            const bool again = m_outputsAgain;
+            m_outputsAgain = false;
+            // A reply that left before a focus event still names the previous screen.
             if (m_outputsGeneration == m_outputGeneration)
                 applyOutputs(payload);
+            if (again)
+                askOutputs();
         } else if (type == kSwayWorkspace) {
             const QJsonObject event = QJsonDocument::fromJson(payload).object();
             const QJsonObject current = event.value(QStringLiteral("current")).toObject();
@@ -280,6 +293,8 @@ private:
     QTimer m_reconnect;
     int m_outputGeneration = 0;
     int m_outputsGeneration = 0;
+    bool m_outputsPending = false;
+    bool m_outputsAgain = false;
     QString m_output;
 };
 

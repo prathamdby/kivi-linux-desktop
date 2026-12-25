@@ -12,6 +12,8 @@
 #include <QThread>
 #include <QWindow>
 
+#include <memory>
+
 namespace kivi::ui {
 
 // The screen the compositor names, or the primary screen when it names none.
@@ -39,6 +41,8 @@ public:
     }
 
     void setLayout(bool top, double scale) {
+        if (m_placed && m_top == top && m_scale == scale)
+            return;
         m_top = top;
         m_scale = scale;
         apply();
@@ -54,6 +58,7 @@ private:
         QScreen *screen = screenForOutput(m_compositor);
         if (!screen)
             return;
+        m_placed = true;
         const QSize size = KiviPill::windowSize(m_scale);
         m_surface.place(screen, m_top, size, KiviPill::layerMargins(m_scale, m_top, screen->geometry().width()));
     }
@@ -61,6 +66,7 @@ private:
     QWindow *m_window = nullptr;
     kivi::desktop::PillSurface &m_surface;
     kivi::desktop::Compositor &m_compositor;
+    bool m_placed = false;
     bool m_top = false;
     double m_scale = 1.3;
 };
@@ -77,6 +83,9 @@ inline bool takePillLock(QLockFile &lock) {
     }
     return lock.isLocked();
 }
+
+class Theme;
+std::unique_ptr<Theme> makePillTheme(const QString &directory, kivi::desktop::Compositor &compositor, QObject *parent);
 
 int runPill(QGuiApplication &app);
 
