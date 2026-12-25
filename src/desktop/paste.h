@@ -47,6 +47,7 @@ private:
     void restore(const ClipboardContent &content);
     bool waitForKeys();
     void waitForReaders();
+    bool own(const QString &text, bool transient);
     void remember(const QString &text);
     void rememberText(const Formats &formats);
 

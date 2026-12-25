@@ -101,9 +101,10 @@ public:
             }
             return std::nullopt;
         }
-        for (const char *target : {"UTF8_STRING", "text/plain;charset=utf-8", "STRING"}) {
+        for (const char *target : {"UTF8_STRING", "text/plain;charset=utf-8", "text/plain", "STRING", "TEXT"}) {
+            const bool latin = qstrcmp(target, "STRING") == 0 || qstrcmp(target, "TEXT") == 0;
             if (const auto data = convert(m_x.atom(target), kMaxFormatBytes))
-                return qstrcmp(target, "STRING") == 0 ? QString::fromLatin1(*data) : QString::fromUtf8(*data);
+                return latin ? QString::fromLatin1(*data) : QString::fromUtf8(*data);
         }
         return std::nullopt;
     }

@@ -13,6 +13,8 @@ namespace kivi::desktop::portal {
 
 inline constexpr char kService[] = "org.freedesktop.portal.Desktop";
 inline constexpr char kPath[] = "/org/freedesktop/portal/desktop";
+inline constexpr char kRemoteDesktop[] = "org.freedesktop.portal.RemoteDesktop";
+inline constexpr char kClipboard[] = "org.freedesktop.portal.Clipboard";
 
 struct Response {
     bool granted = false;

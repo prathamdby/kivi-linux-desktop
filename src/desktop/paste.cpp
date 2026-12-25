@@ -55,9 +55,18 @@ Paster::Paster(Clipboard &clipboard, KeySender &keys, WindowTracker &windows, Ac
                PasteTimings timings)
     : m_clipboard(clipboard), m_keys(keys), m_windows(windows), m_reader(reader), m_timings(timings) {}
 
-bool Paster::copy(const QString &text) {
+// Remembered before the clipboard changes, since history may hear of it at once.
+bool Paster::own(const QString &text, bool transient) {
     remember(text);
-    return m_clipboard.own(textFormats(text));
+    if (m_clipboard.own(textFormats(text, transient)))
+        return true;
+    const QMutexLocker lock(&m_writtenLock);
+    m_written.removeLast();
+    return false;
+}
+
+bool Paster::copy(const QString &text) {
+    return own(text, false);
 }
 
 DeliveryResult Paster::deliver(const Delivery &delivery) {
@@ -156,8 +165,7 @@ DeliveryResult Paster::pasteText(const Delivery &delivery, std::optional<Focused
         return leaveOnClipboard(delivery.text);
 
     const ClipboardContent previous = m_clipboard.save();
-    remember(delivery.text);
-    if (!m_clipboard.own(textFormats(delivery.text, true)))
+    if (!own(delivery.text, true))
         return failed(QT_TRANSLATE_NOOP("Desktop", "Could not copy the text to the clipboard for pasting."));
     waitForReaders();
     if (!waitForKeys())

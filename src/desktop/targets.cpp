@@ -43,6 +43,8 @@ bool isSensitiveWindow(const FocusedWindow &window) {
         "hyprlock",  "swaylock",         "gtklock",         "i3lock",       "xscreensaver",
         "gnome-screensaver",             "xfce4-screensaver",              "remmina",      "freerdp",
         "virt-viewer", "virt-manager",   "looking-glass",   "gnucash",      "homebank",
+        "remote-viewer",                 "proton-pass",     "me.proton.pass",              "gcr-prompter",
+        "kscreenlocker",
     };
     static const QStringList titles{
         "password",        "passphrase",     "pin entry",        "unlock keyring",

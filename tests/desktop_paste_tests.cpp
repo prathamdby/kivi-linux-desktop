@@ -353,19 +353,19 @@ private slots:
         QVERIFY(fixture.keys.returns == 0);
     }
 
-    void plainPasteDoesNotProbeTheField() {
-        // A paste that will not press Enter used to skip the accessibility probe.
+    void plainPasteRefusesAPasswordField() {
+        // Windows refuses every paste there, not only voice send.
         Fixture fixture;
         fixture.reader.focus = Kivi::SensitiveFocus::Sensitive;
-        fixture.keys.onPaste = [&] { fixture.clipboard.readByApp(); };
         const DeliveryResult result = fixture.paster.deliver(fixture.voice(QStringLiteral("secret"), false));
-        QCOMPARE(fixture.reader.probes, 0);
-        QVERIFY(result.ok);
-        QCOMPARE(fixture.keys.pastes, QList<bool>{false});
+        QCOMPARE(fixture.reader.probes, 1);
+        QVERIFY(!result.ok);
+        QCOMPARE(fixture.clipboard.saves, 0);
+        QVERIFY(fixture.keys.pastes.isEmpty());
     }
 
-    void missingWindowDoesNotProbeTheField() {
-        // No window identity means no password check.
+    void missingWindowStillRefusesAPasswordField() {
+        // Accessibility is then asked about whatever window is active.
         Fixture fixture;
         fixture.windows.shown = std::nullopt;
         fixture.reader.focus = Kivi::SensitiveFocus::Sensitive;
@@ -373,9 +373,9 @@ private slots:
         Delivery delivery;
         delivery.text = QStringLiteral("secret");
         const DeliveryResult result = fixture.paster.deliver(delivery);
-        QCOMPARE(fixture.reader.probes, 0);
-        QVERIFY(result.ok);
-        QCOMPARE(fixture.keys.pastes, QList<bool>{false});
+        QCOMPARE(fixture.reader.probes, 1);
+        QVERIFY(!result.ok);
+        QVERIFY(fixture.keys.pastes.isEmpty());
     }
 
     void unverifiedFocusRefusesBeforeClipboard() {
