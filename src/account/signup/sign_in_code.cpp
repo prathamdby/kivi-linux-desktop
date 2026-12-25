@@ -52,7 +52,7 @@ void SignInFlow::submitEmailCode(const QString &code) {
 }
 
 void SignInFlow::submitVerificationCode(const QString &code) {
-    if (!verificationOpen()) {
+    if (!m_requests.hasVerification()) {
         showError(AccountText::noVerificationFlow());
         return;
     }

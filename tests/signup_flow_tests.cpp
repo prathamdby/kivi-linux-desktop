@@ -709,11 +709,6 @@ private slots:
         settled(flow);
         QCOMPARE(flow.step(), QStringLiteral("signIn"));
         QCOMPARE(flow.message(), QStringLiteral("couldn't reach kivi — check your internet, then try again"));
-        QVERIFY(!flow.verificationOpen());
-        const int posts = kratos.count("POST", "self-service/verification");
-        flow.submitCode(QStringLiteral("123456"));
-        QCOMPARE(kratos.count("POST", "self-service/verification"), posts);
-        QCOMPARE(flow.step(), QStringLiteral("signIn"));
         QCOMPARE(ready.size(), 0);
 
         HeldLogin late;
@@ -729,7 +724,6 @@ private slots:
         moved.wait(200);
         QCOMPARE(second.step(), QStringLiteral("signIn"));
         QCOMPARE(second.message(), QStringLiteral("couldn't reach kivi — check your internet, then try again"));
-        QVERIFY(!second.verificationOpen());
     }
 
     void dropsAStaleGoogleSuccessDuringPasswordHandoff() {

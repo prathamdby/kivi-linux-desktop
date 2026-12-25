@@ -67,7 +67,6 @@ public:
     int resendSeconds() const;
     int entry() const { return m_entry; }
     QVariantMap requirements() const { return m_requirements; }
-    bool verificationOpen() const { return m_requests.hasVerification(); }
 
     Q_INVOKABLE void reset();
     Q_INVOKABLE void toggleMode();
