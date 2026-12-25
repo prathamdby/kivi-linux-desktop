@@ -33,12 +33,24 @@ Item {
     property var weekdayLabels: []
     readonly property string resolvedToday: todayIso.length > 0 ? todayIso : Qt.formatDate(new Date(), "yyyy-MM-dd")
 
+    readonly property string customRangeLabel: {
+        if (customStart.length < 10 || customEnd.length < 10)
+            return "";
+        const titles = timePresetTitles || [];
+        for (let i = 0; i < titles.length; ++i) {
+            if (titles[i] === datePillLabel)
+                return "";
+        }
+        return datePillLabel || "";
+    }
+
     signal queryEdited(string text)
     signal appToggled(string key)
     signal kindToggled(string key)
     signal timePresetSelected(string title)
     signal customRangeApplied(string start, string end)
     signal clearFiltersRequested()
+    signal searchMoveRequested()
 
     function filteredAppOptions() {
         const term = root.appSearch.trim().toLowerCase();
@@ -174,13 +186,17 @@ Item {
         rangeCommit.restart();
     }
 
-    function calendarEscape() {
-        if (anchorIso.length > 0) {
-            anchorIso = "";
-            refreshCalendarStatus();
-            return;
-        }
+    function forgetDateMenu() {
         showingCalendar = false;
+        anchorIso = "";
+    }
+
+    Item {
+        objectName: "historyFilterMenuState"
+        property bool open: appsPopup.opened || typesPopup.opened || datesPopup.opened
+        visible: false
+        width: 0
+        height: 0
     }
 
     RowLayout {
@@ -204,6 +220,12 @@ Item {
             Accessible.name: "Search takes"
             Material.roundedScale: theme.radius
             onTextEdited: root.queryEdited(text)
+            Keys.onPressed: function(event) {
+                if (event.key === Qt.Key_Down && event.modifiers === Qt.NoModifier) {
+                    root.searchMoveRequested();
+                    event.accepted = true;
+                }
+            }
             leftPadding: 16
             rightPadding: 16
             font.pixelSize: 14
@@ -357,8 +379,10 @@ Item {
             onClicked: {
                 if (datesPopup.opened)
                     datesPopup.close();
-                else
+                else {
+                    root.forgetDateMenu();
                     datesPopup.open();
+                }
             }
             Popup {
                 id: datesPopup
@@ -366,8 +390,10 @@ Item {
                 y: datePill.height + 4
                 width: 300
                 padding: 10
-                closePolicy: root.showingCalendar ? Popup.CloseOnPressOutside
-                                                  : (Popup.CloseOnEscape | Popup.CloseOnPressOutside)
+                focus: true
+                closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+                onAboutToHide: root.forgetDateMenu()
+                onOpened: datesContent.forceActiveFocus()
                 background: Rectangle {
                     color: theme.colors.surface1 || theme.background
                     border.width: 1
@@ -375,7 +401,14 @@ Item {
                     radius: Math.min(12, Math.max(0, theme.radius))
                 }
                 contentItem: ColumnLayout {
+                    id: datesContent
                     spacing: 4
+                    focus: true
+                    Keys.onShortcutOverride: function(event) {
+                        if (event.key === Qt.Key_Escape)
+                            event.accepted = true;
+                    }
+                    Keys.onEscapePressed: datesPopup.close()
                     Repeater {
                         model: root.showingCalendar ? [] : root.timePresetTitles
                         delegate: Button {
@@ -398,6 +431,7 @@ Item {
                         color: theme.colors.hairline || theme.colors.selection
                     }
                     Button {
+                        id: customRange
                         objectName: "historyDateCustom"
                         visible: !root.showingCalendar
                         Layout.fillWidth: true
@@ -407,6 +441,37 @@ Item {
                         Accessible.name: "Custom range"
                         Material.roundedScale: theme.radius
                         onClicked: root.openCalendar()
+                        contentItem: RowLayout {
+                            spacing: 0
+                            Label {
+                                text: customRange.text
+                                color: theme.foreground
+                                font: customRange.font
+                                elide: Text.ElideRight
+                                verticalAlignment: Text.AlignVCenter
+                                Layout.fillWidth: true
+                            }
+                            Row {
+                                spacing: customCaption.visible ? 8 : 0
+                                Layout.alignment: Qt.AlignVCenter
+                                Label {
+                                    id: customCaption
+                                    objectName: "historyDateCustomCaption"
+                                    visible: root.customRangeLabel.length > 0
+                                    text: root.customRangeLabel
+                                    color: theme.colors.accentText || theme.accent
+                                    font.pixelSize: 13
+                                    verticalAlignment: Text.AlignVCenter
+                                }
+                                Label {
+                                    objectName: "historyDateCustomChevron"
+                                    text: "›"
+                                    font.pixelSize: 14
+                                    color: theme.colors.inkSecondary || theme.colors.muted || theme.foreground
+                                    verticalAlignment: Text.AlignVCenter
+                                }
+                            }
+                        }
                     }
                     ColumnLayout {
                         id: calendar
@@ -525,11 +590,6 @@ Item {
                                 onClicked: root.showCalendarToday()
                             }
                         }
-                    }
-                    Shortcut {
-                        enabled: datesPopup.opened && root.showingCalendar
-                        sequences: ["Escape"]
-                        onActivated: root.calendarEscape()
                     }
                     Timer {
                         id: rangeCommit

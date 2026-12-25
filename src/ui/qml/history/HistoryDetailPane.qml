@@ -66,31 +66,59 @@ Rectangle {
     signal copyOriginalRequested()
 
     property bool pageKeysBlocked: false
-    readonly property bool pageKeysArmed: visible && !pageKeysBlocked && !sheetMenu.opened
+    property bool listFocused: false
+    property int keyEpoch: 0
+
+    function findNamed(item, name) {
+        if (!item)
+            return null;
+        if (item.objectName === name)
+            return item;
+        const kids = item.children;
+        for (let i = 0; kids && i < kids.length; ++i) {
+            const found = findNamed(kids[i], name);
+            if (found)
+                return found;
+        }
+        return null;
+    }
+
+    function filterMenuOpen() {
+        const win = root.Window.window;
+        if (!win || !win.contentItem)
+            return false;
+        const state = findNamed(win.contentItem, "historyFilterMenuState");
+        return state !== null && state.open === true;
+    }
+
+    readonly property bool pageKeysArmed: keyEpoch >= 0 && visible && !pageKeysBlocked && !listFocused
+                                           && !sheetMenu.opened && !filterMenuOpen()
 
     function syncPageKeys() {
         const win = root.Window.window;
         let cursor = win ? win.activeFocusItem : null;
         let blocked = false;
+        let inList = false;
         while (cursor) {
-            if (cursor instanceof TextInput || cursor instanceof TextEdit) {
+            if (cursor instanceof TextInput || cursor instanceof TextEdit)
                 blocked = true;
-                break;
-            }
+            if (cursor.objectName === "historyList")
+                inList = true;
             cursor = cursor.parent;
         }
         pageKeysBlocked = blocked;
+        listFocused = inList;
     }
 
     function handlePageKey(key) {
         syncPageKeys();
-        if (!visible || sheetMenu.opened)
+        if (!visible || sheetMenu.opened || filterMenuOpen())
             return false;
         if (key === Qt.Key_Escape) {
             closeRequested();
             return true;
         }
-        if (!pageKeysArmed)
+        if (listFocused || !pageKeysArmed)
             return false;
         if (key === Qt.Key_Left && hasText && hasOriginal && !isConversation) {
             modeChanged(true);
@@ -113,11 +141,14 @@ Rectangle {
 
     Connections {
         target: root.Window.window
-        function onActiveFocusItemChanged() { root.syncPageKeys(); }
+        function onActiveFocusItemChanged() {
+            root.syncPageKeys();
+            root.keyEpoch += 1;
+        }
     }
 
     Shortcut {
-        enabled: root.visible && !sheetMenu.opened
+        enabled: root.visible && !sheetMenu.opened && !filterMenuOpen()
         sequences: ["Escape"]
         onActivated: root.handlePageKey(Qt.Key_Escape)
     }

@@ -1056,6 +1056,230 @@ private slots:
         QCOMPARE(ukStatus, QStringLiteral("3 – 7 Dec · pick a new start day"));
     }
 
+    void dateMenuCloseClearsCalendar() {
+        QTemporaryDir dir;
+        Theme theme(dir.path());
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
+        QQuickItem *bar = createItem(engine, QStringLiteral("qrc:/history/HistoryFilterBar.qml"),
+                                     {{QStringLiteral("todayIso"), QStringLiteral("2026-12-25")}},
+                                     QSize(860, 72));
+        QVERIFY(bar);
+        QQuickWindow window;
+        window.resize(860, 420);
+        bar->setParentItem(window.contentItem());
+        window.show();
+        QTest::qWait(40);
+        auto *datePill = findItem(bar, QStringLiteral("historyDatePill"));
+        QObject *datesPopup = bar->findChild<QObject *>(QStringLiteral("historyDatesPopup"));
+        QVERIFY(datePill && datesPopup);
+        QVERIFY(QMetaObject::invokeMethod(datesPopup, "open"));
+        QTest::qWait(40);
+        QVERIFY(QMetaObject::invokeMethod(bar, "openCalendar"));
+        bar->setProperty("anchorIso", QStringLiteral("2026-12-03"));
+        QCOMPARE(bar->property("showingCalendar").toBool(), true);
+
+        QVERIFY(QMetaObject::invokeMethod(datePill, "clicked"));
+        QTRY_COMPARE(datesPopup->property("opened").toBool(), false);
+        QCOMPARE(bar->property("showingCalendar").toBool(), false);
+        QCOMPARE(bar->property("anchorIso").toString(), QString());
+
+        QVERIFY(QMetaObject::invokeMethod(datePill, "clicked"));
+        QTRY_COMPARE(datesPopup->property("opened").toBool(), true);
+        QCOMPARE(bar->property("showingCalendar").toBool(), false);
+        QCOMPARE(bar->property("anchorIso").toString(), QString());
+        auto *calendar = bar->findChild<QQuickItem *>(QStringLiteral("historyCalendar"));
+        auto *custom = bar->findChild<QQuickItem *>(QStringLiteral("historyDateCustom"));
+        QVERIFY(calendar && !calendar->isVisible());
+        QVERIFY(custom && custom->isVisible());
+
+        QVERIFY(QMetaObject::invokeMethod(bar, "openCalendar"));
+        bar->setProperty("anchorIso", QStringLiteral("2026-12-04"));
+        QCOMPARE(bar->property("showingCalendar").toBool(), true);
+        QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, QPoint(12, 400));
+        QTRY_COMPARE(datesPopup->property("opened").toBool(), false);
+        QCOMPARE(bar->property("showingCalendar").toBool(), false);
+        QCOMPARE(bar->property("anchorIso").toString(), QString());
+
+        QVERIFY(QMetaObject::invokeMethod(datesPopup, "open"));
+        QTRY_COMPARE(datesPopup->property("opened").toBool(), true);
+        QCOMPARE(bar->property("showingCalendar").toBool(), false);
+        QVERIFY(custom->isVisible());
+        bar->setParentItem(nullptr);
+        delete bar;
+    }
+
+    void customRangeRowShowsPillLabel() {
+        QTemporaryDir dir;
+        Theme theme(dir.path());
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
+        QQuickItem *bar = createItem(engine, QStringLiteral("qrc:/history/HistoryFilterBar.qml"),
+                                     {{QStringLiteral("todayIso"), QStringLiteral("2026-12-25")},
+                                      {QStringLiteral("customStart"), QStringLiteral("2026-12-03")},
+                                      {QStringLiteral("customEnd"), QStringLiteral("2026-12-07")},
+                                      {QStringLiteral("datePillLabel"), QStringLiteral("Dec 3 – 7")}},
+                                     QSize(860, 72));
+        QVERIFY(bar);
+        QQuickWindow window;
+        window.resize(860, 420);
+        bar->setParentItem(window.contentItem());
+        window.show();
+        QTest::qWait(40);
+        QObject *datesPopup = bar->findChild<QObject *>(QStringLiteral("historyDatesPopup"));
+        QVERIFY(datesPopup);
+        QVERIFY(QMetaObject::invokeMethod(datesPopup, "open"));
+        QTest::qWait(40);
+        auto *custom = bar->findChild<QQuickItem *>(QStringLiteral("historyDateCustom"));
+        QVERIFY(custom && custom->isVisible());
+        QCOMPARE(textOf(custom), QStringLiteral("Custom range"));
+        auto *caption = bar->findChild<QQuickItem *>(QStringLiteral("historyDateCustomCaption"));
+        auto *chevron = bar->findChild<QQuickItem *>(QStringLiteral("historyDateCustomChevron"));
+        QVERIFY(caption && caption->isVisible());
+        QVERIFY(chevron && chevron->isVisible());
+        QCOMPARE(textOf(caption), QStringLiteral("Dec 3 – 7"));
+        QCOMPARE(caption->property("font").value<QFont>().pixelSize(), 13);
+        QCOMPARE(caption->property("color").value<QColor>(),
+                 theme.colors().value(QStringLiteral("accentText")).value<QColor>());
+        QTRY_COMPARE(chevron->x() - (caption->x() + caption->width()), 8.0);
+
+        bar->setProperty("datePillLabel", QStringLiteral("Today"));
+        QTest::qWait(20);
+        QVERIFY(!caption->isVisible());
+        QVERIFY(chevron->isVisible());
+        QCOMPARE(textOf(custom), QStringLiteral("Custom range"));
+        bar->setProperty("datePillLabel", QStringLiteral("Dec 3 – 7"));
+        bar->setProperty("customEnd", QString());
+        QTest::qWait(20);
+        QVERIFY(!caption->isVisible());
+        bar->setParentItem(nullptr);
+        delete bar;
+    }
+
+    void searchDownRequestsMove() {
+        QTemporaryDir dir;
+        Theme theme(dir.path());
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
+        QQuickItem *bar = createItem(engine, QStringLiteral("qrc:/history/HistoryFilterBar.qml"), {},
+                                     QSize(860, 72));
+        QVERIFY(bar);
+        QQuickWindow window;
+        window.resize(860, 120);
+        bar->setParentItem(window.contentItem());
+        window.show();
+        QTest::qWait(30);
+        auto *search = findItem(bar, QStringLiteral("historySearch"));
+        QVERIFY(search);
+        search->forceActiveFocus();
+        QSignalSpy move(bar, SIGNAL(searchMoveRequested()));
+        QVERIFY(move.isValid());
+        QTest::keyClick(&window, Qt::Key_Down);
+        QCOMPARE(move.count(), 1);
+        QTest::keyClick(&window, Qt::Key_Up);
+        QCOMPARE(move.count(), 1);
+        QTest::keyClick(&window, Qt::Key_Down, Qt::ControlModifier);
+        QCOMPARE(move.count(), 1);
+        bar->setParentItem(nullptr);
+        delete bar;
+    }
+
+    void sheetKeysIdleForMenuAndList() {
+        QTemporaryDir dir;
+        Theme theme(dir.path());
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
+        QQuickItem *bar = createItem(engine, QStringLiteral("qrc:/history/HistoryFilterBar.qml"),
+                                     {{QStringLiteral("todayIso"), QStringLiteral("2026-12-25")}},
+                                     QSize(860, 72));
+        QQuickItem *pane = createItem(engine, QStringLiteral("qrc:/history/HistoryDetailPane.qml"), {},
+                                      QSize(540, 200));
+        QVERIFY(bar && pane);
+        QQmlComponent listComponent(&engine);
+        listComponent.setData("import QtQuick\nListView { objectName: \"historyList\"; focus: true }", QUrl());
+        auto *list = qobject_cast<QQuickItem *>(listComponent.create());
+        QVERIFY(list);
+        QQuickWindow window;
+        window.resize(860, 640);
+        bar->setParentItem(window.contentItem());
+        pane->setParentItem(window.contentItem());
+        pane->setY(80);
+        list->setParentItem(window.contentItem());
+        list->setY(400);
+        list->setWidth(400);
+        list->setHeight(80);
+        window.show();
+        QTest::qWait(40);
+
+        pane->forceActiveFocus();
+        QSignalSpy previous(pane, SIGNAL(stepPrevious()));
+        QSignalSpy next(pane, SIGNAL(stepNext()));
+        QTest::keyClick(&window, Qt::Key_Up);
+        QCOMPARE(previous.count(), 1);
+
+        list->forceActiveFocus();
+        QTRY_COMPARE(pane->property("listFocused").toBool(), true);
+        QTest::keyClick(&window, Qt::Key_Up);
+        QTest::keyClick(&window, Qt::Key_Down);
+        QCOMPARE(previous.count(), 1);
+        QCOMPARE(next.count(), 0);
+
+        pane->forceActiveFocus();
+        QTRY_COMPARE(pane->property("listFocused").toBool(), false);
+        QObject *datesPopup = bar->findChild<QObject *>(QStringLiteral("historyDatesPopup"));
+        QVERIFY(datesPopup);
+        QVERIFY(QMetaObject::invokeMethod(datesPopup, "open"));
+        QTRY_COMPARE(pane->property("pageKeysArmed").toBool(), false);
+        QTest::keyClick(&window, Qt::Key_Up);
+        QTest::keyClick(&window, Qt::Key_Down);
+        QCOMPARE(previous.count(), 1);
+        QCOMPARE(next.count(), 0);
+
+        list->setParentItem(nullptr);
+        pane->setParentItem(nullptr);
+        bar->setParentItem(nullptr);
+        delete list;
+        delete pane;
+        delete bar;
+    }
+
+    void calendarEscapeDismissesMenuNotSheet() {
+        QTemporaryDir dir;
+        Theme theme(dir.path());
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
+        QQuickItem *bar = createItem(engine, QStringLiteral("qrc:/history/HistoryFilterBar.qml"),
+                                     {{QStringLiteral("todayIso"), QStringLiteral("2026-12-25")}},
+                                     QSize(860, 72));
+        QQuickItem *pane = createItem(engine, QStringLiteral("qrc:/history/HistoryDetailPane.qml"), {},
+                                      QSize(540, 200));
+        QVERIFY(bar && pane);
+        QQuickWindow window;
+        window.resize(860, 640);
+        bar->setParentItem(window.contentItem());
+        pane->setParentItem(window.contentItem());
+        pane->setY(80);
+        window.show();
+        QTest::qWait(40);
+        pane->forceActiveFocus();
+        QObject *datesPopup = bar->findChild<QObject *>(QStringLiteral("historyDatesPopup"));
+        QVERIFY(datesPopup);
+        QVERIFY(QMetaObject::invokeMethod(datesPopup, "open"));
+        QTest::qWait(30);
+        QVERIFY(QMetaObject::invokeMethod(bar, "openCalendar"));
+        bar->setProperty("anchorIso", QStringLiteral("2026-12-03"));
+        QSignalSpy closed(pane, SIGNAL(closeRequested()));
+        QTest::keyClick(&window, Qt::Key_Escape);
+        QTRY_COMPARE(datesPopup->property("opened").toBool(), false);
+        QCOMPARE(closed.count(), 0);
+        QCOMPARE(bar->property("showingCalendar").toBool(), false);
+        QCOMPARE(bar->property("anchorIso").toString(), QString());
+        pane->setParentItem(nullptr);
+        bar->setParentItem(nullptr);
+        delete pane;
+        delete bar;
+    }
+
     void detailPaneQml() {
         QTemporaryDir dir;
         Theme theme(dir.path());
