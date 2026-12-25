@@ -106,6 +106,18 @@ void parseOrgJwtClaims(const QString &jwt, QString *orgId, QString *workspaceId)
         *workspaceId = jsonString(object, "workspace_id");
 }
 
+QJsonObject tenantOf(const QString &jwt) {
+    QString orgId;
+    QString workspaceId;
+    parseOrgJwtClaims(jwt, &orgId, &workspaceId);
+    QJsonObject tenant;
+    if (!orgId.isEmpty())
+        tenant.insert(QStringLiteral("org_id"), orgId);
+    if (!workspaceId.isEmpty())
+        tenant.insert(QStringLiteral("workspace_id"), workspaceId);
+    return tenant;
+}
+
 bool openExternalUrl(const QString &url) {
     const QString opener = QStandardPaths::findExecutable(QStringLiteral("xdg-open"));
     if (!opener.isEmpty() && QProcess::startDetached(opener, {url}))
@@ -475,7 +487,7 @@ void AuthClient::completeLogin(const QString &sessionToken, Callback callback) {
                 const QString userId = jsonString(identity, "id");
                 const QString email = jsonString(traits, "email");
                 const QString name = jsonString(traits, "name");
-                mintOrgJwt(sessionToken, [this, sessionToken, userId, email, name, callback](bool ok, const QString &bearer, const QString &error) {
+                mintOrgJwt(sessionToken, {}, [this, sessionToken, userId, email, name, callback](bool ok, const QString &bearer, const QString &error) {
                     if (!ok) {
                         callback(false, error);
                         return;
@@ -731,11 +743,25 @@ void AuthClient::signInWithGoogle(Callback callback) {
             3000);
 }
 
-void AuthClient::mintOrgJwt(const QString &sessionToken, BearerCallback callback) {
-    request(QByteArrayLiteral("POST"), kOrgBase + QStringLiteral("api/v2/auth/jwt"), QByteArrayLiteral("{}"),
+void AuthClient::mintOrgJwt(const QString &sessionToken, const QJsonObject &tenant, BearerCallback callback,
+                            int attempt) {
+    request(QByteArrayLiteral("POST"), kOrgBase + QStringLiteral("api/v2/auth/jwt"),
+            QJsonDocument(tenant).toJson(QJsonDocument::Compact),
             {{QByteArrayLiteral("X-Session-Token"), sessionToken.toUtf8()}},
-            [this, callback](const HttpResponse &response) {
+            [this, sessionToken, tenant, callback, attempt](const HttpResponse &response) {
                 if (!response.ok) {
+                    const QString code = response.status == 403 ? jsonString(response.json, "error") : QString();
+                    const bool notMember = code == QLatin1String("NOT_AN_ORG_MEMBER");
+                    if (notMember && attempt < 2) {
+                        QTimer::singleShot(attempt == 0 ? 300 : 700, this, [this, sessionToken, tenant, callback, attempt] {
+                            mintOrgJwt(sessionToken, tenant, callback, attempt + 1);
+                        });
+                        return;
+                    }
+                    if (!tenant.isEmpty() && (notMember || code == QLatin1String("WORKSPACE_ACCESS_DENIED"))) {
+                        mintOrgJwt(sessionToken, {}, callback);
+                        return;
+                    }
                     callback(false, QString(), QStringLiteral("Could not start your Kivi session: %1").arg(response.error));
                     return;
                 }
@@ -746,9 +772,14 @@ void AuthClient::mintOrgJwt(const QString &sessionToken, BearerCallback callback
                 }
                 m_orgJwt = token;
                 m_orgJwtExpires = parseExpiry(jsonString(response.json, "expires_at"));
-                applyOrgJwtClaims(token);
-                if (signedIn())
+                const QString previousOrgId = m_orgId;
+                const QString previousWorkspaceId = m_workspaceId;
+                parseOrgJwtClaims(token, &m_orgId, &m_workspaceId);
+                if (signedIn()) {
                     save();
+                    if (m_orgId != previousOrgId || m_workspaceId != previousWorkspaceId)
+                        emit tenantChanged();
+                }
                 callback(true, token, QString());
             });
 }
@@ -763,7 +794,7 @@ void AuthClient::currentBearer(BearerCallback callback) {
         callback(true, m_orgJwt, QString());
         return;
     }
-    mintOrgJwt(m_sessionToken, callback);
+    mintOrgJwt(m_sessionToken, tenantOf(m_orgJwt), callback);
 }
 
 void AuthClient::forceRefreshBearer(BearerCallback callback) {
@@ -771,7 +802,7 @@ void AuthClient::forceRefreshBearer(BearerCallback callback) {
         callback(false, QString(), QStringLiteral("Not signed in."));
         return;
     }
-    mintOrgJwt(m_sessionToken, callback);
+    mintOrgJwt(m_sessionToken, tenantOf(m_orgJwt), callback);
 }
 
 void AuthClient::signOut() {
