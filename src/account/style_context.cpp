@@ -225,8 +225,8 @@ QString foldedAssignmentKey(const QString &value) {
     return QLocale::c().toLower(text);
 }
 
-QStringList personaBundleIds(const QJsonObject &snapshot, const QString &slug) {
-    for (const QJsonValue &entry : snapshot.value(QStringLiteral("personas")).toArray()) {
+QStringList personaBundleIds(const QJsonArray &personas, const QString &slug) {
+    for (const QJsonValue &entry : personas) {
         const QJsonObject persona = entry.toObject();
         if (personaSlug(persona) == slug)
             return strings(persona.value(QStringLiteral("app_bundle_ids")));
@@ -254,7 +254,7 @@ QJsonObject StyleContext::contextFields() const {
         if (slug == QLatin1String("global"))
             continue;
         const QJsonArray listed = row.value(QStringLiteral("app_bundle_ids")).toArray();
-        const QStringList bundleIds = listed.isEmpty() ? personaBundleIds(snapshot, slug)
+        const QStringList bundleIds = listed.isEmpty() ? personaBundleIds(personas, slug)
                                                        : strings(listed);
         for (const QString &bundleId : bundleIds) {
             const QString key = foldedAssignmentKey(bundleId);

@@ -14,7 +14,7 @@ namespace Kivi {
 namespace {
 
 constexpr int kMaxFiles = 2000;
-constexpr qint64 kMaxBytes = 524288;
+constexpr qint64 kMaxDesktopBytes = 1048576;
 
 QString programOf(const QString &exec) {
     const QStringList tokens = QProcess::splitCommand(exec);
@@ -29,7 +29,8 @@ QString programOf(const QString &exec) {
 
 std::optional<StyleInstalledApp> readEntry(const QString &path, const QString &desktopId) {
     QFile file(path);
-    if (file.size() > kMaxBytes || !file.open(QIODevice::ReadOnly))
+    const qint64 length = file.size();
+    if (length <= 0 || length > kMaxDesktopBytes || !file.open(QIODevice::ReadOnly))
         return std::nullopt;
     QHash<QString, QString> values;
     bool inEntry = false;

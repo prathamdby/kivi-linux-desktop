@@ -11,8 +11,10 @@ namespace Kivi {
 // StyleCatalog.ApplyRefresh, ClientFormatPrefsWire).
 //
 // snapshot: the GET v2/persona-styles body (or its v3 rewrite). Its personas
-// supply app_bundle_ids when a format row's list is empty. Snapshot apps do
-// not feed these fields. It carries no format presets.
+// have no app_bundle_ids. Snapshot apps do not feed these fields. It carries
+// no format presets.
+// personas: GET v1/personas bodies. An empty format row takes app_bundle_ids
+// from the persona with the same slug. Snapshot personas are not that list.
 // formatRows: GET v1/format-preferences bodies, one per style. Windows builds
 // client_format_prefs from these alone, so a style without a row is left out
 // and "global" keeps the Windows seed.
@@ -21,6 +23,7 @@ struct StyleContext {
     QJsonArray formatRows;
     QString generalAppStylePreset;
     bool stylesV3 = false;
+    QJsonArray personas = {};
 
     // general_app_style_preset (when valid), user_app_assignments (when not
     // empty), client_format_prefs, and custom_rules_mode (only when stylesV3).

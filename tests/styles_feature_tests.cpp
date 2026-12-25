@@ -6,8 +6,13 @@
 #include "desktop/style_apps.h"
 #include "ui/style_apps_model.h"
 
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QTemporaryDir>
 #include <QtTest>
 
 using namespace Kivi;
@@ -89,6 +94,19 @@ QStringList column(const QVariant &rows, const char *key) {
         values.append(row.toMap().value(QLatin1String(key)).toString());
     return values;
 }
+
+QJsonObject releasedGimp() {
+    return json(R"({
+      "personas": [{"slug": "global", "is_global": true, "display_name": "Other Apps"}],
+      "apps": [{"bundle_id": "gimp", "name": "GIMP", "persona_slug": "global",
+                "placement": "assigned", "use_count": 0}]
+    })");
+}
+
+struct RestoreCurrentDir {
+    QString previous = QDir::currentPath();
+    ~RestoreCurrentDir() { QDir::setCurrent(previous); }
+};
 
 QVariantMap rowNamed(const QVariant &rows, const QString &name) {
     const QVariantList list = rows.toList();
@@ -180,11 +198,11 @@ private slots:
     }
 
     void contextAssignmentsFollowTheLiveRefresh() {
-        // Format-row ids win. An empty row falls back to the persona list.
-        // Snapshot apps, including a global slug, do not write or delete keys.
+        // Format-row ids win. An empty row falls back to the v1 persona list.
+        // Snapshot personas and snapshot apps do not write or delete keys.
         const QJsonObject snapshot = json(R"({
           "personas": [
-            {"slug": "custom_work", "app_bundle_ids": ["Notes", "  ", "KITTY"]},
+            {"slug": "custom_work", "app_bundle_ids": ["from-snapshot"]},
             {"persona_slug": "custom_pirate", "app_bundle_ids": ["should-not-win"]}
           ],
           "apps": [
@@ -199,9 +217,41 @@ private slots:
         const QJsonObject work = json(R"({
           "persona_slug": "custom_work", "base_preset": "casual", "app_bundle_ids": []
         })");
-        const StyleContext context{snapshot, {pirate, work}, {}, false};
+        StyleContext context{snapshot, {pirate, work}, {}, false};
+        context.personas = QJsonArray{
+            json(R"({"persona_slug": "custom_work", "app_bundle_ids": ["Notes", "  ", "KITTY"]})"),
+            json(R"({"persona_slug": "custom_pirate", "app_bundle_ids": ["from-v1"]})")};
         QCOMPARE(compact(context.contextFields().value(QStringLiteral("user_app_assignments")).toObject()),
                  QByteArray(R"({"discord":"custom_pirate","kitty":"custom_work","notes":"custom_work"})"));
+    }
+
+    void contextIgnoresBundleIdsThatOnlyTheSnapshotHas() {
+        const QJsonObject snapshot = json(R"({
+          "personas": [
+            {"slug": "custom_work", "app_bundle_ids": ["Notes", "KITTY"]}
+          ]
+        })");
+        const QJsonObject work = json(R"({
+          "persona_slug": "custom_work", "base_preset": "casual", "app_bundle_ids": []
+        })");
+        const StyleContext context{snapshot, {work}, {}, false};
+        QVERIFY(!context.contextFields().contains(QStringLiteral("user_app_assignments")));
+    }
+
+    void contextAssignsBundleIdsFromTheV1PersonaList() {
+        const QJsonObject snapshot = json(R"({
+          "personas": [
+            {"slug": "custom_work", "app_bundle_ids": ["should-not-win"]}
+          ]
+        })");
+        const QJsonObject work = json(R"({
+          "persona_slug": "custom_work", "base_preset": "casual", "app_bundle_ids": []
+        })");
+        StyleContext context{snapshot, {work}, {}, false};
+        context.personas = QJsonArray{
+            json(R"({"persona_slug": "custom_work", "app_bundle_ids": ["Notes", "  ", "KITTY"]})")};
+        QCOMPARE(compact(context.contextFields().value(QStringLiteral("user_app_assignments")).toObject()),
+                 QByteArray(R"({"kitty":"custom_work","notes":"custom_work"})"));
     }
 
     void contextOmitsAnInvalidPreset() {
@@ -640,18 +690,25 @@ private slots:
         QCOMPARE(again.last().name, QStringLiteral("Zed"));
     }
 
-    void discoverySkipsAFileLongerThan524288Bytes() {
+    void discoveryListsADesktopFileThrough1048576Bytes() {
         QTemporaryDir dir;
-        const QByteArray okEntry = entry("Ok", "ok");
-        writeFile(dir.filePath("ok.desktop"),
-                  okEntry + QByteArray(524288 - okEntry.size(), ' '));
-        const QByteArray bigEntry = entry("Big", "big");
-        writeFile(dir.filePath("big.desktop"),
-                  bigEntry + QByteArray(524289 - bigEntry.size(), ' '));
+        writeFile(dir.filePath("empty.desktop"), QByteArray());
+        const auto sized = [&dir](const char *name, const char *program, int bytes) {
+            const QByteArray body = entry(name, program);
+            writeFile(dir.filePath(QString::fromLatin1(name).toLower() + QStringLiteral(".desktop")),
+                      body + QByteArray(bytes - body.size(), ' '));
+        };
+        sized("Ok", "ok", 524288);
+        sized("Mid", "mid", 524289);
+        sized("Cap", "cap", 1048576);
+        sized("Over", "over", 1048577);
 
         const QList<StyleInstalledApp> apps = styleInstalledApps({dir.path()});
-        QCOMPARE(apps.size(), 1);
-        QCOMPARE(apps.first().name, QStringLiteral("Ok"));
+        QStringList names;
+        for (const StyleInstalledApp &app : apps)
+            names.append(app.name);
+        QCOMPARE(names, QStringList({QStringLiteral("Cap"), QStringLiteral("Mid"),
+                                     QStringLiteral("Ok")}));
     }
 
     void chosenFileMustBeAnApp() {
@@ -844,6 +901,102 @@ private slots:
         })");
         global.load(released, true);
         QCOMPARE(column(global.state().value("added"), "name"), QStringList{QStringLiteral("GIMP")});
+    }
+
+    void pinsAreSharedByModelsWithTheSameCachePath() {
+        QTemporaryDir dir;
+        const QString cache = dir.filePath(QStringLiteral("cache"));
+        const QJsonObject voices = json(R"({
+          "personas": [
+            {"slug": "global", "display_name": "Other Apps", "is_global": true},
+            {"slug": "developer", "display_name": "Developer"}
+          ]
+        })");
+        StyleAppsModel first(QStringLiteral("global"), fixtureApps(), cache);
+        first.load(voices, true);
+        first.add(QStringLiteral("gimp"));
+        first.assigned(QStringLiteral("gimp"), QStringLiteral("global"));
+
+        QFile written(cache + QStringLiteral(".pinned"));
+        QVERIFY(written.open(QIODevice::ReadOnly));
+        const QJsonDocument document = QJsonDocument::fromJson(written.readAll());
+        QVERIFY(document.isArray());
+        QCOMPARE(document.array().first().toString(), QStringLiteral("gimp"));
+        QVERIFY(!QFile::exists(cache + QStringLiteral(".pinned.tmp")));
+
+        const QJsonObject released = json(R"({
+          "personas": [{"slug": "global", "is_global": true, "display_name": "Other Apps"}],
+          "apps": [{"bundle_id": "gimp", "name": "GIMP", "persona_slug": "global",
+                    "placement": "assigned", "use_count": 0}]
+        })");
+        StyleAppsModel second(QStringLiteral("developer"), fixtureApps(), cache);
+        second.load(released, true);
+        const QStringList shown = column(second.state().value("added"), "name")
+                                  + column(second.state().value("others"), "name");
+        QVERIFY(shown.contains(QStringLiteral("GIMP")));
+    }
+
+    void aPinFileUnder65536BytesIsRead() {
+        QTemporaryDir dir;
+        const QString cache = dir.filePath(QStringLiteral("cache"));
+        const QByteArray body = QByteArrayLiteral("[\"gimp\"]");
+        writeFile(cache + QStringLiteral(".pinned"), body + QByteArray(65535 - body.size(), ' '));
+        QCOMPARE(QFileInfo(cache + QStringLiteral(".pinned")).size(), 65535);
+
+        StyleAppsModel model(QStringLiteral("global"), fixtureApps(), cache);
+        model.load(releasedGimp(), true);
+        QCOMPARE(column(model.state().value("added"), "name"), QStringList{QStringLiteral("GIMP")});
+    }
+
+    void aPinFileOf65536BytesIsNotRead() {
+        QTemporaryDir dir;
+        const QString cache = dir.filePath(QStringLiteral("cache"));
+        const QByteArray body = QByteArrayLiteral("[\"gimp\"]");
+        writeFile(cache + QStringLiteral(".pinned"), body + QByteArray(65536 - body.size(), ' '));
+        QCOMPARE(QFileInfo(cache + QStringLiteral(".pinned")).size(), 65536);
+
+        StyleAppsModel model(QStringLiteral("global"), fixtureApps(), cache);
+        model.load(releasedGimp(), true);
+        QCOMPARE(column(model.state().value("added"), "name"), QStringList());
+    }
+
+    void aFailedPinReadLeavesTheSetEmpty() {
+        QTemporaryDir dir;
+        const QString cache = dir.filePath(QStringLiteral("cache"));
+        writeFile(cache + QStringLiteral(".pinned"), "not-json");
+        StyleAppsModel model(QStringLiteral("global"), fixtureApps(), cache);
+        model.load(releasedGimp(), true);
+        QCOMPARE(column(model.state().value("added"), "name"), QStringList());
+    }
+
+    void aFailedPinWriteLeavesTheMemorySet() {
+        QTemporaryDir dir;
+        const QString cache = dir.filePath(QStringLiteral("cache"));
+        QVERIFY(QDir().mkpath(cache + QStringLiteral(".pinned")));
+        StyleAppsModel model(QStringLiteral("global"), fixtureApps(), cache);
+        model.load(json(R"({
+          "personas": [{"slug": "global", "display_name": "Other Apps", "is_global": true}]
+        })"), true);
+        model.add(QStringLiteral("gimp"));
+        model.assigned(QStringLiteral("gimp"), QStringLiteral("global"));
+        QCOMPARE(column(model.state().value("added"), "name"), QStringList{QStringLiteral("GIMP")});
+    }
+
+    void anEmptyCachePathWritesNoPinFile() {
+        QTemporaryDir dir;
+        const RestoreCurrentDir restore;
+        QVERIFY(QDir::setCurrent(dir.path()));
+        StyleAppsModel model(QStringLiteral("global"), fixtureApps());
+        model.load(json(R"({
+          "personas": [{"slug": "global", "display_name": "Other Apps", "is_global": true}]
+        })"), true);
+        model.add(QStringLiteral("gimp"));
+        model.assigned(QStringLiteral("gimp"), QStringLiteral("global"));
+        QCOMPARE(QDir(dir.path()).entryList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden),
+                 QStringList());
+        model.load(releasedGimp(), true);
+        QCOMPARE(column(model.state().value("added"), "name"), QStringList{QStringLiteral("GIMP")});
+        Q_UNUSED(restore);
     }
 
 private:

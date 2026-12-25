@@ -3,10 +3,14 @@
 #include "core/style_failure.h"
 #include "core/style_voice.h"
 
+#include <QDir>
+#include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
 #include <QJsonDocument>
 
 #include <algorithm>
+#include <cstdio>
 
 namespace Kivi {
 
@@ -27,6 +31,66 @@ bool hasOwnStyle(const QJsonObject &app) {
     return true;
 }
 
+constexpr qint64 kMaxPinFileBytes = 65536;
+
+QString pinFilePath(const QString &cachePath) {
+    if (cachePath.isEmpty())
+        return {};
+    return cachePath + QStringLiteral(".pinned");
+}
+
+QSet<QString> pinsFromFile(const QString &cachePath) {
+    QSet<QString> pins;
+    const QString path = pinFilePath(cachePath);
+    if (path.isEmpty())
+        return pins;
+    const QFileInfo info(path);
+    if (!info.isFile() || info.size() >= kMaxPinFileBytes)
+        return pins;
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return pins;
+    QJsonParseError error;
+    const QJsonDocument document = QJsonDocument::fromJson(file.readAll(), &error);
+    if (error.error != QJsonParseError::NoError || !document.isArray())
+        return pins;
+    for (const QJsonValue &entry : document.array()) {
+        if (!entry.isString())
+            continue;
+        const QString key = styleAppKey(entry.toString());
+        if (!key.isEmpty())
+            pins.insert(key);
+    }
+    return pins;
+}
+
+void pinsToFile(const QString &cachePath, const QSet<QString> &pins) {
+    const QString path = pinFilePath(cachePath);
+    if (path.isEmpty())
+        return;
+    const QString directory = QFileInfo(path).absolutePath();
+    if (!directory.isEmpty() && !QDir().mkpath(directory))
+        return;
+    QStringList keys;
+    for (const QString &key : pins)
+        keys.append(key);
+    keys.sort();
+    const QByteArray bytes =
+        QJsonDocument(QJsonArray::fromStringList(keys)).toJson(QJsonDocument::Compact);
+    const QString temp = path + QStringLiteral(".tmp");
+    QFile output(temp);
+    if (!output.open(QIODevice::WriteOnly | QIODevice::Truncate))
+        return;
+    if (output.write(bytes) != bytes.size() || !output.flush()) {
+        output.close();
+        output.remove();
+        return;
+    }
+    output.close();
+    if (std::rename(QFile::encodeName(temp).constData(), QFile::encodeName(path).constData()) != 0)
+        QFile::remove(temp);
+}
+
 // SXTones.FromCard: any unknown card is the balanced "standard".
 QString toneOf(const QString &card) {
     const QString value = card.trimmed().toLower();
@@ -40,10 +104,13 @@ QString toneOf(const QString &card) {
 } // namespace
 
 StyleAppsModel::StyleAppsModel(const QString &personaSlug, const QList<StyleInstalledApp> &installed,
-                               QObject *parent)
-    : QObject(parent), m_slug(personaSlugOf(personaSlug)), m_installed(installed) {}
+                               const QString &cachePath, QObject *parent)
+    : QObject(parent), m_slug(personaSlugOf(personaSlug)), m_installed(installed),
+      m_cachePath(cachePath) {}
 
 void StyleAppsModel::load(const QJsonObject &snapshot, bool fresh) {
+    if (!m_cachePath.isEmpty())
+        m_pins = pinsFromFile(m_cachePath);
     m_fresh = fresh;
     m_hasRules = snapshot.contains(QStringLiteral("everywhere"));
     m_personas = snapshot.value(QStringLiteral("personas")).toArray();
@@ -182,12 +249,13 @@ bool StyleAppsModel::released(const App &app) const {
 
 void StyleAppsModel::setPinned(const QString &bundleId, bool pinned) {
     const QString key = styleAppKey(bundleId);
-    if (key.isEmpty())
+    if (key.isEmpty() || m_pins.contains(key) == pinned)
         return;
     if (pinned)
         m_pins.insert(key);
     else
         m_pins.remove(key);
+    pinsToFile(m_cachePath, m_pins);
 }
 
 void StyleAppsModel::setSearch(const QString &query) {

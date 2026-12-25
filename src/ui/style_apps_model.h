@@ -22,8 +22,10 @@ class StyleAppsModel : public QObject {
     Q_PROPERTY(QVariantMap state READ state NOTIFY changed)
 
 public:
+    // cachePath is the styles cache file. Pins are cachePath + ".pinned".
+    // An empty path keeps the set in memory and writes no file.
     StyleAppsModel(const QString &personaSlug, const QList<StyleInstalledApp> &installed,
-                   QObject *parent = nullptr);
+                   const QString &cachePath = {}, QObject *parent = nullptr);
 
     // fresh is false for a cached snapshot, which cannot be written over.
     void load(const QJsonObject &snapshot, bool fresh);
@@ -95,6 +97,7 @@ private:
     QString m_search;
     QHash<QString, Pending> m_pending; // by sent bundle id, lowercased
     QSet<QString> m_pins; // styleAppKey values kept after a global assign
+    QString m_cachePath;
     QString m_errorId;
     QString m_error;
 };
