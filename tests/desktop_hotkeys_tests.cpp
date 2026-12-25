@@ -130,8 +130,9 @@ public:
     QDBusConnection *bus = nullptr;
     bool refuse = false;
     bool holdBind = false;
-    // Empty means the desktop kept the shortcut and gave it no key.
+    // Empty means the desktop kept that shortcut and gave it no key.
     QString trigger = QStringLiteral("Ctrl+Alt+Space");
+    QString editTrigger = QStringLiteral("Super+Alt+E");
     int configureCalls = 0;
     int bindCalls = 0;
     int closeCalls = 0;
@@ -142,9 +143,9 @@ public:
 
     // xdg-desktop-portal emits these from the desktop object, with the session
     // as the first argument (desktop-portal/global-shortcuts.c).
-    void press() { emitShortcut(true, session, false); }
-    void release() { emitShortcut(false, session, false); }
-    void pressFromSessionPath() { emitShortcut(true, session, true); }
+    void press(const QString &id = QStringLiteral("dictation")) { emitShortcut(true, session, false, id); }
+    void release(const QString &id = QStringLiteral("dictation")) { emitShortcut(false, session, false, id); }
+    void pressFromSessionPath() { emitShortcut(true, session, true, QStringLiteral("dictation")); }
 
     void closeSession() {
         if (!bus || session.isEmpty())
@@ -159,11 +160,14 @@ public:
         if (!bus || session.isEmpty())
             return;
         trigger = next;
-        QDBusMessage signal = QDBusMessage::createSignal(
-            QStringLiteral("/org/freedesktop/portal/desktop"),
-            QStringLiteral("org.freedesktop.portal.GlobalShortcuts"), QStringLiteral("ShortcutsChanged"));
-        signal << QVariant::fromValue(QDBusObjectPath(session)) << QVariant::fromValue(shortcutList(next));
-        bus->send(signal);
+        announce();
+    }
+
+    void changeEdit(const QString &next) {
+        if (!bus || session.isEmpty())
+            return;
+        editTrigger = next;
+        announce();
     }
 
     void releaseBind() {
@@ -264,27 +268,39 @@ private:
         }
         QVariantMap results;
         if (!refuse)
-            results.insert(QStringLiteral("shortcuts"), QVariant::fromValue(shortcutList(trigger)));
+            results.insert(QStringLiteral("shortcuts"), QVariant::fromValue(shortcutList()));
         if (!holdBind)
             return answer(message, connection, refuse ? 1u : 0u, results);
         return hold(message, connection, refuse ? 1u : 0u, results);
     }
 
-    static QList<GrantedShortcut> shortcutList(const QString &trigger) {
-        QVariantMap fields;
-        fields.insert(QStringLiteral("description"), QStringLiteral("Hold to dictate"));
-        fields.insert(QStringLiteral("trigger_description"), trigger);
-        return {GrantedShortcut{QStringLiteral("dictation"), fields}};
+    QList<GrantedShortcut> shortcutList() const {
+        QVariantMap dictate;
+        dictate.insert(QStringLiteral("description"), QStringLiteral("Hold to dictate"));
+        dictate.insert(QStringLiteral("trigger_description"), trigger);
+        QVariantMap edit;
+        edit.insert(QStringLiteral("description"), QStringLiteral("Hold for Hey Kivi"));
+        edit.insert(QStringLiteral("trigger_description"), editTrigger);
+        return {GrantedShortcut{QStringLiteral("dictation"), dictate},
+                GrantedShortcut{QStringLiteral("edit"), edit}};
     }
 
-    void emitShortcut(bool pressed, const QString &path, bool fromSession) {
+    void announce() {
+        QDBusMessage signal = QDBusMessage::createSignal(
+            QStringLiteral("/org/freedesktop/portal/desktop"),
+            QStringLiteral("org.freedesktop.portal.GlobalShortcuts"), QStringLiteral("ShortcutsChanged"));
+        signal << QVariant::fromValue(QDBusObjectPath(session)) << QVariant::fromValue(shortcutList());
+        bus->send(signal);
+    }
+
+    void emitShortcut(bool pressed, const QString &path, bool fromSession, const QString &id) {
         if (fromSession) {
             if (!sessionSignals)
                 return;
             if (pressed)
-                emit sessionSignals->Activated(QDBusObjectPath(path), QStringLiteral("dictation"), 0, {});
+                emit sessionSignals->Activated(QDBusObjectPath(path), id, 0, {});
             else
-                emit sessionSignals->Deactivated(QDBusObjectPath(path), QStringLiteral("dictation"), 0, {});
+                emit sessionSignals->Deactivated(QDBusObjectPath(path), id, 0, {});
             return;
         }
         if (!bus || path.isEmpty())
@@ -293,8 +309,7 @@ private:
             QStringLiteral("/org/freedesktop/portal/desktop"),
             QStringLiteral("org.freedesktop.portal.GlobalShortcuts"),
             pressed ? QStringLiteral("Activated") : QStringLiteral("Deactivated"));
-        signal << QVariant::fromValue(QDBusObjectPath(path)) << QStringLiteral("dictation") << qulonglong(0)
-               << QVariantMap{};
+        signal << QVariant::fromValue(QDBusObjectPath(path)) << id << qulonglong(0) << QVariantMap{};
         bus->send(signal);
     }
 
@@ -413,6 +428,11 @@ class DesktopHotkeysTests : public QObject {
         m_x->flush();
     }
 
+    void modifiers(bool down) {
+        tap(code(XK_Super_L), down);
+        tap(code(XK_Alt_L), down);
+    }
+
     xcb_keycode_t code(xcb_keysym_t keysym) const { return keycodeFor(m_x->get(), keysym); }
 
 private slots:
@@ -490,6 +510,7 @@ private slots:
         m_portal.refuse = false;
         m_portal.holdBind = false;
         m_portal.trigger = QStringLiteral("Ctrl+Alt+Space");
+        m_portal.editTrigger = QStringLiteral("Super+Alt+E");
         m_portal.binds.clear();
         m_portal.configureCalls = 0;
         m_portal.bindCalls = 0;
@@ -546,20 +567,24 @@ private slots:
         QVERIFY(m_server.registerService(QStringLiteral("org.freedesktop.portal.Desktop")));
         QVERIFY(!hotkeys->status().ok);
         QCOMPARE(hotkeys->status().detail.english(),
-                 QStringLiteral("This desktop has no global shortcut portal. Bind a shortcut that runs kivi --dictation toggle."));
+                 QStringLiteral("This desktop has no global shortcut portal. Bind a shortcut that runs kivi --dictation "
+                                "toggle, and Super+Alt+E to kivi --edit toggle."));
     }
 
     void portalBindsTheHoldKeyOnce() {
         requireTool(QStringLiteral("dbus-daemon"), m_busOk);
         wayland(QStringLiteral("GNOME"));
         const auto hotkeys = kivi::desktop::makeHotkeys(nullptr);
-        QTRY_COMPARE(hotkeys->status().detail.english(), QStringLiteral("Hold to dictate: Ctrl+Alt+Space."));
+        QTRY_COMPARE(hotkeys->status().detail.english(),
+                     QStringLiteral("Hold to dictate: Ctrl+Alt+Space. Hold for Hey Kivi: Super+Alt+E."));
         QVERIFY2(hotkeys->status().ok, qPrintable(hotkeys->status().detail.english() + " / " + m_portal.failure));
         QCOMPARE(m_portal.configureCalls, 0);
-        QCOMPARE(m_portal.binds.size(), 1);
+        QCOMPARE(m_portal.binds.size(), 2);
         QCOMPARE(m_portal.binds.at(0).id, QStringLiteral("dictation"));
         QCOMPARE(m_portal.binds.at(0).trigger, QStringLiteral("CTRL+ALT+space"));
         QCOMPARE(m_portal.binds.at(0).description, QStringLiteral("Hold to dictate"));
+        QCOMPARE(m_portal.binds.at(1).id, QStringLiteral("edit"));
+        QCOMPARE(m_portal.binds.at(1).trigger, QStringLiteral("ALT+LOGO+e"));
         const int binds = m_portal.binds.size();
         hotkeys->requestAccess();
         QCOMPARE(m_portal.binds.size(), binds);
@@ -610,15 +635,18 @@ private slots:
         wayland(QStringLiteral("GNOME"));
         m_portal.refuse = true;
         auto hotkeys = kivi::desktop::makeHotkeys(nullptr);
-        QTRY_COMPARE(hotkeys->status().detail.english(), QStringLiteral("Allow the dictation shortcut, or ask again."));
+        QTRY_COMPARE(hotkeys->status().detail.english(),
+                     QStringLiteral("Allow the dictation and Hey Kivi shortcuts, or ask again."));
         QVERIFY(!hotkeys->status().ok);
         m_portal.refuse = false;
         const int binds = m_portal.binds.size();
         hotkeys->requestAccess();
         QTRY_VERIFY(hotkeys->status().ok);
-        QCOMPARE(m_portal.binds.size(), binds + 1);
-        QCOMPARE(m_portal.binds.last().id, QStringLiteral("dictation"));
-        QCOMPARE(m_portal.binds.last().trigger, QStringLiteral("CTRL+ALT+space"));
+        QCOMPARE(m_portal.binds.size(), binds + 2);
+        QCOMPARE(m_portal.binds.at(binds).id, QStringLiteral("dictation"));
+        QCOMPARE(m_portal.binds.at(binds).trigger, QStringLiteral("CTRL+ALT+space"));
+        QCOMPARE(m_portal.binds.at(binds + 1).id, QStringLiteral("edit"));
+        QCOMPARE(m_portal.binds.at(binds + 1).trigger, QStringLiteral("ALT+LOGO+e"));
         QCOMPARE(m_portal.configureCalls, 0);
     }
 
@@ -630,9 +658,11 @@ private slots:
         const auto second = kivi::desktop::makeHotkeys(nullptr);
         QTRY_VERIFY(second->status().ok);
         QCOMPARE(m_portal.configureCalls, 0);
-        QCOMPARE(m_portal.binds.size(), 2);
-        QCOMPARE(m_portal.binds.at(0).id, m_portal.binds.at(1).id);
-        QCOMPARE(m_portal.binds.at(0).trigger, m_portal.binds.at(1).trigger);
+        QCOMPARE(m_portal.binds.size(), 4);
+        QCOMPARE(m_portal.binds.at(0).id, m_portal.binds.at(2).id);
+        QCOMPARE(m_portal.binds.at(1).id, m_portal.binds.at(3).id);
+        QCOMPARE(m_portal.binds.at(0).trigger, m_portal.binds.at(2).trigger);
+        QCOMPARE(m_portal.binds.at(1).trigger, m_portal.binds.at(3).trigger);
     }
 
     void x11HoldSurvivesLocksAndRepeats() {
@@ -644,8 +674,8 @@ private slots:
         const auto hotkeys = kivi::desktop::makeHotkeys(m_x.get());
         QVERIFY2(hotkeys->status().ok, qPrintable(hotkeys->status().detail.english()));
         QCOMPARE(hotkeys->status().detail.english(),
-                 QStringLiteral("Hold Right Alt to dictate. Bind Alt+Space to kivi --dictation toggle and Super+Alt+E "
-                                "to kivi --edit toggle."));
+                 QStringLiteral("Hold Right Alt to dictate. Hold Super+Alt+E for Hey Kivi. Bind Alt+Space to kivi "
+                                "--dictation toggle."));
         QList<HotkeyEvent> seen;
         connect(hotkeys.get(), &kivi::desktop::Hotkeys::event, this,
                 [&](const HotkeyEvent &event) { seen.append(event); });
@@ -699,15 +729,17 @@ private slots:
             other, xcb_grab_key_checked(other, 0, screen->root, XCB_MOD_MASK_ANY, alt, XCB_GRAB_MODE_ASYNC,
                                         XCB_GRAB_MODE_ASYNC));
         QVERIFY2(!error, "the test could not take the grab it uses as a conflict");
-        const auto blocked = kivi::desktop::makeHotkeys(m_x.get());
+        auto blocked = kivi::desktop::makeHotkeys(m_x.get());
         QVERIFY(!blocked->status().ok);
-        QCOMPARE(blocked->status().detail.english(), QStringLiteral("Right Alt is already used by another program."));
+        QCOMPARE(blocked->status().detail.english(),
+                 QStringLiteral("Right Alt is already used by another program. Hold Super+Alt+E for Hey Kivi."));
         xcb_ungrab_key(other, alt, screen->root, XCB_MOD_MASK_ANY);
         xcb_flush(other);
         std::free(xcb_get_input_focus_reply(other, xcb_get_input_focus(other), nullptr));
-        const auto again = kivi::desktop::makeHotkeys(m_x.get());
-        QVERIFY(again->status().ok);
         xcb_disconnect(other);
+        blocked.reset();
+        const auto again = kivi::desktop::makeHotkeys(m_x.get());
+        QVERIFY2(again->status().ok, qPrintable(again->status().detail.english()));
     }
 
     void grantedTriggerIsTheOneTheDesktopReturned() {
@@ -715,7 +747,8 @@ private slots:
         wayland(QStringLiteral("GNOME"));
         m_portal.trigger = QStringLiteral("Alt+X");
         const auto hotkeys = kivi::desktop::makeHotkeys(nullptr);
-        QTRY_COMPARE(hotkeys->status().detail.english(), QStringLiteral("Hold to dictate: Alt+X."));
+        QTRY_COMPARE(hotkeys->status().detail.english(),
+                     QStringLiteral("Hold to dictate: Alt+X. Hold for Hey Kivi: Super+Alt+E."));
     }
 
     void portalPressComesFromTheDesktopObject() {
@@ -782,7 +815,8 @@ private slots:
         m_portal.trigger = QString();
         const auto hotkeys = kivi::desktop::makeHotkeys(nullptr);
         QTRY_COMPARE(hotkeys->status().detail.english(),
-                     QStringLiteral("The desktop gave this shortcut no key. Choose another, or ask again."));
+                     QStringLiteral("The desktop gave the dictation shortcut no key. Choose another, or ask again. "
+                                    "Hold for Hey Kivi: Super+Alt+E."));
         QVERIFY(!hotkeys->status().ok);
     }
 
@@ -810,12 +844,14 @@ private slots:
         const auto hotkeys = kivi::desktop::makeHotkeys(nullptr);
         QTRY_VERIFY(hotkeys->status().ok);
         m_portal.changeShortcut(QStringLiteral("Alt+Space"));
-        QTRY_COMPARE(hotkeys->status().detail.english(), QStringLiteral("Hold to dictate: Alt+Space."));
+        QTRY_COMPARE(hotkeys->status().detail.english(),
+                     QStringLiteral("Hold to dictate: Alt+Space. Hold for Hey Kivi: Super+Alt+E."));
         QVERIFY(hotkeys->status().ok);
         m_portal.changeShortcut(QString());
         QTRY_VERIFY(!hotkeys->status().ok);
         QCOMPARE(hotkeys->status().detail.english(),
-                 QStringLiteral("The desktop gave this shortcut no key. Choose another, or ask again."));
+                 QStringLiteral("The desktop gave the dictation shortcut no key. Choose another, or ask again. "
+                                "Hold for Hey Kivi: Super+Alt+E."));
     }
 
     void bindDialogWaitsHalfAnHour() {
@@ -917,6 +953,274 @@ private slots:
         QVERIFY(hotkeys->status().ok);
         QCOMPARE(m_portal.binds.size(), binds);
         QVERIFY(hotkeys->status().detail.english().startsWith(QStringLiteral("Hold Right Alt")));
+    }
+
+    void portalBindsTheHeyKiviKey() {
+        requireTool(QStringLiteral("dbus-daemon"), m_busOk);
+        wayland(QStringLiteral("GNOME"));
+        const auto hotkeys = kivi::desktop::makeHotkeys(nullptr);
+        QTRY_VERIFY2(hotkeys->status().ok, qPrintable(hotkeys->status().detail.english()));
+        QCOMPARE(hotkeys->status().detail.english(),
+                 QStringLiteral("Hold to dictate: Ctrl+Alt+Space. Hold for Hey Kivi: Super+Alt+E."));
+        QCOMPARE(m_portal.binds.size(), 2);
+        QCOMPARE(m_portal.binds.at(0).id, QStringLiteral("dictation"));
+        QCOMPARE(m_portal.binds.at(0).trigger, QStringLiteral("CTRL+ALT+space"));
+        QCOMPARE(m_portal.binds.at(1).id, QStringLiteral("edit"));
+        QCOMPARE(m_portal.binds.at(1).trigger, QStringLiteral("ALT+LOGO+e"));
+        QCOMPARE(m_portal.binds.at(1).description, QStringLiteral("Hold for Hey Kivi"));
+    }
+
+    void portalEditPressAndRelease() {
+        requireTool(QStringLiteral("dbus-daemon"), m_busOk);
+        wayland(QStringLiteral("KDE"));
+        const auto hotkeys = kivi::desktop::makeHotkeys(nullptr);
+        QTRY_VERIFY(hotkeys->status().ok);
+        QList<HotkeyEvent> seen;
+        connect(hotkeys.get(), &kivi::desktop::Hotkeys::event, this,
+                [&](const HotkeyEvent &event) { seen.append(event); });
+        m_portal.press(QStringLiteral("edit"));
+        QTRY_VERIFY(hotkeys->held());
+        QCOMPARE(seen.size(), 1);
+        QCOMPARE(seen.at(0).action, HotkeyEvent::Edit);
+        QVERIFY(seen.at(0).pressed);
+        m_portal.release(QStringLiteral("edit"));
+        QTRY_VERIFY(!hotkeys->held());
+        QCOMPARE(seen.size(), 2);
+        QCOMPARE(seen.at(1).action, HotkeyEvent::Edit);
+        QVERIFY(!seen.at(1).pressed);
+    }
+
+    void portalEditRepeatsAreOneHoldAndALostReleaseEndsIt() {
+        requireTool(QStringLiteral("dbus-daemon"), m_busOk);
+        wayland(QStringLiteral("GNOME"));
+        const auto hotkeys = kivi::desktop::makeHotkeys(nullptr);
+        QTRY_VERIFY(hotkeys->status().ok);
+        QList<HotkeyEvent> seen;
+        connect(hotkeys.get(), &kivi::desktop::Hotkeys::event, this,
+                [&](const HotkeyEvent &event) { seen.append(event); });
+        m_portal.press(QStringLiteral("edit"));
+        QTRY_VERIFY(hotkeys->held());
+        m_portal.press(QStringLiteral("edit"));
+        m_portal.press(QStringLiteral("edit"));
+        QTest::qWait(50);
+        QCOMPARE(seen.size(), 1);
+        QCOMPARE(seen.at(0).action, HotkeyEvent::Edit);
+        QVERIFY(seen.at(0).pressed);
+        QTest::qWait(400);
+        QVERIFY(hotkeys->held());
+        QTRY_VERIFY_WITH_TIMEOUT(!hotkeys->held(), 2000);
+        QCOMPARE(seen.size(), 2);
+        QCOMPARE(seen.at(1).action, HotkeyEvent::Edit);
+        QVERIFY(!seen.at(1).pressed);
+    }
+
+    void portalEndingPressLetsGoWithoutARelease() {
+        requireTool(QStringLiteral("dbus-daemon"), m_busOk);
+        wayland(QStringLiteral("GNOME"));
+        const auto hotkeys = kivi::desktop::makeHotkeys(nullptr);
+        QTRY_VERIFY(hotkeys->status().ok);
+        QList<HotkeyEvent> seen;
+        connect(hotkeys.get(), &kivi::desktop::Hotkeys::event, this,
+                [&](const HotkeyEvent &event) { seen.append(event); });
+        m_portal.press();
+        QTRY_VERIFY(hotkeys->held());
+        QTest::qWait(1200);
+        QVERIFY(hotkeys->held());
+        m_portal.press();
+        QTRY_COMPARE(seen.size(), 2);
+        QVERIFY(!seen.at(1).pressed);
+        QVERIFY(hotkeys->held());
+        QTRY_VERIFY_WITH_TIMEOUT(!hotkeys->held(), 2000);
+        QCOMPARE(seen.size(), 2);
+    }
+
+    void portalEndingPressLetsGoOnlyAfterRepeatsStop() {
+        requireTool(QStringLiteral("dbus-daemon"), m_busOk);
+        wayland(QStringLiteral("KDE"));
+        const auto hotkeys = kivi::desktop::makeHotkeys(nullptr);
+        QTRY_VERIFY(hotkeys->status().ok);
+        QList<HotkeyEvent> seen;
+        connect(hotkeys.get(), &kivi::desktop::Hotkeys::event, this,
+                [&](const HotkeyEvent &event) { seen.append(event); });
+        m_portal.press();
+        QTRY_VERIFY(hotkeys->held());
+        QTest::qWait(1200);
+        m_portal.press();
+        QTRY_COMPARE(seen.size(), 2);
+        QVERIFY(hotkeys->held());
+        m_portal.press();
+        QTest::qWait(400);
+        QVERIFY(hotkeys->held());
+        QCOMPARE(seen.size(), 2);
+        QTRY_VERIFY_WITH_TIMEOUT(!hotkeys->held(), 2000);
+        QCOMPARE(seen.size(), 2);
+    }
+
+    void portalEditEndingPressLetsGoWithoutARelease() {
+        requireTool(QStringLiteral("dbus-daemon"), m_busOk);
+        wayland(QStringLiteral("plasma"));
+        const auto hotkeys = kivi::desktop::makeHotkeys(nullptr);
+        QTRY_VERIFY(hotkeys->status().ok);
+        QList<HotkeyEvent> seen;
+        connect(hotkeys.get(), &kivi::desktop::Hotkeys::event, this,
+                [&](const HotkeyEvent &event) { seen.append(event); });
+        m_portal.press(QStringLiteral("edit"));
+        QTRY_VERIFY(hotkeys->held());
+        QTest::qWait(1200);
+        m_portal.press(QStringLiteral("edit"));
+        QTRY_COMPARE(seen.size(), 2);
+        QCOMPARE(seen.at(1).action, HotkeyEvent::Edit);
+        QVERIFY(!seen.at(1).pressed);
+        QVERIFY(hotkeys->held());
+        QTRY_VERIFY_WITH_TIMEOUT(!hotkeys->held(), 2000);
+        QCOMPARE(seen.size(), 2);
+    }
+
+    void heldWhileEitherPortalKeyIsHeld() {
+        requireTool(QStringLiteral("dbus-daemon"), m_busOk);
+        wayland(QStringLiteral("GNOME"));
+        const auto hotkeys = kivi::desktop::makeHotkeys(nullptr);
+        QTRY_VERIFY(hotkeys->status().ok);
+        m_portal.press();
+        QTRY_VERIFY(hotkeys->held());
+        m_portal.press(QStringLiteral("edit"));
+        QTRY_VERIFY(hotkeys->held());
+        m_portal.release();
+        QTRY_VERIFY(hotkeys->held());
+        m_portal.release(QStringLiteral("edit"));
+        QTRY_VERIFY(!hotkeys->held());
+    }
+
+    void portalLostReleaseDoesNotEndTheOtherKey() {
+        requireTool(QStringLiteral("dbus-daemon"), m_busOk);
+        wayland(QStringLiteral("KDE"));
+        const auto hotkeys = kivi::desktop::makeHotkeys(nullptr);
+        QTRY_VERIFY(hotkeys->status().ok);
+        QList<HotkeyEvent> seen;
+        connect(hotkeys.get(), &kivi::desktop::Hotkeys::event, this,
+                [&](const HotkeyEvent &event) { seen.append(event); });
+        m_portal.press();
+        QTRY_VERIFY(hotkeys->held());
+        m_portal.press(QStringLiteral("edit"));
+        m_portal.press(QStringLiteral("edit"));
+        QTRY_VERIFY_WITH_TIMEOUT(seen.size() == 3, 2000);
+        QVERIFY(hotkeys->held());
+        QCOMPARE(seen.at(2).action, HotkeyEvent::Edit);
+        QVERIFY(!seen.at(2).pressed);
+        m_portal.release();
+        QTRY_VERIFY(!hotkeys->held());
+        QCOMPARE(seen.size(), 4);
+        QCOMPARE(seen.at(3).action, HotkeyEvent::Dictate);
+        QVERIFY(!seen.at(3).pressed);
+    }
+
+    void portalStatusNamesAMissingHeyKiviKey() {
+        requireTool(QStringLiteral("dbus-daemon"), m_busOk);
+        wayland(QStringLiteral("GNOME"));
+        m_portal.editTrigger = QString();
+        const auto hotkeys = kivi::desktop::makeHotkeys(nullptr);
+        QTRY_COMPARE(hotkeys->status().detail.english(),
+                     QStringLiteral("Hold to dictate: Ctrl+Alt+Space. The desktop gave the Hey Kivi shortcut no key. "
+                                    "Choose another, or ask again."));
+        QVERIFY(!hotkeys->status().ok);
+    }
+
+    void portalStatusNamesAMissingDictationKey() {
+        requireTool(QStringLiteral("dbus-daemon"), m_busOk);
+        wayland(QStringLiteral("KDE"));
+        m_portal.trigger = QString();
+        const auto hotkeys = kivi::desktop::makeHotkeys(nullptr);
+        QTRY_COMPARE(hotkeys->status().detail.english(),
+                     QStringLiteral("The desktop gave the dictation shortcut no key. Choose another, or ask again. "
+                                    "Hold for Hey Kivi: Super+Alt+E."));
+        QVERIFY(!hotkeys->status().ok);
+    }
+
+    void changedEditShortcutIsShown() {
+        requireTool(QStringLiteral("dbus-daemon"), m_busOk);
+        wayland(QStringLiteral("plasma"));
+        const auto hotkeys = kivi::desktop::makeHotkeys(nullptr);
+        QTRY_VERIFY(hotkeys->status().ok);
+        m_portal.changeEdit(QStringLiteral("Super+E"));
+        QTRY_COMPARE(hotkeys->status().detail.english(),
+                     QStringLiteral("Hold to dictate: Ctrl+Alt+Space. Hold for Hey Kivi: Super+E."));
+        m_portal.changeEdit(QString());
+        QTRY_VERIFY(!hotkeys->status().ok);
+        QCOMPARE(hotkeys->status().detail.english(),
+                 QStringLiteral("Hold to dictate: Ctrl+Alt+Space. The desktop gave the Hey Kivi shortcut no key. "
+                                "Choose another, or ask again."));
+    }
+
+    void x11EditPressAndRelease() {
+        QVERIFY2(openDisplay(), qPrintable(displayFailure()));
+        const xcb_keycode_t letter = code(XK_e);
+        QVERIFY(letter && code(XK_Super_L) && code(XK_Alt_L));
+        const auto hotkeys = kivi::desktop::makeHotkeys(m_x.get());
+        QVERIFY2(hotkeys->status().ok, qPrintable(hotkeys->status().detail.english()));
+        QCOMPARE(hotkeys->status().detail.english(),
+                 QStringLiteral("Hold Right Alt to dictate. Hold Super+Alt+E for Hey Kivi. Bind Alt+Space to kivi "
+                                "--dictation toggle."));
+        QList<HotkeyEvent> seen;
+        connect(hotkeys.get(), &kivi::desktop::Hotkeys::event, this,
+                [&](const HotkeyEvent &event) { seen.append(event); });
+        modifiers(true);
+        tap(letter, true);
+        QTRY_VERIFY(hotkeys->held());
+        QCOMPARE(seen.size(), 1);
+        QCOMPARE(seen.at(0).action, HotkeyEvent::Edit);
+        QVERIFY(seen.at(0).pressed);
+        tap(letter, false);
+        tap(letter, true);
+        QTest::qWait(15);
+        QCOMPARE(seen.size(), 1);
+        QVERIFY(hotkeys->held());
+        tap(letter, false);
+        QTRY_VERIFY_WITH_TIMEOUT(!hotkeys->held(), 500);
+        QCOMPARE(seen.size(), 2);
+        QCOMPARE(seen.at(1).action, HotkeyEvent::Edit);
+        QVERIFY(!seen.at(1).pressed);
+        modifiers(false);
+    }
+
+    void x11NamesAnEditGrabConflict() {
+        QVERIFY2(openDisplay(), qPrintable(displayFailure()));
+        const xcb_keycode_t letter = code(XK_e);
+        QVERIFY(letter);
+        xcb_connection_t *other = xcb_connect(nullptr, nullptr);
+        QVERIFY(!xcb_connection_has_error(other));
+        xcb_screen_t *screen = xcb_setup_roots_iterator(xcb_get_setup(other)).data;
+        xcb_generic_error_t *error = xcb_request_check(
+            other, xcb_grab_key_checked(other, 0, screen->root, XCB_MOD_MASK_ANY, letter, XCB_GRAB_MODE_ASYNC,
+                                        XCB_GRAB_MODE_ASYNC));
+        QVERIFY2(!error, "the test could not take the grab it uses as a conflict");
+        const auto blocked = kivi::desktop::makeHotkeys(m_x.get());
+        QVERIFY(!blocked->status().ok);
+        QCOMPARE(blocked->status().detail.english(),
+                 QStringLiteral("Hold Right Alt to dictate. Super+Alt+E is already used by another program."));
+        xcb_ungrab_key(other, letter, screen->root, XCB_MOD_MASK_ANY);
+        xcb_flush(other);
+        std::free(xcb_get_input_focus_reply(other, xcb_get_input_focus(other), nullptr));
+        xcb_disconnect(other);
+    }
+
+    void heldWhileEitherX11KeyIsHeld() {
+        QVERIFY2(openDisplay(), qPrintable(displayFailure()));
+        const xcb_keycode_t alt = code(XK_Alt_R);
+        const xcb_keycode_t letter = code(XK_e);
+        QVERIFY(alt && letter);
+        const auto hotkeys = kivi::desktop::makeHotkeys(m_x.get());
+        QVERIFY2(hotkeys->status().ok, qPrintable(hotkeys->status().detail.english()));
+        tap(alt, true);
+        QTRY_VERIFY(hotkeys->held());
+        modifiers(true);
+        tap(letter, true);
+        QTRY_VERIFY(hotkeys->held());
+        tap(alt, false);
+        QTest::qWait(80);
+        QVERIFY(hotkeys->held());
+        tap(letter, false);
+        QTRY_VERIFY_WITH_TIMEOUT(!hotkeys->held(), 500);
+        modifiers(false);
     }
 };
 
