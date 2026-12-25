@@ -511,6 +511,29 @@ private slots:
         QCOMPARE(app.warnings, QStringList());
     }
 
+    void openSoundSettingsIsALink() {
+        Walkthrough app(QVariantMap{{"settings", QVariantMap{{"onboardingScene", "Meet"}}},
+                                    {"micStatus", "failed"}});
+        QVERIFY(app.active);
+        QVERIFY(app.shown(QStringLiteral("permissionsSound")));
+        QCOMPARE(app.text(QStringLiteral("permissionsSound")), QStringLiteral("Open Sound settings"));
+        QSignalSpy sound(app.flow(), SIGNAL(soundSettingsRequested()));
+        QVERIFY(app.click(QStringLiteral("permissionsSound")));
+        QCOMPARE(sound.count(), 1);
+        QCOMPARE(app.screen(), QStringLiteral("permissions"));
+
+        app.flow()->setProperty("micStatus", QStringLiteral("noDevice"));
+        QVERIFY(!app.shown(QStringLiteral("permissionsSound")));
+        app.flow()->setProperty("micStatus", QStringLiteral("busy"));
+        QVERIFY(!app.shown(QStringLiteral("permissionsSound")));
+        app.flow()->setProperty("micHint", QStringLiteral("muted"));
+        app.flow()->setProperty("micStatus", QStringLiteral("allowed"));
+        QVERIFY(app.shown(QStringLiteral("permissionsSound")));
+        QVERIFY(app.item(QStringLiteral("permissionsSound"))->y()
+                > app.item(QStringLiteral("permissionsAction"))->y());
+        QCOMPARE(app.warnings, QStringList());
+    }
+
     void microphoneRecheckKeepsTheCard() {
         Walkthrough app(QVariantMap{{"settings", QVariantMap{{"onboardingScene", "Meet"}}},
                                     {"micStatus", "failed"},

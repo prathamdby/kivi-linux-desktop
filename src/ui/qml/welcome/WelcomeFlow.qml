@@ -50,6 +50,7 @@ Item {
     signal languageChosen(var choice)
     signal micCheckRequested()
     signal micDeviceChosen(string id)
+    signal soundSettingsRequested()
     signal keyChosen(string role, string chord) // role is "talk" or "edit"
     signal sceneEntered(string scene)
     signal stylesSaveRequested(var choices)
@@ -306,6 +307,7 @@ Item {
             reducedMotion: flow.reducedMotion
             onCheckRequested: flow.micCheckRequested()
             onDeviceChosen: id => flow.micDeviceChosen(id)
+            onSoundSettingsRequested: flow.soundSettingsRequested()
             onNext: flow.startLessons()
         }
     }

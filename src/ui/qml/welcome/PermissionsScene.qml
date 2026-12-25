@@ -31,10 +31,14 @@ Item {
         return [{ id: "", name: system ? "System default (" + system.name + ")" : "System default" }].concat(devices);
     }
     readonly property string copy: shownCopy
+    readonly property bool soundLink: (rechecking ? settledStatus : status) === "failed"
+                                      || ((rechecking ? settledStatus : status) === "allowed"
+                                          && (rechecking ? settledHint : hint).length > 0)
 
     signal next()
     signal checkRequested()
     signal deviceChosen(string id)
+    signal soundSettingsRequested()
 
     width: 1180
     height: 760
@@ -263,6 +267,14 @@ Item {
                 color: theme.accent
                 font.pixelSize: 16
                 text: "Connecting…"
+            }
+            TextLink {
+                objectName: "permissionsSound"
+                visible: scene.soundLink
+                enabled: !scene.rechecking
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: "Open Sound settings"
+                onClicked: scene.soundSettingsRequested()
             }
         }
     }
