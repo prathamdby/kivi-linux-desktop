@@ -110,7 +110,7 @@ Rectangle {
 
                     Item {
                         visible: !!(row && row.learned === true)
-                        width: 22
+                        width: 21.75
                         height: 15
                         Image {
                             objectName: "dictionaryLearnedMark"
@@ -119,7 +119,7 @@ Rectangle {
                             source: "qrc:/brand/kivi-bird.png"
                             sourceSize.width: 16
                             sourceSize.height: 15
-                            width: 16
+                            width: 15.75
                             height: 15
                             fillMode: Image.PreserveAspectFit
                             Accessible.name: "Learned by Kivi"
