@@ -715,9 +715,9 @@ private slots:
         QTest::addColumn<int>("hint");
         QTest::addColumn<int>("low");
         QTest::addColumn<int>("high");
-        QTest::newRow("below the minimum") << 1 << 180 << 3500;
+        QTest::newRow("below the minimum") << 1 << 180 << 500;
         QTest::newRow("as asked") << 450 << 380 << 690;
-        QTest::newRow("above the maximum") << 4000 << 600 << 3500;
+        QTest::newRow("above the maximum") << 4000 << 600 << 1100;
     }
 
     void theServerSaysWhenToAskAgain() {
@@ -762,6 +762,7 @@ private slots:
         QTest::addColumn<bool>("degraded");
         QTest::newRow("clean") << false << false;
         QTest::newRow("suspect") << true << false;
+        QTest::newRow("degraded") << false << true;
     }
 
     void aRecoveredFinalKeepsTheServersDoubts() {
@@ -787,7 +788,7 @@ private slots:
         take.finish();
         QVERIFY(take.ended());
         QCOMPARE(take.failure, "");
-        QCOMPARE(take.text.outputSuspect, suspect);
+        QCOMPARE(take.text.outputSuspect, suspect || degraded);
         QCOMPARE(take.text.formattingDegraded, degraded);
     }
 
