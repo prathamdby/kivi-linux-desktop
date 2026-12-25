@@ -153,6 +153,7 @@ int runX11Pill(int argc, char **argv) {
                                                    {QStringLiteral("w"), window.width()},
                                                    {QStringLiteral("h"), window.height()},
                                                    {QStringLiteral("screenWidth"), screen->geometry().width()},
+                                                   {QStringLiteral("screenHeight"), screen->geometry().height()},
                                                    {QStringLiteral("platform"), app.platformName()}})
                                 .toJson());
     });
@@ -701,11 +702,13 @@ private:
         QCOMPARE(placed.value(QStringLiteral("platform")).toString(), QStringLiteral("xcb"));
         QCOMPARE(placed.value(QStringLiteral("w")).toInt(), 90);
         QCOMPARE(placed.value(QStringLiteral("h")).toInt(), 39);
-        QCOMPARE(placed.value(QStringLiteral("screenWidth")).toInt(), 1920);
+        // Xvfb's monitor need not be as large as its screen.
+        const int screenWidth = placed.value(QStringLiteral("screenWidth")).toInt();
+        QVERIFY(screenWidth >= 1280);
         const QSize expectedSize = KiviPill::windowSize(1.3);
-        const QMargins expectedMargins = KiviPill::layerMargins(1.3, true, 1920);
+        const QMargins expectedMargins = KiviPill::layerMargins(1.3, true, screenWidth);
         QCOMPARE(expectedSize, QSize(90, 39));
-        QCOMPARE(expectedMargins, QMargins(915, 21, 0, 0));
+        QCOMPARE(expectedMargins, QMargins((screenWidth - 90) / 2, 21, 0, 0));
 
         QTRY_VERIFY_WITH_TIMEOUT(stackingIndex(connection, root, pillId)
                                          > stackingIndex(connection, root, topLevel(connection, targetId, root)),
@@ -743,13 +746,15 @@ private:
                              {QStringLiteral("--x11-pill"), pillFile, QStringLiteral("bottom")});
         QTRY_VERIFY_WITH_TIMEOUT(readJson(pillFile).value(QStringLiteral("id")).toInteger() > 0, 8000);
         const auto pillId = static_cast<xcb_window_t>(readJson(pillFile).value(QStringLiteral("id")).toInteger());
-        const QMargins margins = KiviPill::layerMargins(1.3, false, 1920);
+        const int screenWidth = readJson(pillFile).value(QStringLiteral("screenWidth")).toInt();
+        const int screenHeight = readJson(pillFile).value(QStringLiteral("screenHeight")).toInt();
+        const QMargins margins = KiviPill::layerMargins(1.3, false, screenWidth);
         const QSize size = KiviPill::windowSize(1.3);
-        QCOMPARE(margins, QMargins(915, 0, 0, 5));
+        QCOMPARE(margins, QMargins((screenWidth - 90) / 2, 0, 0, 5));
         std::unique_ptr<xcb_get_geometry_reply_t, decltype(&free)> geo(nullptr, &free);
         QTRY_VERIFY_WITH_TIMEOUT((geo.reset(geometry(connection, pillId)), geo != nullptr), 2000);
         QCOMPARE(int(geo->x), margins.left());
-        QCOMPARE(int(geo->y), 1080 - margins.bottom() - size.height());
+        QCOMPARE(int(geo->y), screenHeight - margins.bottom() - size.height());
         const int clicksBefore = readJson(targetFile).value(QStringLiteral("clicks")).toInt();
         clickAt(connection, root, geo->x + geo->width / 2, geo->y + geo->height / 2);
         QTRY_VERIFY_WITH_TIMEOUT(readJson(targetFile).value(QStringLiteral("clicks")).toInt() > clicksBefore, 3000);
