@@ -195,6 +195,25 @@ private slots:
         QVERIFY(!support::item(app.page(), QStringLiteral("stageSkip"))->isEnabled());
         QCOMPARE(app.warnings, QStringList());
     }
+
+    void roleAndStylesKeepTheWindowsPlaces() {
+        Walkthrough app;
+        QVERIFY(app.active);
+        app.go(QStringLiteral("Role"));
+        auto *bird = support::item(app.page(), QStringLiteral("roleBird"));
+        QVERIFY(bird);
+        QCOMPARE(bird->y(), 563.0);
+
+        app.go(QStringLiteral("Styles"));
+        auto *tabs = support::item(app.page(), QStringLiteral("stylesTabs"));
+        auto *spoken = support::item(app.page(), QStringLiteral("stylesSpoken"));
+        auto *cards = support::item(app.page(), QStringLiteral("stylesCards"));
+        QVERIFY(tabs && spoken && cards);
+        QCOMPARE(tabs->y(), 160.0);
+        QCOMPARE(spoken->y(), 224.0);
+        QCOMPARE(cards->y(), 296.0);
+        QCOMPARE(app.warnings, QStringList());
+    }
 };
 
 QTEST_MAIN(WelcomeStageTests)

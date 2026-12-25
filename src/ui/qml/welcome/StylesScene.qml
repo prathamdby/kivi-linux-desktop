@@ -75,8 +75,9 @@ Item {
     }
 
     Rectangle {
+        objectName: "stylesTabs"
         anchors.horizontalCenter: parent.horizontalCenter
-        y: 156
+        y: 160
         width: tabs.width + 8
         height: tabs.height + 8
         radius: height / 2
@@ -119,7 +120,7 @@ Item {
     StageText {
         objectName: "stylesSpoken"
         x: 210
-        y: 220
+        y: 224
         width: 760
         color: theme.colors.muted
         font.pixelSize: 16
@@ -127,8 +128,9 @@ Item {
     }
 
     Row {
+        objectName: "stylesCards"
         x: 134
-        y: 292
+        y: 296
         spacing: 18
 
         Repeater {

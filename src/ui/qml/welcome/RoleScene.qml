@@ -101,8 +101,9 @@ Item {
     }
 
     Bird {
+        objectName: "roleBird"
         x: 939
-        y: 572
+        y: 563
         width: 92
         height: 110
     }
