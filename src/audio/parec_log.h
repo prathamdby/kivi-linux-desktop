@@ -7,7 +7,8 @@
 namespace kivi::audio {
 
 // What `parec --verbose` says on stderr: how many channels it sends, and why it
-// failed. It has to run with LC_ALL=C, because its messages are translated.
+// failed. It has to run with LC_ALL=C and no PULSE_LOG settings, because those
+// change its messages.
 class ParecLog {
 public:
     void read(const QByteArray &bytes);

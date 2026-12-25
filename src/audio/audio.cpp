@@ -27,11 +27,25 @@ QString ParecAudioCapture::unknownFormat() {
     return tr("Kivi could not tell how many channels your microphone has. Choose another microphone in Settings.");
 }
 
+namespace {
+
+// The messages ParecLog reads change with the language and with PULSE_LOG and its relatives.
+QProcessEnvironment plainMessages() {
+    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+    const QStringList names = environment.keys();
+    for (const QString &name : names) {
+        if (name.startsWith(QLatin1StringView("PULSE_LOG")))
+            environment.remove(name);
+    }
+    environment.insert(QStringLiteral("LC_ALL"), QStringLiteral("C"));
+    return environment;
+}
+
+} // namespace
+
 ParecAudioCapture::ParecAudioCapture(QObject *parent, const Kivi::Timings &timings)
     : AudioCapture(parent), m_timings(timings) {
-    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
-    environment.insert(QStringLiteral("LC_ALL"), QStringLiteral("C")); // for ParecLog
-    m_process.setProcessEnvironment(environment);
+    m_process.setProcessEnvironment(plainMessages());
     m_formatTimer.setSingleShot(true);
     connect(&m_formatTimer, &QTimer::timeout, this, [this] { fail(unknownFormat()); });
     connect(&m_process, &QProcess::readyReadStandardOutput, this, &ParecAudioCapture::readAvailable);

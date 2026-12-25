@@ -181,6 +181,25 @@ private slots:
         QTRY_COMPARE(mic.heard, pcm({3}));
     }
 
+    void theChannelCountDoesNotDependOnLogSettings() {
+        const ScopedEnv place("PULSE_LOG_META", "1");
+        const ScopedEnv amount("PULSE_LOG", "4");
+        Microphone mic("if env | grep -q PULSE_LOG; then say prefixed; else say plain; fi; send sound; exec sleep 10");
+        QVERIFY(mic.ready && mic.file("plain", usingChannels(2))
+                && mic.file("prefixed", "[parec][pacat.c:300 stream_state_callback()] " + usingChannels(2))
+                && mic.file("sound", pcm({1, 2})));
+        mic.capture.start({});
+        QTRY_COMPARE(mic.heard, pcm({3}));
+    }
+
+    void aFailureAfterSoundKeepsTheSound() {
+        Microphone mic("say messages; send sound; echo 'Stream error: Connection terminated' >&2; exit 1");
+        QVERIFY(mic.ready && mic.file("messages", kOpening + usingChannels(2)) && mic.file("sound", pcm({9000, 9000})));
+        mic.capture.start({});
+        QTRY_COMPARE(mic.errors, QStringList{"Stream error: Connection terminated"});
+        QCOMPARE(mic.heard, pcm({18000}));
+    }
+
     void aFailureShowsOnlyTheRealReason_data() {
         QTest::addColumn<QByteArray>("messages");
         QTest::addColumn<QString>("reason");
