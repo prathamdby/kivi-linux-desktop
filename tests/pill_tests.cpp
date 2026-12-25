@@ -391,6 +391,30 @@ private slots:
         QVERIFY2(qml.warnings.isEmpty(), qPrintable(qml.warnings.join('\n')));
     }
 
+    void thePillDrawsItsDotsAsCircles() {
+        QTemporaryDir dir;
+        Theme theme(dir.path() + "/theme");
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
+        QQmlComponent component(&engine);
+        component.setData("import QtQuick\n"
+                          "import QtQuick.Window\n"
+                          "Window { width: 100; height: 100; color: 'white'\n"
+                          "  PillOrb { id: orb; visible: false }\n"
+                          "  Canvas { anchors.fill: parent\n"
+                          "    onPaint: { const ctx = getContext('2d'); ctx.fillStyle = 'black';\n"
+                          "      orb.capsulePath(ctx, 50, 50, 100, 100); ctx.fill(); } } }",
+                          QUrl(QStringLiteral("qrc:/pill/Probe.qml")));
+        QScopedPointer<QObject> root(component.create());
+        auto *window = qobject_cast<QQuickWindow *>(root.data());
+        QVERIFY2(window, qPrintable(component.errorString()));
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        QTRY_COMPARE(window->grabWindow().pixelColor(50, 50), QColor(Qt::black));
+        QCOMPARE(window->grabWindow().pixelColor(13, 13), QColor(Qt::white));
+        QCOMPARE(window->grabWindow().pixelColor(17, 17), QColor(Qt::black));
+    }
+
     void pillOrbPaintsRestAndTalking() {
         QTemporaryDir dir;
         Theme theme(dir.path() + "/theme", nullptr);
