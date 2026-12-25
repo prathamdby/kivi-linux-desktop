@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
 import ".."
+import "../components"
 
 Item {
     id: signInPage
@@ -147,15 +148,8 @@ Item {
                 Accessible.name: qsTr("Email")
                 inputMethodHints: Qt.ImhEmailCharactersOnly | Qt.ImhNoAutoUppercase
                 enabled: !accountModel.busy
-                Material.roundedScale: Material.FullScale
-                background: Rectangle {
-                    implicitWidth: 120
-                    implicitHeight: parent.Material.textFieldHeight
-                    color: theme.background
-                    border.width: 1
-                    border.color: parent.activeFocus
-                                   ? theme.accent
-                                   : (theme.colors.border1 || theme.colors.hairline || theme.colors.selection)
+                background: FieldBackground {
+                    control: parent
                     radius: height / 2
                 }
                 onAccepted: {
@@ -178,15 +172,8 @@ Item {
                     Layout.fillWidth: true
                     placeholderText: qsTr("6-digit code")
                     enabled: !accountModel.busy
-                    Material.roundedScale: Material.FullScale
-                    background: Rectangle {
-                        implicitWidth: 120
-                        implicitHeight: parent.Material.textFieldHeight
-                        color: theme.background
-                        border.width: 1
-                        border.color: parent.activeFocus
-                                       ? theme.accent
-                                       : (theme.colors.border1 || theme.colors.hairline || theme.colors.selection)
+                    background: FieldBackground {
+                        control: parent
                         radius: height / 2
                     }
                     onAccepted: accountModel.submitOtp(text)
@@ -208,15 +195,8 @@ Item {
                 Accessible.name: qsTr("Password")
                 echoMode: TextInput.Password
                 enabled: !accountModel.busy
-                Material.roundedScale: Material.FullScale
-                background: Rectangle {
-                    implicitWidth: 120
-                    implicitHeight: parent.Material.textFieldHeight
-                    color: theme.background
-                    border.width: 1
-                    border.color: parent.activeFocus
-                                   ? theme.accent
-                                   : (theme.colors.border1 || theme.colors.hairline || theme.colors.selection)
+                background: FieldBackground {
+                    control: parent
                     radius: height / 2
                 }
                 onAccepted: accountModel.signInWithPassword(emailField.text, text)

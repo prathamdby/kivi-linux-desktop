@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
 import ".."
+import "../components"
 
 Item {
     id: stylesPage
@@ -640,15 +641,8 @@ Item {
                             valueRole: "value"
                             currentIndex: shell.indexOfValue(stylesPage.styleRuleScopeOptions(), stylesPage.ruleScope)
                             enabled: stylesModel.loaded && !stylesModel.loading
-                            Material.roundedScale: Material.FullScale
-                            background: Rectangle {
-                                implicitWidth: 120
-                                implicitHeight: parent.Material.textFieldHeight
-                                color: theme.background
-                                border.width: 1
-                                border.color: parent.activeFocus
-                                               ? theme.accent
-                                               : (theme.colors.border1 || theme.colors.hairline || theme.colors.selection)
+                            background: FieldBackground {
+                                control: parent
                                 radius: height / 2
                             }
                             onActivated: {
@@ -711,15 +705,8 @@ Item {
                                 Accessible.name: qsTr("Add a writing rule")
                                 maximumLength: 750
                                 enabled: stylesModel.loaded && !stylesModel.loading
-                                Material.roundedScale: Corners.control
-                                background: Rectangle {
-                                    implicitWidth: 120
-                                    implicitHeight: parent.Material.textFieldHeight
-                                    color: theme.background
-                                    border.width: 1
-                                    border.color: parent.activeFocus
-                                                   ? theme.accent
-                                                   : (theme.colors.border1 || theme.colors.hairline || theme.colors.selection)
+                                background: FieldBackground {
+                                    control: parent
                                     radius: Corners.control
                                 }
                             }
@@ -835,15 +822,8 @@ Item {
                     Accessible.name: qsTr("Search apps")
                     enabled: stylesModel.loaded
                     onTextChanged: stylesPage.styleAppQuery = text
-                    Material.roundedScale: Material.FullScale
-                    background: Rectangle {
-                        implicitWidth: 120
-                        implicitHeight: parent.Material.textFieldHeight
-                        color: theme.background
-                        border.width: 1
-                        border.color: parent.activeFocus
-                                       ? theme.accent
-                                       : (theme.colors.border1 || theme.colors.hairline || theme.colors.selection)
+                    background: FieldBackground {
+                        control: parent
                         radius: height / 2
                     }
                 }
@@ -909,15 +889,8 @@ Item {
                                     valueRole: "value"
                                     currentIndex: shell.indexOfValue(stylesPage.stylePersonaOptions(), modelData.personaSlug)
                                     enabled: stylesModel.loaded && !stylesModel.loading
-                                    Material.roundedScale: Material.FullScale
-                                    background: Rectangle {
-                                        implicitWidth: 120
-                                        implicitHeight: parent.Material.textFieldHeight
-                                        color: theme.background
-                                        border.width: 1
-                                        border.color: parent.activeFocus
-                                                       ? theme.accent
-                                                       : (theme.colors.border1 || theme.colors.hairline || theme.colors.selection)
+                                    background: FieldBackground {
+                                        control: parent
                                         radius: height / 2
                                     }
                                     onActivated: {
@@ -954,15 +927,8 @@ Item {
                                     currentIndex: shell.indexOfValue(stylesPage.styleAppToneOptions(modelData.personaCard || "standard"),
                                                                    modelData.overrideCard || "")
                                     enabled: stylesModel.loaded && !stylesModel.loading
-                                    Material.roundedScale: Material.FullScale
-                                    background: Rectangle {
-                                        implicitWidth: 120
-                                        implicitHeight: parent.Material.textFieldHeight
-                                        color: theme.background
-                                        border.width: 1
-                                        border.color: parent.activeFocus
-                                                       ? theme.accent
-                                                       : (theme.colors.border1 || theme.colors.hairline || theme.colors.selection)
+                                    background: FieldBackground {
+                                        control: parent
                                         radius: height / 2
                                     }
                                     onActivated: {

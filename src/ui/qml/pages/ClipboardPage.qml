@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
 import ".."
+import "../components"
 
 Item {
     id: clipboardPage
@@ -158,15 +159,8 @@ Item {
                 Layout.maximumWidth: 420
                 placeholderText: qsTr("Search clipboard")
                 Accessible.name: qsTr("Search clipboard")
-                Material.roundedScale: Corners.control
-                background: Rectangle {
-                    implicitWidth: 120
-                    implicitHeight: parent.Material.textFieldHeight
-                    color: theme.background
-                    border.width: 1
-                    border.color: parent.activeFocus
-                                   ? theme.accent
-                                   : (theme.colors.border1 || theme.colors.hairline || theme.colors.selection)
+                background: FieldBackground {
+                    control: parent
                     radius: Corners.control
                 }
                 onTextEdited: clipboardPage.query = text

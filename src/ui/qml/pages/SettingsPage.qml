@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
 import ".."
+import "../components"
 
 Item {
     id: settingsPage
@@ -166,15 +167,8 @@ Item {
                                 textRole: "label"
                                 valueRole: "value"
                                 currentIndex: shell.indexOfValue(settingsPage.languageOptions, settingsModel.languageHint)
-                                Material.roundedScale: Material.FullScale
-                                background: Rectangle {
-                                    implicitWidth: 120
-                                    implicitHeight: parent.Material.textFieldHeight
-                                    color: theme.background
-                                    border.width: 1
-                                    border.color: parent.activeFocus
-                                                   ? theme.accent
-                                                   : (theme.colors.border1 || theme.colors.hairline || theme.colors.selection)
+                                background: FieldBackground {
+                                    control: parent
                                     radius: height / 2
                                 }
                                 onActivated: settingsModel.setLanguageHint(settingsPage.languageOptions[currentIndex].value)
@@ -212,15 +206,8 @@ Item {
                                 textRole: "label"
                                 valueRole: "value"
                                 currentIndex: shell.indexOfValue(settingsPage.styleOptions, settingsModel.stylePreset)
-                                Material.roundedScale: Material.FullScale
-                                background: Rectangle {
-                                    implicitWidth: 120
-                                    implicitHeight: parent.Material.textFieldHeight
-                                    color: theme.background
-                                    border.width: 1
-                                    border.color: parent.activeFocus
-                                                   ? theme.accent
-                                                   : (theme.colors.border1 || theme.colors.hairline || theme.colors.selection)
+                                background: FieldBackground {
+                                    control: parent
                                     radius: height / 2
                                 }
                                 onActivated: settingsModel.setStylePreset(settingsPage.styleOptions[currentIndex].value)
@@ -258,15 +245,8 @@ Item {
                                 textRole: "label"
                                 valueRole: "value"
                                 currentIndex: shell.indexOfValue(settingsPage.appearanceOptions, settingsModel.appearance)
-                                Material.roundedScale: Material.FullScale
-                                background: Rectangle {
-                                    implicitWidth: 120
-                                    implicitHeight: parent.Material.textFieldHeight
-                                    color: theme.background
-                                    border.width: 1
-                                    border.color: parent.activeFocus
-                                                   ? theme.accent
-                                                   : (theme.colors.border1 || theme.colors.hairline || theme.colors.selection)
+                                background: FieldBackground {
+                                    control: parent
                                     radius: height / 2
                                 }
                                 onActivated: settingsModel.setAppearance(settingsPage.appearanceOptions[currentIndex].value)
@@ -414,15 +394,8 @@ Item {
                                     text: settingsModel.voiceSendTrigger
                                     maximumLength: 64
                                     placeholderText: qsTr("send")
-                                    Material.roundedScale: Corners.control
-                                    background: Rectangle {
-                                        implicitWidth: 120
-                                        implicitHeight: parent.Material.textFieldHeight
-                                        color: theme.background
-                                        border.width: 1
-                                        border.color: parent.activeFocus
-                                                       ? theme.accent
-                                                       : (theme.colors.border1 || theme.colors.hairline || theme.colors.selection)
+                                    background: FieldBackground {
+                                        control: parent
                                         radius: Corners.control
                                     }
                                     onEditingFinished: {
@@ -710,16 +683,10 @@ Item {
                                         const parsed = parseInt(text, 10);
                                         return isNaN(parsed) ? settingsModel.idleTimeoutSecs : parsed;
                                     }
-                                    Material.roundedScale: Material.FullScale
-                                    background: Rectangle {
-                                        implicitWidth: 120
-                                        implicitHeight: parent.Material.textFieldHeight
-                                        color: theme.background
-                                        border.width: 1
-                                        border.color: parent.activeFocus
-                                                       ? theme.accent
-                                                       : (theme.colors.border1 || theme.colors.hairline || theme.colors.selection)
+                                    background: FieldBackground {
+                                        control: parent
                                         radius: height / 2
+                                        implicitWidth: 140
                                     }
                                     onValueModified: settingsModel.setIdleTimeoutSecs(value)
                                 }
@@ -767,15 +734,8 @@ Item {
                                         textRole: "label"
                                         valueRole: "name"
                                         currentIndex: settingsPage.audioDeviceIndex(settingsModel.inputDevice)
-                                        Material.roundedScale: Material.FullScale
-                                        background: Rectangle {
-                                            implicitWidth: 120
-                                            implicitHeight: parent.Material.textFieldHeight
-                                            color: theme.background
-                                            border.width: 1
-                                            border.color: parent.activeFocus
-                                                           ? theme.accent
-                                                           : (theme.colors.border1 || theme.colors.hairline || theme.colors.selection)
+                                        background: FieldBackground {
+                                            control: parent
                                             radius: height / 2
                                         }
                                         onActivated: settingsModel.setInputDevice(model[currentIndex].name)
@@ -861,15 +821,8 @@ Item {
                                 textRole: "label"
                                 valueRole: "value"
                                 currentIndex: shell.indexOfValue(settingsPage.pillVisibilityOptions, settingsModel.pillVisibility)
-                                Material.roundedScale: Material.FullScale
-                                background: Rectangle {
-                                    implicitWidth: 120
-                                    implicitHeight: parent.Material.textFieldHeight
-                                    color: theme.background
-                                    border.width: 1
-                                    border.color: parent.activeFocus
-                                                   ? theme.accent
-                                                   : (theme.colors.border1 || theme.colors.hairline || theme.colors.selection)
+                                background: FieldBackground {
+                                    control: parent
                                     radius: height / 2
                                 }
                                 onActivated: settingsModel.setPillVisibility(settingsPage.pillVisibilityOptions[currentIndex].value)
@@ -908,15 +861,8 @@ Item {
                                 textRole: "label"
                                 valueRole: "value"
                                 currentIndex: shell.indexOfValue(settingsPage.pillPositionOptions, settingsModel.pillPosition)
-                                Material.roundedScale: Material.FullScale
-                                background: Rectangle {
-                                    implicitWidth: 120
-                                    implicitHeight: parent.Material.textFieldHeight
-                                    color: theme.background
-                                    border.width: 1
-                                    border.color: parent.activeFocus
-                                                   ? theme.accent
-                                                   : (theme.colors.border1 || theme.colors.hairline || theme.colors.selection)
+                                background: FieldBackground {
+                                    control: parent
                                     radius: height / 2
                                 }
                                 onActivated: settingsModel.setPillPosition(settingsPage.pillPositionOptions[currentIndex].value)
@@ -1031,15 +977,8 @@ Item {
                                 valueRole: "value"
                                 currentIndex: shell.indexOfValue(settingsPage.audioWhenDictatingOptions,
                                                                settingsModel.audioWhenDictating)
-                                Material.roundedScale: Material.FullScale
-                                background: Rectangle {
-                                    implicitWidth: 120
-                                    implicitHeight: parent.Material.textFieldHeight
-                                    color: theme.background
-                                    border.width: 1
-                                    border.color: parent.activeFocus
-                                                   ? theme.accent
-                                                   : (theme.colors.border1 || theme.colors.hairline || theme.colors.selection)
+                                background: FieldBackground {
+                                    control: parent
                                     radius: height / 2
                                 }
                                 onActivated: settingsModel.setAudioWhenDictating(

@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
 import ".."
+import "../components"
 
 Item {
     id: shortcutsPage
@@ -228,15 +229,8 @@ Item {
                                 maximumLength: 120
                                 enabled: !shortcutsModel.loading
                                 Accessible.name: qsTr("Trigger")
-                                Material.roundedScale: Corners.control
-                                background: Rectangle {
-                                    implicitWidth: 120
-                                    implicitHeight: parent.Material.textFieldHeight
-                                    color: theme.background
-                                    border.width: 1
-                                    border.color: parent.activeFocus
-                                                   ? theme.accent
-                                                   : (theme.colors.border1 || theme.colors.hairline || theme.colors.selection)
+                                background: FieldBackground {
+                                    control: parent
                                     radius: Corners.control
                                 }
                             }
@@ -257,15 +251,8 @@ Item {
                                 wrapMode: TextEdit.Wrap
                                 enabled: !shortcutsModel.loading
                                 Accessible.name: qsTr("Replacement")
-                                Material.roundedScale: Corners.row
-                                background: Rectangle {
-                                    implicitWidth: 120
-                                    implicitHeight: parent.Material.textFieldHeight
-                                    color: theme.background
-                                    border.width: 1
-                                    border.color: parent.activeFocus
-                                                   ? theme.accent
-                                                   : (theme.colors.border1 || theme.colors.hairline || theme.colors.selection)
+                                background: FieldBackground {
+                                    control: parent
                                     radius: Corners.row
                                 }
                                 Keys.onTabPressed: function(event) {
@@ -293,15 +280,8 @@ Item {
                                 maximumLength: 1000
                                 enabled: !shortcutsModel.loading
                                 Accessible.name: qsTr("Description (optional)")
-                                Material.roundedScale: Corners.control
-                                background: Rectangle {
-                                    implicitWidth: 120
-                                    implicitHeight: parent.Material.textFieldHeight
-                                    color: theme.background
-                                    border.width: 1
-                                    border.color: parent.activeFocus
-                                                   ? theme.accent
-                                                   : (theme.colors.border1 || theme.colors.hairline || theme.colors.selection)
+                                background: FieldBackground {
+                                    control: parent
                                     radius: Corners.control
                                 }
                                 onAccepted: shortcutsPage.submitForm()

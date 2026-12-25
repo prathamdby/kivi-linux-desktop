@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
 import ".."
+import "../components"
 
 Item {
     id: dictionaryPage
@@ -280,15 +281,8 @@ Item {
                                 placeholderText: qsTr("How Kivi should spell it")
                                 enabled: !dictionaryModel.loading
                                 Accessible.name: qsTr("Word or name")
-                                Material.roundedScale: Corners.control
-                                background: Rectangle {
-                                    implicitWidth: 120
-                                    implicitHeight: parent.Material.textFieldHeight
-                                    color: theme.background
-                                    border.width: 1
-                                    border.color: parent.activeFocus
-                                                   ? theme.accent
-                                                   : (theme.colors.border1 || theme.colors.hairline || theme.colors.selection)
+                                background: FieldBackground {
+                                    control: parent
                                     radius: Corners.control
                                 }
                             }
@@ -307,15 +301,8 @@ Item {
                                 placeholderText: qsTr("What it means or where it comes from")
                                 enabled: !dictionaryModel.loading
                                 Accessible.name: qsTr("Note (optional)")
-                                Material.roundedScale: Corners.control
-                                background: Rectangle {
-                                    implicitWidth: 120
-                                    implicitHeight: parent.Material.textFieldHeight
-                                    color: theme.background
-                                    border.width: 1
-                                    border.color: parent.activeFocus
-                                                   ? theme.accent
-                                                   : (theme.colors.border1 || theme.colors.hairline || theme.colors.selection)
+                                background: FieldBackground {
+                                    control: parent
                                     radius: Corners.control
                                 }
                             }
@@ -337,15 +324,8 @@ Item {
                                 valueRole: "value"
                                 enabled: !dictionaryModel.loading
                                 Accessible.name: qsTr("Category")
-                                Material.roundedScale: Material.FullScale
-                                background: Rectangle {
-                                    implicitWidth: 120
-                                    implicitHeight: parent.Material.textFieldHeight
-                                    color: theme.background
-                                    border.width: 1
-                                    border.color: parent.activeFocus
-                                                   ? theme.accent
-                                                   : (theme.colors.border1 || theme.colors.hairline || theme.colors.selection)
+                                background: FieldBackground {
+                                    control: parent
                                     radius: height / 2
                                 }
                             }
@@ -412,15 +392,8 @@ Item {
                                     placeholderText: qsTr("A misheard form")
                                     enabled: !dictionaryModel.loading
                                     Accessible.name: qsTr("A misheard form")
-                                    Material.roundedScale: Corners.control
-                                    background: Rectangle {
-                                        implicitWidth: 120
-                                        implicitHeight: parent.Material.textFieldHeight
-                                        color: theme.background
-                                        border.width: 1
-                                        border.color: parent.activeFocus
-                                                       ? theme.accent
-                                                       : (theme.colors.border1 || theme.colors.hairline || theme.colors.selection)
+                                    background: FieldBackground {
+                                        control: parent
                                         radius: Corners.control
                                     }
                                     onAccepted: dictionaryPage.editingId !== ""
