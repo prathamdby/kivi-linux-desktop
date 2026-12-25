@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QMargins>
+#include <QRect>
 #include <QSize>
 
 #include <memory>
@@ -19,6 +20,9 @@ public:
     // Puts the window on `screen`, at the top or bottom edge. The left margin
     // centres it; the other one is its distance from that edge.
     virtual void place(QScreen *screen, bool top, const QSize &size, const QMargins &margins) = 0;
+    // Drawn capsule in window coordinates. X11 clips to it when no compositor
+    // is blending the edges. Other desktops leave the window alone.
+    virtual void setCapsule(const QRect &, int) {}
 };
 
 // Null when this desktop has no way to show the pill.

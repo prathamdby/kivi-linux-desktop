@@ -4,6 +4,7 @@
 
 #include <QByteArray>
 #include <QGuiApplication>
+#include <QList>
 #include <QPointer>
 #include <QScreen>
 #include <QSocketNotifier>
@@ -34,21 +35,31 @@ bool gnomeSession() {
     return namesGnome(qgetenv("XDG_CURRENT_DESKTOP")) || namesGnome(qgetenv("XDG_SESSION_DESKTOP"));
 }
 
-void punchAndRaise(QWindow *window) {
+struct X11Window {
+    xcb_connection_t *connection = nullptr;
+    xcb_window_t id = 0;
+};
+
+X11Window x11Window(QWindow *window) {
     auto *app = qobject_cast<QGuiApplication *>(QCoreApplication::instance());
-    if (!app || !window)
-        return;
+    if (!app || !window || !window->winId())
+        return {};
     auto *x11 = app->nativeInterface<QNativeInterface::QX11Application>();
-    if (!x11 || !window->winId())
+    if (!x11)
+        return {};
+    return {x11->connection(), static_cast<xcb_window_t>(window->winId())};
+}
+
+void punchAndRaise(QWindow *window) {
+    const X11Window x11 = x11Window(window);
+    if (!x11.connection)
         return;
-    xcb_connection_t *connection = x11->connection();
-    const auto id = static_cast<xcb_window_t>(window->winId());
     // The shape Qt sets before map does not survive mapping, so clicks hit the pill.
-    xcb_shape_rectangles(connection, XCB_SHAPE_SO_SET, XCB_SHAPE_SK_INPUT, XCB_CLIP_ORDERING_UNSORTED, id, 0, 0,
-                         0, nullptr);
+    xcb_shape_rectangles(x11.connection, XCB_SHAPE_SO_SET, XCB_SHAPE_SK_INPUT, XCB_CLIP_ORDERING_UNSORTED, x11.id, 0,
+                         0, 0, nullptr);
     const uint32_t above = XCB_STACK_MODE_ABOVE;
-    xcb_configure_window(connection, id, XCB_CONFIG_WINDOW_STACK_MODE, &above);
-    xcb_flush(connection);
+    xcb_configure_window(x11.connection, x11.id, XCB_CONFIG_WINDOW_STACK_MODE, &above);
+    xcb_flush(x11.connection);
 }
 
 bool isTopmost(xcb_connection_t *connection, xcb_window_t root, xcb_window_t window) {
@@ -107,6 +118,109 @@ private:
     QSocketNotifier *m_notifier = nullptr;
 };
 
+int circleInset(int row, int height, int radius) {
+    if (radius <= 0 || row < 0 || row >= height)
+        return 0;
+    const int fromCap = row < radius ? radius - 1 - row : row - (height - radius);
+    if (fromCap < 0)
+        return 0;
+    const int remain = radius * radius - fromCap * fromCap;
+    if (remain <= 0)
+        return radius;
+    int span = 0;
+    while ((span + 1) * (span + 1) <= remain)
+        ++span;
+    return radius - span;
+}
+
+QList<xcb_rectangle_t> capsuleRows(const QRect &capsule, int radius) {
+    QList<xcb_rectangle_t> rows;
+    const int curve = qBound(0, radius, qMin(capsule.width(), capsule.height()) / 2);
+    rows.reserve(capsule.height());
+    for (int row = 0; row < capsule.height(); ++row) {
+        const int inset = circleInset(row, capsule.height(), curve);
+        const int width = capsule.width() - inset * 2;
+        if (width <= 0)
+            continue;
+        xcb_rectangle_t rect;
+        rect.x = int16_t(capsule.x() + inset);
+        rect.y = int16_t(capsule.y() + row);
+        rect.width = uint16_t(width);
+        rect.height = 1;
+        rows.append(rect);
+    }
+    return rows;
+}
+
+xcb_atom_t compositorAtom(xcb_connection_t *connection, xcb_window_t window) {
+    static xcb_atom_t cached = XCB_NONE;
+    static bool ready = false;
+    if (ready)
+        return cached;
+    xcb_query_tree_reply_t *tree = xcb_query_tree_reply(connection, xcb_query_tree(connection, window), nullptr);
+    if (!tree)
+        return XCB_NONE;
+    const xcb_window_t root = tree->root;
+    free(tree);
+    int screen = 0;
+    int index = 0;
+    for (auto it = xcb_setup_roots_iterator(xcb_get_setup(connection)); it.rem; xcb_screen_next(&it), ++index) {
+        if (it.data && it.data->root == root)
+            screen = index;
+    }
+    const QByteArray name = QByteArrayLiteral("_NET_WM_CM_S") + QByteArray::number(screen);
+    xcb_intern_atom_reply_t *atom =
+        xcb_intern_atom_reply(connection, xcb_intern_atom(connection, 0, uint16_t(name.size()), name.constData()),
+                              nullptr);
+    if (!atom)
+        return XCB_NONE;
+    cached = atom->atom;
+    ready = true;
+    free(atom);
+    return cached;
+}
+
+bool compositorRunning(xcb_connection_t *connection, xcb_window_t window) {
+    const xcb_atom_t atom = compositorAtom(connection, window);
+    if (!atom)
+        return false;
+    xcb_get_selection_owner_reply_t *owner =
+        xcb_get_selection_owner_reply(connection, xcb_get_selection_owner(connection, atom), nullptr);
+    if (!owner)
+        return false;
+    const bool running = owner->owner != XCB_NONE;
+    free(owner);
+    return running;
+}
+
+void clearInput(xcb_connection_t *connection, xcb_window_t id) {
+    xcb_shape_rectangles(connection, XCB_SHAPE_SO_SET, XCB_SHAPE_SK_INPUT, XCB_CLIP_ORDERING_UNSORTED, id, 0, 0, 0,
+                         nullptr);
+}
+
+// Without a compositor, clear pixels in the window paint black. The bounding
+// shape has to follow the capsule. A compositor blends the edges itself.
+void clipWindow(QWindow *window, const QRect &rect, int radius, bool compositor) {
+    const X11Window x11 = x11Window(window);
+    if (!x11.connection || rect.isEmpty())
+        return;
+    if (compositor) {
+        xcb_shape_mask(x11.connection, XCB_SHAPE_SO_SET, XCB_SHAPE_SK_BOUNDING, x11.id, 0, 0, XCB_NONE);
+    } else {
+        const qreal scale = window->devicePixelRatio();
+        const QRect device(qRound(rect.x() * scale), qRound(rect.y() * scale), qRound(rect.width() * scale),
+                           qRound(rect.height() * scale));
+        const QList<xcb_rectangle_t> rows = capsuleRows(device, qRound(radius * scale));
+        if (rows.isEmpty())
+            xcb_shape_mask(x11.connection, XCB_SHAPE_SO_SET, XCB_SHAPE_SK_BOUNDING, x11.id, 0, 0, XCB_NONE);
+        else
+            xcb_shape_rectangles(x11.connection, XCB_SHAPE_SO_SET, XCB_SHAPE_SK_BOUNDING, XCB_CLIP_ORDERING_UNSORTED,
+                                 x11.id, 0, 0, uint32_t(rows.size()), rows.constData());
+    }
+    clearInput(x11.connection, x11.id);
+    xcb_flush(x11.connection);
+}
+
 class X11PillSurface : public PillSurface {
 public:
     bool attach(QWindow *window) override {
@@ -125,21 +239,56 @@ public:
         m_window->setScreen(screen);
         m_window->resize(size);
         const QRect area = screen->geometry();
-        const int y = top ? area.y() + margins.top()
-                          : area.y() + area.height() - margins.bottom() - size.height();
+        const int y = top ? area.y() + margins.top() : area.y() + area.height() - margins.bottom() - size.height();
         m_window->setPosition(area.x() + margins.left(), y);
         if (m_window->isVisible())
             m_window->hide();
         m_window->show();
         punchAndRaise(m_window);
-        QTimer::singleShot(0, m_window, [window = m_window] {
-            if (window)
-                punchAndRaise(window);
+        apply(true);
+        QTimer::singleShot(0, m_window, [this, window = m_window] {
+            if (!window)
+                return;
+            punchAndRaise(window);
+            apply(true);
         });
     }
 
+    void setCapsule(const QRect &rect, int radius) override {
+        if (m_hasCapsule && rect == m_rect && radius == m_radius)
+            return;
+        m_rect = rect;
+        m_radius = radius;
+        m_hasCapsule = true;
+        apply(false);
+    }
+
 private:
+    void apply(bool mappedAgain) {
+        if (!m_hasCapsule || !m_window || !m_window->winId() || m_rect.isEmpty())
+            return;
+        const X11Window x11 = x11Window(m_window);
+        if (!x11.connection)
+            return;
+        const bool compositor = compositorRunning(x11.connection, x11.id);
+        if (!mappedAgain && m_applied && m_appliedRect == m_rect && m_appliedRadius == m_radius
+            && m_compositor == compositor)
+            return;
+        clipWindow(m_window, m_rect, m_radius, compositor);
+        m_appliedRect = m_rect;
+        m_appliedRadius = m_radius;
+        m_compositor = compositor;
+        m_applied = true;
+    }
+
     QPointer<QWindow> m_window;
+    QRect m_rect;
+    QRect m_appliedRect;
+    int m_radius = 0;
+    int m_appliedRadius = 0;
+    bool m_hasCapsule = false;
+    bool m_applied = false;
+    bool m_compositor = false;
 };
 
 class LayerPillSurface : public PillSurface {

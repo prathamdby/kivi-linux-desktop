@@ -9,6 +9,7 @@
 
 #include <QQmlContext>
 #include <QQmlEngine>
+#include <QQuickItem>
 #include <QQuickView>
 #include <QTextStream>
 #include <QTimer>
@@ -41,6 +42,28 @@ void applyLayout(QQmlContext &context, PillPlacement &placement) {
 
 std::unique_ptr<Theme> makePillTheme(const QString &directory, kivi::desktop::Compositor &compositor, QObject *parent) {
     return std::make_unique<Theme>(directory, &compositor, parent);
+}
+
+void followCapsule(QQuickWindow &window, kivi::desktop::PillSurface &surface) {
+    QQuickItem *root = window.contentItem();
+    if (!root)
+        return;
+    // The body is sized by restW/restH or takeW/takeH, so its geometry is the capsule.
+    QQuickItem *capsule = root->findChild<QQuickItem *>(QStringLiteral("capsule"));
+    if (!capsule)
+        return;
+    auto push = [&surface, capsule] {
+        if (capsule->width() <= 0 || capsule->height() <= 0)
+            return;
+        const QPointF topLeft = capsule->mapToScene(QPointF(0, 0));
+        const QRect rect(qRound(topLeft.x()), qRound(topLeft.y()), qRound(capsule->width()), qRound(capsule->height()));
+        surface.setCapsule(rect, qRound(capsule->property("radius").toReal()));
+    };
+    push();
+    QObject::connect(capsule, &QQuickItem::widthChanged, &window, push);
+    QObject::connect(capsule, &QQuickItem::heightChanged, &window, push);
+    QObject::connect(capsule, &QQuickItem::xChanged, &window, push);
+    QObject::connect(capsule, &QQuickItem::yChanged, &window, push);
 }
 
 int runPill(QGuiApplication &app) {
@@ -89,6 +112,7 @@ int runPill(QGuiApplication &app) {
 
     PillPlacement placement(&view, *surface, *compositor);
     applyLayout(*view.rootContext(), placement);
+    followCapsule(view, *surface);
     QObject::connect(&client, &kivi::ipc::Client::event, &view,
                      [&](const QString &topic, const QJsonObject &) {
                          if (topic == QLatin1String("state"))

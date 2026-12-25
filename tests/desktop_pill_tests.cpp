@@ -18,8 +18,12 @@
 #include <QJsonObject>
 #include <QLockFile>
 #include <QPainter>
+#include <QFileSystemWatcher>
 #include <QProcess>
 #include <QProcessEnvironment>
+#include <QQmlComponent>
+#include <QQuickView>
+#include <QQuickWindow>
 #include <QRasterWindow>
 #include <QSaveFile>
 #include <QScreen>
@@ -37,6 +41,7 @@
 #include <xcb/xcb.h>
 #include <xcb/xtest.h>
 
+#include <cstring>
 #include <cstdlib>
 #include <memory>
 
@@ -216,6 +221,95 @@ int runX11Pill(int argc, char **argv) {
                                                    {QStringLiteral("platform"), app.platformName()}})
                                 .toJson());
     });
+    return app.exec();
+}
+
+const char kCapsuleQml[] = R"(
+import QtQuick
+Item {
+    id: root
+    property bool talking: false
+    property bool shown: false
+    property real uiScale: 1.3
+    readonly property real restW: 39 * uiScale
+    readonly property real restH: 15 * uiScale
+    readonly property real takeW: 57 * uiScale
+    readonly property real takeH: 18 * uiScale
+    opacity: shown ? 1 : 0
+    Rectangle {
+        objectName: "capsule"
+        anchors.centerIn: parent
+        width: root.talking ? root.takeW : root.restW
+        height: root.talking ? root.takeH : root.restH
+        radius: height / 2
+        color: "#0C0E0D"
+        border.width: 1
+        border.color: "#2B2E28"
+    }
+}
+)";
+
+int runX11Capsule(int argc, char **argv) {
+    QGuiApplication app(argc, argv);
+    const QString statusPath = QString::fromLocal8Bit(argv[2]);
+    const QString commandPath = QString::fromLocal8Bit(argv[3]);
+    auto surface = kivi::desktop::makePillSurface();
+    QQuickView view;
+    view.setColor(Qt::transparent);
+    view.setResizeMode(QQuickView::SizeRootObjectToView);
+    QQmlComponent component(view.engine());
+    component.setData(kCapsuleQml, QUrl());
+    QObject *root = component.create();
+    if (!surface || !root || component.isError()) {
+        writeFile(statusPath, QJsonDocument(QJsonObject{{QStringLiteral("error"), component.errorString()}}).toJson());
+        return 2;
+    }
+    view.setContent(QUrl(), &component, root);
+    QScreen *screen = QGuiApplication::primaryScreen();
+    if (!screen || !surface->attach(&view)) {
+        writeFile(statusPath, QJsonDocument(QJsonObject{{QStringLiteral("error"), QStringLiteral("no surface")}}).toJson());
+        return 2;
+    }
+    const QSize size = KiviPill::windowSize(1.3);
+    surface->place(screen, true, size, KiviPill::layerMargins(1.3, true, screen->geometry().width()));
+    kivi::ui::followCapsule(view, *surface);
+
+    int frames = 0;
+    auto publish = [&] {
+        writeFile(statusPath, QJsonDocument(QJsonObject{{QStringLiteral("frames"), frames},
+                                                         {QStringLiteral("id"), static_cast<qint64>(view.winId())},
+                                                         {QStringLiteral("x"), view.x()},
+                                                         {QStringLiteral("y"), view.y()},
+                                                         {QStringLiteral("w"), view.width()},
+                                                         {QStringLiteral("h"), view.height()},
+                                                         {QStringLiteral("shown"), root->property("shown").toBool()},
+                                                         {QStringLiteral("talking"), root->property("talking").toBool()}})
+                                     .toJson());
+    };
+    QObject::connect(&view, &QQuickWindow::afterRendering, &view, [&] {
+        ++frames;
+        publish();
+    }, Qt::QueuedConnection);
+    auto apply = [&] {
+        const QByteArray command = readFile(commandPath).trimmed();
+        if (command == "show")
+            root->setProperty("shown", true);
+        else if (command == "hide")
+            root->setProperty("shown", false);
+        else if (command == "take")
+            root->setProperty("talking", true);
+        else if (command == "rest")
+            root->setProperty("talking", false);
+        publish();
+    };
+    QFileSystemWatcher watcher;
+    if (QFile::exists(commandPath))
+        watcher.addPath(commandPath);
+    QObject::connect(&watcher, &QFileSystemWatcher::fileChanged, &view, [&](const QString &path) {
+        watcher.addPath(path);
+        apply();
+    });
+    apply();
     return app.exec();
 }
 
@@ -590,6 +684,29 @@ void restack(xcb_connection_t *connection, xcb_window_t window, uint32_t mode) {
     xcb_flush(connection);
 }
 
+QImage grabRoot(xcb_connection_t *connection, xcb_window_t root) {
+    xcb_get_geometry_reply_t *geo = xcb_get_geometry_reply(connection, xcb_get_geometry(connection, root), nullptr);
+    if (!geo)
+        return {};
+    const int width = geo->width;
+    const int height = geo->height;
+    const int depth = geo->depth;
+    free(geo);
+    xcb_get_image_reply_t *reply = xcb_get_image_reply(
+        connection, xcb_get_image(connection, XCB_IMAGE_FORMAT_Z_PIXMAP, root, 0, 0, width, height, ~0), nullptr);
+    if (!reply)
+        return {};
+    const uint8_t *data = xcb_get_image_data(reply);
+    const int length = xcb_get_image_data_length(reply);
+    QImage image;
+    if (depth == 24 && length >= width * height * 4) {
+        image = QImage(width, height, QImage::Format_RGB32);
+        memcpy(image.bits(), data, size_t(width) * size_t(height) * 4);
+    }
+    free(reply);
+    return image;
+}
+
 int inputRectangles(xcb_connection_t *connection, xcb_window_t window) {
     xcb_shape_get_rectangles_reply_t *reply = xcb_shape_get_rectangles_reply(
         connection, xcb_shape_get_rectangles(connection, window, XCB_SHAPE_SK_INPUT), nullptr);
@@ -853,6 +970,166 @@ private slots:
         xcb_disconnect(connection);
     }
 
+    void x11PillCornerShowsTheWindowBehind() {
+        requireTool(missingTool({QStringLiteral("Xvfb"), QStringLiteral("openbox")}));
+        X11Session session;
+        QVERIFY2(session.start(), qPrintable(session.error));
+        xcb_connection_t *connection = connectDisplay(session.display);
+        QVERIFY2(!xcb_connection_has_error(connection), "Xvfb connection");
+        const xcb_window_t root = rootWindow(connection);
+        QVERIFY(root);
+
+        const QString targetFile = session.dir.filePath(QStringLiteral("cover.json"));
+        HeldProcess target;
+        target.process().setProcessEnvironment(session.helperEnv());
+        target.process().setStandardErrorFile(session.dir.filePath(QStringLiteral("target.err")));
+        target.process().start(QCoreApplication::applicationFilePath(),
+                               {QStringLiteral("--x11-target"), targetFile, QStringLiteral("fullscreen")});
+        QTRY_VERIFY_WITH_TIMEOUT(readJson(targetFile).value(QStringLiteral("id")).toInteger() > 0, 8000);
+
+        const QString pillFile = session.dir.filePath(QStringLiteral("capsule.json"));
+        const QString commandPath = session.dir.filePath(QStringLiteral("capsule.cmd"));
+        writeFile(commandPath, "show");
+        HeldProcess pill;
+        startCapsule(session, pill, pillFile, commandPath);
+        QTRY_VERIFY_WITH_TIMEOUT(readJson(pillFile).value(QStringLiteral("frames")).toInt() >= 1, 8000);
+        const QJsonObject placed = readJson(pillFile);
+        QVERIFY2(!placed.contains(QStringLiteral("error")),
+                 qPrintable(placed.value(QStringLiteral("error")).toString()));
+        const int x = placed.value(QStringLiteral("x")).toInt();
+        const int y = placed.value(QStringLiteral("y")).toInt();
+        const int cx = x + placed.value(QStringLiteral("w")).toInt() / 2;
+        const int cy = y + placed.value(QStringLiteral("h")).toInt() / 2;
+
+        QString detail;
+        auto cornerShowsBehind = [&] {
+            const QImage shot = grabRoot(connection, root);
+            if (shot.isNull() || !shot.rect().contains(x, y) || !shot.rect().contains(cx, cy)) {
+                detail = QStringLiteral("no grab");
+                return false;
+            }
+            const QColor behind = shot.pixelColor(8, 8);
+            const QColor corner = shot.pixelColor(x, y);
+            const QColor body = shot.pixelColor(cx, cy);
+            detail = QStringLiteral("corner %1 behind %2 body %3 at %4,%5")
+                         .arg(corner.name(), behind.name(), body.name())
+                         .arg(x)
+                         .arg(y);
+            return nearColor(behind, kCoverColor) && nearColor(corner, behind) && nearColor(body, kPillColor);
+        };
+        QTRY_VERIFY2_WITH_TIMEOUT(cornerShowsBehind(), qPrintable(detail), 3000);
+        xcb_disconnect(connection);
+    }
+
+    void startCapsule(X11Session &session, HeldProcess &pill, const QString &statusPath, const QString &commandPath) {
+        QProcessEnvironment env = session.helperEnv();
+        env.insert(QStringLiteral("QT_QUICK_BACKEND"), QStringLiteral("software"));
+        pill.process().setProcessEnvironment(env);
+        pill.process().setStandardErrorFile(session.dir.filePath(QStringLiteral("capsule.err")));
+        pill.process().start(QCoreApplication::applicationFilePath(),
+                             {QStringLiteral("--x11-capsule"), statusPath, commandPath});
+    }
+
+    void x11PillTakeGrowsPastTheRestingCapsule() {
+        requireTool(missingTool({QStringLiteral("Xvfb"), QStringLiteral("openbox")}));
+        X11Session session;
+        QVERIFY2(session.start(), qPrintable(session.error));
+        xcb_connection_t *connection = connectDisplay(session.display);
+        QVERIFY2(!xcb_connection_has_error(connection), "Xvfb connection");
+        const xcb_window_t root = rootWindow(connection);
+        const QString statusPath = session.dir.filePath(QStringLiteral("capsule.json"));
+        const QString commandPath = session.dir.filePath(QStringLiteral("capsule.cmd"));
+        writeFile(commandPath, "show");
+        HeldProcess pill;
+        startCapsule(session, pill, statusPath, commandPath);
+
+        const QString targetFile = session.dir.filePath(QStringLiteral("cover.json"));
+        HeldProcess target;
+        target.process().setProcessEnvironment(session.helperEnv());
+        target.process().start(QCoreApplication::applicationFilePath(),
+                               {QStringLiteral("--x11-target"), targetFile, QStringLiteral("fullscreen")});
+        QTRY_VERIFY_WITH_TIMEOUT(readJson(targetFile).value(QStringLiteral("id")).toInteger() > 0, 8000);
+        QTRY_VERIFY_WITH_TIMEOUT(readJson(statusPath).value(QStringLiteral("frames")).toInt() >= 1, 8000);
+        const QJsonObject placed = readJson(statusPath);
+        QVERIFY2(!placed.contains(QStringLiteral("error")),
+                 qPrintable(placed.value(QStringLiteral("error")).toString()
+                            + QString::fromUtf8(readFile(session.dir.filePath(QStringLiteral("capsule.err"))))));
+        const int x = placed.value(QStringLiteral("x")).toInt();
+        const int y = placed.value(QStringLiteral("y")).toInt();
+        const int mid = y + placed.value(QStringLiteral("h")).toInt() / 2;
+        const int outsideRest = x + 10;
+
+        QString detail;
+        auto restClipped = [&] {
+            const QImage shot = grabRoot(connection, root);
+            if (shot.isNull() || !shot.rect().contains(outsideRest, mid)) {
+                detail = QStringLiteral("no grab");
+                return false;
+            }
+            const QColor corner = shot.pixelColor(x, y);
+            const QColor body = shot.pixelColor(x + placed.value(QStringLiteral("w")).toInt() / 2, mid);
+            const QColor wing = shot.pixelColor(outsideRest, mid);
+            detail = QStringLiteral("corner %1 body %2 wing %3").arg(corner.name(), body.name(), wing.name());
+            return nearColor(corner, kCoverColor) && nearColor(body, kPillColor) && nearColor(wing, kCoverColor);
+        };
+        QTRY_VERIFY2_WITH_TIMEOUT(restClipped(), qPrintable(detail), 3000);
+        writeFile(commandPath, "take");
+        auto takeVisible = [&] {
+            const QImage shot = grabRoot(connection, root);
+            if (shot.isNull() || !shot.rect().contains(outsideRest, mid))
+                return false;
+            const QColor wing = shot.pixelColor(outsideRest, mid);
+            detail = QStringLiteral("take wing %1").arg(wing.name());
+            return nearColor(wing, kPillColor);
+        };
+        QTRY_VERIFY2_WITH_TIMEOUT(takeVisible(), qPrintable(detail), 3000);
+        const auto pillId = static_cast<xcb_window_t>(readJson(statusPath).value(QStringLiteral("id")).toInteger());
+        QCOMPARE(inputRectangles(connection, pillId), 0);
+        xcb_disconnect(connection);
+    }
+
+    void x11PillHiddenThenShownAppears() {
+        requireTool(missingTool({QStringLiteral("Xvfb"), QStringLiteral("openbox")}));
+        X11Session session;
+        QVERIFY2(session.start(), qPrintable(session.error));
+        xcb_connection_t *connection = connectDisplay(session.display);
+        QVERIFY2(!xcb_connection_has_error(connection), "Xvfb connection");
+        const xcb_window_t root = rootWindow(connection);
+        const QString statusPath = session.dir.filePath(QStringLiteral("capsule.json"));
+        const QString commandPath = session.dir.filePath(QStringLiteral("capsule.cmd"));
+        writeFile(commandPath, "hide");
+        HeldProcess pill;
+        startCapsule(session, pill, statusPath, commandPath);
+
+        const QString targetFile = session.dir.filePath(QStringLiteral("cover.json"));
+        HeldProcess target;
+        target.process().setProcessEnvironment(session.helperEnv());
+        target.process().start(QCoreApplication::applicationFilePath(),
+                               {QStringLiteral("--x11-target"), targetFile, QStringLiteral("fullscreen")});
+        QTRY_VERIFY_WITH_TIMEOUT(readJson(targetFile).value(QStringLiteral("id")).toInteger() > 0, 8000);
+        QTRY_VERIFY_WITH_TIMEOUT(readJson(statusPath).value(QStringLiteral("frames")).toInt() >= 1, 8000);
+        const QJsonObject placed = readJson(statusPath);
+        QVERIFY2(!placed.contains(QStringLiteral("error")),
+                 qPrintable(placed.value(QStringLiteral("error")).toString()
+                            + QString::fromUtf8(readFile(session.dir.filePath(QStringLiteral("capsule.err"))))));
+        const int x = placed.value(QStringLiteral("x")).toInt() + placed.value(QStringLiteral("w")).toInt() / 2;
+        const int y = placed.value(QStringLiteral("y")).toInt() + placed.value(QStringLiteral("h")).toInt() / 2;
+        writeFile(commandPath, "show");
+        QString detail;
+        auto appeared = [&] {
+            const QImage shot = grabRoot(connection, root);
+            if (shot.isNull() || !shot.rect().contains(x, y)) {
+                detail = QStringLiteral("no grab");
+                return false;
+            }
+            const QColor body = shot.pixelColor(x, y);
+            detail = QStringLiteral("body %1").arg(body.name());
+            return nearColor(body, kPillColor);
+        };
+        QTRY_VERIFY2_WITH_TIMEOUT(appeared(), qPrintable(detail), 3000);
+        xcb_disconnect(connection);
+    }
+
     void swayPillUsesLayerShellAndKeepsFocus() {
         requireTool(missingTool({QStringLiteral("sway"), QStringLiteral("swaymsg")}));
         SwaySession session;
@@ -1085,6 +1362,8 @@ int main(int argc, char **argv) {
         return runX11Target(argc, argv);
     if (argc >= 3 && qstrcmp(argv[1], "--x11-pill") == 0)
         return runX11Pill(argc, argv);
+    if (argc >= 4 && qstrcmp(argv[1], "--x11-capsule") == 0)
+        return runX11Capsule(argc, argv);
     if (argc >= 3 && qstrcmp(argv[1], "--wayland-target") == 0)
         return runWaylandTarget(argc, argv);
     if (argc >= 3 && qstrcmp(argv[1], "--wayland-pill") == 0)

@@ -14,6 +14,8 @@
 
 #include <memory>
 
+class QQuickWindow;
+
 namespace kivi::ui {
 
 // The screen the compositor names, or the primary screen when it names none.
@@ -86,6 +88,9 @@ inline bool takePillLock(QLockFile &lock) {
 
 class Theme;
 std::unique_ptr<Theme> makePillTheme(const QString &directory, kivi::desktop::Compositor &compositor, QObject *parent);
+
+// Watches the pill's capsule item and tells the surface when its geometry changes.
+void followCapsule(QQuickWindow &window, kivi::desktop::PillSurface &surface);
 
 int runPill(QGuiApplication &app);
 

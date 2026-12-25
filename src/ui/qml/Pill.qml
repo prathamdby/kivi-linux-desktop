@@ -108,6 +108,7 @@ Item {
 
     Rectangle {
         id: body
+        objectName: "capsule"
         anchors.centerIn: parent
         width: pill.talking ? pill.takeW : pill.restW
         height: pill.talking ? pill.takeH : pill.restH
