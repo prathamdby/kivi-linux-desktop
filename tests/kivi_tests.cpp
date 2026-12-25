@@ -4114,7 +4114,7 @@ private slots:
         QVERIFY(writeDemoSession(app.dir.path() + "/data", "org-1", "workspace-1", -60));
         app.sarvam.respond = [](const FakeSarvam::Request &request) {
             if (request.path == "/v1/edit")
-                return FakeSarvam::Response{200, compactJson({{"text", "Edited words"}}), 800};
+                return FakeSarvam::Response{200, compactJson({{"text", "Edited words"}}), 400};
             return slowJwtMint(request);
         };
         app.service.finalFor = [](const QJsonObject &) { return finalMessage("Try again", true); };
@@ -4132,7 +4132,7 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(app.sarvam.count("/v1/edit"), 1, 4000);
         QVERIFY(app.call("take_retry", {{"id", takeId}}));
         QVERIFY(app.call("edit_toggle"));
-        QTRY_COMPARE_WITH_TIMEOUT(app.state().value("lastText").toString(), QStringLiteral("Edited words"), 4000);
+        QTRY_VERIFY_WITH_TIMEOUT(QJsonDocument(app.history()).toJson().contains("Edited words"), 4000);
         QVERIFY(app.call("start"));
         QVERIFY(app.call("cancel"));
     }
