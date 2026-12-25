@@ -43,6 +43,9 @@ public:
     virtual quint64 requests() const = 0;
     virtual std::optional<QString> text() = 0;
     virtual void setWatched(bool on) = 0;
+    // Listens for another app's next copy from now on. The result serves events
+    // until that copy is made or the time is up, and says which.
+    virtual std::function<bool(int timeoutMs)> nextCopy();
 
 signals:
     void copied();                        // another app set the clipboard

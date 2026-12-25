@@ -233,17 +233,10 @@ CopyProbe Paster::copySelection(const FocusedWindow &window, bool allowTerminal,
         return probe;
 
     const ClipboardContent previous = m_clipboard.save();
-    bool changed = false;
-    const auto connection = QObject::connect(&m_clipboard, &Clipboard::copied, [&] { changed = true; });
-    serveNow();
-    changed = false;
-    if (!m_keys.copy(*current, terminal)) {
-        QObject::disconnect(connection);
+    const auto copiedWithin = m_clipboard.nextCopy();
+    if (!m_keys.copy(*current, terminal))
         return probe;
-    }
-    const bool copied = waitUntil([&] { return changed; }, timeoutMs);
-    QObject::disconnect(connection);
-    if (!copied) {
+    if (!copiedWithin(timeoutMs)) {
         probe.outcome = CopyProbe::Nothing;
         return probe;
     }

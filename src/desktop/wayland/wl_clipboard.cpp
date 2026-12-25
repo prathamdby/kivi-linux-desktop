@@ -1,0 +1,183 @@
+#include "desktop/wayland/wl_clipboard.h"
+
+#include "desktop/loop.h"
+
+#include <QCoreApplication>
+#include <QElapsedTimer>
+#include <QProcess>
+#include <QStringList>
+
+namespace kivi::desktop {
+
+namespace {
+
+constexpr int kListMs = 700;
+constexpr int kReadMs = 900;
+constexpr int kWriteMs = 1200;
+constexpr int kPollMs = 40;
+constexpr int kStopMs = 200;
+
+bool isPlainText(const QString &mime) {
+    return mime.startsWith(QLatin1String("text/plain")) || mime == QLatin1String("UTF8_STRING")
+           || mime == QLatin1String("STRING") || mime == QLatin1String("TEXT");
+}
+
+// wl-copy offers one type, so the richest one stands for the content.
+const Format &preferred(const Formats &formats) {
+    for (const char *mime : {"image/png", "image/jpeg", "image/webp", "text/html", "text/plain;charset=utf-8",
+                             "UTF8_STRING", "text/plain"}) {
+        for (const Format &format : formats) {
+            if (format.mime.compare(QLatin1String(mime), Qt::CaseInsensitive) == 0)
+                return format;
+        }
+    }
+    return formats.constFirst();
+}
+
+std::optional<QByteArray> paste(const QStringList &more, int timeoutMs) {
+    return run(QStringLiteral("wl-paste"), QStringList{QStringLiteral("--no-newline")} + more, timeoutMs);
+}
+
+class WlClipboard : public Clipboard {
+public:
+    ~WlClipboard() override { stopWatching(); }
+
+    ClipboardContent save() override {
+        ClipboardContent content;
+        const std::optional<QByteArray> listed =
+            run(QStringLiteral("wl-paste"), {QStringLiteral("--list-types")}, kListMs);
+        QStringList types;
+        for (const QByteArray &line : listed.value_or(QByteArray()).split('\n')) {
+            const QString mime = QString::fromUtf8(line).trimmed();
+            if (!mime.isEmpty() && !types.contains(mime))
+                types.append(mime);
+        }
+        if (types.isEmpty()) {
+            // wl-paste fails on an empty clipboard, and then there is nothing to put back.
+            if (const auto text = paste({}, kReadMs))
+                content.formats.append({QStringLiteral("text/plain;charset=utf-8"), *text});
+            content.complete = true;
+            return content;
+        }
+        content.complete = true;
+        qsizetype total = 0;
+        for (const QString &mime : std::as_const(types)) {
+            const auto data = paste({QStringLiteral("--type"), mime}, kReadMs);
+            if (!data || data->size() > kMaxFormatBytes || total + data->size() > kMaxClipboardBytes) {
+                content.complete = false;
+                break;
+            }
+            total += data->size();
+            content.formats.append({mime, *data});
+        }
+        return content;
+    }
+
+    bool own(const Formats &formats) override {
+        if (formats.isEmpty())
+            return clear();
+        const Format &format = preferred(formats);
+        QStringList arguments;
+        // Left to itself wl-copy offers every name plain text goes by.
+        if (!isPlainText(format.mime))
+            arguments = {QStringLiteral("--type"), format.mime};
+        m_owned = format;
+        return run(QStringLiteral("wl-copy"), arguments, kWriteMs, format.data).has_value();
+    }
+
+    bool clear() override {
+        m_owned.reset();
+        return run(QStringLiteral("wl-copy"), {QStringLiteral("--clear")}, kWriteMs).has_value();
+    }
+
+    // No word comes when someone else copies, so the content is compared.
+    bool owns() override {
+        if (!m_owned)
+            return false;
+        QStringList type;
+        if (!isPlainText(m_owned->mime))
+            type = {QStringLiteral("--type"), m_owned->mime};
+        const auto current = paste(type, kReadMs);
+        return current && *current == m_owned->data;
+    }
+
+    bool reportsRequests() const override { return false; }
+    quint64 requests() const override { return 0; }
+
+    std::optional<QString> text() override {
+        const auto data = paste({}, kReadMs);
+        if (!data)
+            return std::nullopt;
+        return QString::fromUtf8(*data);
+    }
+
+    std::function<bool(int)> nextCopy() override {
+        const QString before = text().value_or(QString());
+        return [this, before](int timeoutMs) {
+            QElapsedTimer clock;
+            clock.start();
+            while (clock.elapsed() < timeoutMs) {
+                serveFor(kPollMs);
+                const QString now = text().value_or(QString());
+                if (!now.isEmpty() && now != before)
+                    return true;
+            }
+            return false;
+        };
+    }
+
+    void setWatched(bool on) override {
+        if (!on) {
+            stopWatching();
+            return;
+        }
+        if (m_watcher)
+            return;
+        m_watcher = std::make_unique<QProcess>();
+        connect(m_watcher.get(), &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+            if (error == QProcess::FailedToStart)
+                watchEnded(QT_TRANSLATE_NOOP(
+                    "Desktop", "Clipboard capture could not start. Install wl-clipboard to capture copies."));
+        });
+        connect(m_watcher.get(), &QProcess::finished, this, [this] {
+            watchEnded(QT_TRANSLATE_NOOP("Desktop", "Clipboard capture stopped. Turn it off and on to retry."));
+        });
+        m_watcher->start(QStringLiteral("wl-paste"),
+                         {QStringLiteral("--type"), QStringLiteral("text"), QStringLiteral("--watch"),
+                          QStringLiteral("timeout"), QStringLiteral("2s"), QCoreApplication::applicationFilePath(),
+                          QStringLiteral("--clipboard-capture")});
+    }
+
+private:
+    void watchEnded(const char *why) {
+        if (!m_watcher)
+            return;
+        m_watcher.release()->deleteLater();
+        Message message;
+        message.source = why;
+        emit watchFailed(message);
+    }
+
+    void stopWatching() {
+        if (!m_watcher)
+            return;
+        m_watcher->disconnect(this);
+        m_watcher->terminate();
+        if (!m_watcher->waitForFinished(kStopMs)) {
+            m_watcher->kill();
+            m_watcher->waitForFinished(kStopMs);
+        }
+        m_watcher.reset();
+    }
+
+    std::optional<Format> m_owned;
+    std::unique_ptr<QProcess> m_watcher;
+};
+
+} // namespace
+
+std::unique_ptr<Clipboard> makeWlClipboard() {
+    return std::make_unique<WlClipboard>();
+}
+
+} // namespace kivi::desktop
