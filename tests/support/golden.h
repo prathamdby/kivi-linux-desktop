@@ -60,7 +60,7 @@ inline QJsonObject profileFiles(const QString &root) {
             }
             if (Kivi::SecureStore::isEncrypted(raw)) {
                 QByteArray plain;
-                if (!Kivi::SecureStore::decrypt(raw, Kivi::SecureStore::dataKey(QStringLiteral("clipboard")), &plain)) {
+                if (!Kivi::SecureStore::decrypt(raw, Kivi::SecureStore::storedKeys(QStringLiteral("clipboard")).value(0), &plain)) {
                     files.insert(name, QStringLiteral("<unreadable>"));
                     continue;
                 }

@@ -77,12 +77,20 @@ private:
 
     void load();
     bool save();
+    // The plain text of the stored file, with whichever of this installation's
+    // keys opens it.
+    bool open(const QByteArray &sealed, QByteArray *plain);
 
     QString m_path;
     QString m_owner;
     bool m_ownerAssigned = false;
     bool m_enabled = true;
     bool m_incognito = false;
+    // The key that opened the stored file or that it was written with.
+    QByteArray m_key;
+    // The stored file could not be opened, so what it holds is not in m_entries
+    // and it must not be replaced.
+    bool m_unread = false;
     QString m_persistenceError;
     QList<Entry> m_entries;
 };

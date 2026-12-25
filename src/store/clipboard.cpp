@@ -73,6 +73,19 @@ QStringList ClipboardHistory::validSources() {
     return {QStringLiteral("kivi"), QStringLiteral("general")};
 }
 
+bool ClipboardHistory::open(const QByteArray &sealed, QByteArray *plain) {
+    if (!m_key.isEmpty() && Kivi::SecureStore::decrypt(sealed, m_key, plain))
+        return true;
+    const QList<QByteArray> keys = Kivi::SecureStore::storedKeys(QStringLiteral("clipboard"));
+    for (const QByteArray &key : keys) {
+        if (Kivi::SecureStore::decrypt(sealed, key, plain)) {
+            m_key = key;
+            return true;
+        }
+    }
+    return false;
+}
+
 void ClipboardHistory::setOwner(const QString &userId) {
     if (m_ownerAssigned && m_owner == userId)
         return;
@@ -175,6 +188,13 @@ bool ClipboardHistory::purgeOwnerBefore(const QString &owner, const QDateTime &b
         return false;
     if (m_path.isEmpty())
         return true;
+    // What has not reached the file yet is put there first, or reading the file
+    // again below would lose it.
+    if (m_unread && m_ownerAssigned && m_owner == owner && !save()) {
+        m_entries.removeIf([&](const Entry &entry) { return entry.createdAt < beforeUtc.toUTC(); });
+        emit changed();
+        return false;
+    }
     QFile file(m_path);
     if (!file.exists())
         return true;
@@ -184,7 +204,7 @@ bool ClipboardHistory::purgeOwnerBefore(const QString &owner, const QDateTime &b
     file.close();
     if (Kivi::SecureStore::isEncrypted(raw)) {
         QByteArray plain;
-        if (!Kivi::SecureStore::decrypt(raw, Kivi::SecureStore::dataKey(QStringLiteral("clipboard")), &plain))
+        if (!open(raw, &plain))
             return false;
         raw = plain;
     }
@@ -213,9 +233,12 @@ bool ClipboardHistory::purgeOwnerBefore(const QString &owner, const QDateTime &b
             return false;
     } else {
         root.insert(QStringLiteral("entries"), kept);
-        const QByteArray payload = Kivi::SecureStore::encrypt(
-            QJsonDocument(root).toJson(QJsonDocument::Compact),
-            Kivi::SecureStore::dataKey(QStringLiteral("clipboard")));
+        if (m_key.isEmpty())
+            m_key = Kivi::SecureStore::writingKey(QStringLiteral("clipboard"));
+        if (m_key.isEmpty())
+            return false;
+        const QByteArray payload =
+            Kivi::SecureStore::encrypt(QJsonDocument(root).toJson(QJsonDocument::Compact), m_key);
         QSaveFile output(m_path);
         if (!output.open(QIODevice::WriteOnly))
             return false;
@@ -235,12 +258,10 @@ bool ClipboardHistory::purgeOwnerBefore(const QString &owner, const QDateTime &b
 
 void ClipboardHistory::clear() {
     m_entries.clear();
-    if (!m_path.isEmpty() && QFile::exists(m_path)) {
-        if (QFile::remove(m_path))
-            m_persistenceError.clear();
-        else
-            m_persistenceError = kDeleteError;
+    if (!m_path.isEmpty() && QFile::exists(m_path) && !QFile::remove(m_path)) {
+        m_persistenceError = kDeleteError;
     } else {
+        m_unread = false;
         m_persistenceError.clear();
     }
     emit changed();
@@ -290,6 +311,7 @@ QVariantList ClipboardHistory::rows(const QString &filter, const QString &query)
 
 void ClipboardHistory::load() {
     m_entries.clear();
+    m_unread = false;
     if (m_path.isEmpty())
         return;
 
@@ -305,7 +327,8 @@ void ClipboardHistory::load() {
     const bool encryptedAtRest = Kivi::SecureStore::isEncrypted(raw);
     if (encryptedAtRest) {
         QByteArray plain;
-        if (!Kivi::SecureStore::decrypt(raw, Kivi::SecureStore::dataKey(QStringLiteral("clipboard")), &plain)) {
+        if (!open(raw, &plain)) {
+            m_unread = true;
             m_persistenceError = kLoadError;
             return;
         }
@@ -376,6 +399,17 @@ bool ClipboardHistory::save() {
         return false;
     }
 
+    // What the file holds is older than what has been copied since.
+    if (m_unread) {
+        const QList<Entry> newer = m_entries;
+        load();
+        const bool unread = m_unread;
+        m_entries = (newer + m_entries).mid(0, Capacity);
+        // Still the load error, which says what is wrong.
+        if (unread)
+            return false;
+    }
+
     const QString directory = QFileInfo(m_path).absolutePath();
     if (!directory.isEmpty() && !QDir().mkpath(directory)) {
         m_persistenceError = kSaveError;
@@ -397,9 +431,13 @@ bool ClipboardHistory::save() {
     root.insert(QStringLiteral("owner"), m_owner);
     root.insert(QStringLiteral("entries"), entries);
 
-    const QByteArray payload = Kivi::SecureStore::encrypt(
-        QJsonDocument(root).toJson(QJsonDocument::Compact),
-        Kivi::SecureStore::dataKey(QStringLiteral("clipboard")));
+    if (m_key.isEmpty())
+        m_key = Kivi::SecureStore::writingKey(QStringLiteral("clipboard"));
+    if (m_key.isEmpty()) {
+        m_persistenceError = kSaveError;
+        return false;
+    }
+    const QByteArray payload = Kivi::SecureStore::encrypt(QJsonDocument(root).toJson(QJsonDocument::Compact), m_key);
     QSaveFile file(m_path);
     if (!file.open(QIODevice::WriteOnly)) {
         m_persistenceError = kSaveError;

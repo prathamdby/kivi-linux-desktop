@@ -4,16 +4,24 @@
 #include "core/paths.h"
 
 #include <QCryptographicHash>
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusObjectPath>
+#include <QDBusVariant>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>
 #include <QMessageAuthenticationCode>
+#include <QPointer>
 #include <QProcess>
 #include <QRandomGenerator>
 #include <QSaveFile>
 #include <QStandardPaths>
+#include <QTimer>
 
 #include <cstring>
+#include <optional>
 
 namespace Kivi::SecureStore {
 
@@ -38,33 +46,149 @@ QString keyFilePath(const QString &name) {
     return KiviPaths::dataDir() + QStringLiteral("/keys/") + name + QStringLiteral(".key");
 }
 
-QByteArray loadOrCreateFileKey(const QString &name) {
+QStringList arguments(const QString &verb, const QString &key) {
+    QStringList result{verb};
+    if (verb == QLatin1String("store"))
+        result << QStringLiteral("--label") << QStringLiteral("Kivi");
+    return result << QStringLiteral("service") << QStringLiteral("kivi") << QStringLiteral("key") << key;
+}
+
+// What one run of secret-tool came back with.
+struct Answer {
+    bool completed = false;
+    int code = 0;
+    QByteArray out;
+    QByteArray errors;
+
+    bool succeeded() const { return completed && code == 0; }
+    bool noKeyring() const { return errors.contains("org.freedesktop.secrets was not provided"); }
+    bool complained() const { return errors.contains("secret-tool: "); }
+};
+
+Answer answerOf(QProcess &process) {
+    const bool completed = process.state() == QProcess::NotRunning && process.error() != QProcess::FailedToStart
+                           && process.exitStatus() == QProcess::NormalExit;
+    return {completed, process.exitCode(), process.readAllStandardOutput(), process.readAllStandardError()};
+}
+
+// Nothing: a lookup says the same for a missing item and a locked one, and only a
+// search can tell which.
+std::optional<SecretState> lookupSays(const Answer &answer) {
+    if (!answer.completed)
+        return SecretState::Failed;
+    if (answer.code == 0)
+        return SecretState::Found;
+    if (answer.noKeyring())
+        return SecretState::Absent;
+    if (answer.complained())
+        return SecretState::Failed;
+    return std::nullopt;
+}
+
+// A search lists a locked item too.
+SecretState searchSays(const Answer &answer) {
+    const bool nothing = answer.succeeded() && answer.out.isEmpty() && !answer.complained();
+    return nothing || (answer.completed && answer.noKeyring()) ? SecretState::Absent : SecretState::Failed;
+}
+
+// A locked collection can hide an item from a search altogether, so finding
+// nothing proves nothing unless the default one is known to be open, or there is
+// no secret service or no collection at all.
+bool searchMayMissItems() {
+    const QDBusConnection bus = QDBusConnection::sessionBus();
+    if (!bus.isConnected())
+        return false;
+    const auto ask = [&bus](const QString &path, const QString &interface, const QString &method,
+                            const QVariantList &arguments) {
+        QDBusMessage call = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.secrets"), path,
+                                                           interface, method);
+        call.setArguments(arguments);
+        call.setAutoStartService(false);
+        return bus.call(call, QDBus::Block, Kivi::kTimings.store.secretTool);
+    };
+    const QDBusMessage alias = ask(QStringLiteral("/org/freedesktop/secrets"),
+                                   QStringLiteral("org.freedesktop.Secret.Service"), QStringLiteral("ReadAlias"),
+                                   {QStringLiteral("default")});
+    if (alias.type() == QDBusMessage::ErrorMessage) {
+        return alias.errorName() != QLatin1String("org.freedesktop.DBus.Error.ServiceUnknown")
+               && alias.errorName() != QLatin1String("org.freedesktop.DBus.Error.NameHasNoOwner");
+    }
+    const QString collection = alias.arguments().value(0).value<QDBusObjectPath>().path();
+    if (collection == QLatin1String("/"))
+        return false;
+    const QDBusMessage locked =
+        ask(collection, QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("Get"),
+            {QStringLiteral("org.freedesktop.Secret.Collection"), QStringLiteral("Locked")});
+    return locked.type() == QDBusMessage::ErrorMessage
+           || locked.arguments().value(0).value<QDBusVariant>().variant().toBool();
+}
+
+void launch(QProcess &process, const QString &verb, const QString &key, const QByteArray &input) {
+    process.start(QStringLiteral("secret-tool"), arguments(verb, key));
+    if (verb == QLatin1String("store"))
+        process.write(input);
+    process.closeWriteChannel();
+}
+
+Answer run(const QString &verb, const QString &key, const QByteArray &input = {}) {
+    QProcess process;
+    launch(process, verb, key, input);
+    if (!process.waitForFinished(Kivi::kTimings.store.secretTool)) {
+        process.kill();
+        process.waitForFinished();
+    }
+    return answerOf(process);
+}
+
+struct FileKey {
+    SecretState state = SecretState::Failed;
+    QByteArray key;
+};
+
+FileKey readFileKey(const QString &name) {
+    QFile file(keyFilePath(name));
+    if (!file.exists())
+        return {SecretState::Absent, {}};
+    if (!file.open(QIODevice::ReadOnly))
+        return {};
+    const QByteArray raw = file.readAll();
+    const QByteArray stored = raw.trimmed();
+    for (const QByteArray &key : {raw, stored, QByteArray::fromBase64(stored, QByteArray::Base64UrlEncoding),
+                                  QByteArray::fromBase64(stored)}) {
+        if (key.size() == kKeyBytes)
+            return {SecretState::Found, key};
+    }
+    return {};
+}
+
+bool writeFileKey(const QString &name, const QByteArray &key) {
     const QString path = keyFilePath(name);
-    QFile file(path);
-    if (file.open(QIODevice::ReadOnly)) {
-        const QByteArray raw = file.readAll();
-        if (raw.size() == kKeyBytes)
-            return raw;
-        const QByteArray stored = raw.trimmed();
-        if (stored.size() == kKeyBytes)
-            return stored;
-        QByteArray decoded = QByteArray::fromBase64(stored, QByteArray::Base64UrlEncoding);
-        if (decoded.size() == kKeyBytes)
-            return decoded;
-        decoded = QByteArray::fromBase64(stored);
-        if (decoded.size() == kKeyBytes)
-            return decoded;
-    }
     KiviPaths::ensureDir(QFileInfo(path).absolutePath());
-    const QByteArray key = randomBytes(kKeyBytes);
-    QSaveFile output(path);
-    output.setDirectWriteFallback(false);
-    if (output.open(QIODevice::WriteOnly)) {
-        output.write(key);
-        output.commit();
-        QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner);
-    }
-    return key;
+    QSaveFile file(path);
+    file.setDirectWriteFallback(false);
+    if (!file.open(QIODevice::WriteOnly))
+        return false;
+    file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+    return file.write(key) == key.size() && file.commit();
+}
+
+struct Keys {
+    QList<QByteArray> found;
+    bool certainlyNone = false;
+};
+
+Keys readKeys(const QString &name) {
+    const Secret secret = keyringAvailable() ? keyringRead(QStringLiteral("data-key-") + name)
+                                             : Secret{SecretState::Absent, {}};
+    const FileKey file = readFileKey(name);
+    Keys keys;
+    const QByteArray decoded = QByteArray::fromBase64(secret.value.toUtf8(), QByteArray::Base64UrlEncoding);
+    if (decoded.size() == kKeyBytes)
+        keys.found << decoded;
+    if (file.state == SecretState::Found)
+        keys.found << file.key;
+    keys.certainlyNone = secret.state == SecretState::Absent && file.state == SecretState::Absent;
+    return keys;
 }
 
 QByteArray ctStream(const QByteArray &key, const QByteArray &nonce, qint64 length) {
@@ -91,66 +215,136 @@ bool keyringAvailable() {
     return !QStandardPaths::findExecutable(QStringLiteral("secret-tool")).isEmpty();
 }
 
-QString keyringLookup(const QString &key) {
+Secret keyringRead(const QString &key) {
     if (!keyringAvailable())
         return {};
-    QProcess process;
-    process.start(QStringLiteral("secret-tool"),
-                  {QStringLiteral("lookup"), QStringLiteral("service"), QStringLiteral("kivi"),
-                   QStringLiteral("key"), key});
-    if (!process.waitForFinished(Kivi::kTimings.store.secretTool)) {
-        process.kill();
-        return {};
-    }
-    if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0)
-        return {};
-    return QString::fromUtf8(process.readAllStandardOutput());
+    const Answer lookup = run(QStringLiteral("lookup"), key);
+    std::optional<SecretState> state = lookupSays(lookup);
+    if (!state)
+        state = searchSays(run(QStringLiteral("search"), key));
+    if (*state == SecretState::Absent && searchMayMissItems())
+        state = SecretState::Failed;
+    return {*state, *state == SecretState::Found ? QString::fromUtf8(lookup.out) : QString()};
+}
+
+QString keyringLookup(const QString &key) {
+    return keyringRead(key).value;
 }
 
 bool keyringStore(const QString &key, const QString &value) {
-    if (!keyringAvailable())
-        return false;
-    QProcess process;
-    process.start(QStringLiteral("secret-tool"),
-                  {QStringLiteral("store"), QStringLiteral("--label"), QStringLiteral("Kivi"),
-                   QStringLiteral("service"), QStringLiteral("kivi"), QStringLiteral("key"), key});
-    if (!process.waitForStarted(Kivi::kTimings.store.secretStart))
-        return false;
-    process.write(value.toUtf8());
-    process.closeWriteChannel();
-    if (!process.waitForFinished(Kivi::kTimings.store.secretTool)) {
-        process.kill();
-        return false;
-    }
-    return process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0;
+    return keyringAvailable() && run(QStringLiteral("store"), key, value.toUtf8()).succeeded();
 }
 
 bool keyringClear(const QString &key) {
-    if (!keyringAvailable())
-        return false;
-    QProcess process;
-    process.start(QStringLiteral("secret-tool"),
-                  {QStringLiteral("clear"), QStringLiteral("service"), QStringLiteral("kivi"),
-                   QStringLiteral("key"), key});
-    if (!process.waitForFinished(Kivi::kTimings.store.secretTool)) {
-        process.kill();
-        return false;
-    }
-    return process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0;
+    return keyringAvailable() && run(QStringLiteral("clear"), key).succeeded();
 }
 
-QByteArray dataKey(const QString &name) {
-    const QString keyName = QStringLiteral("data-key-") + name;
-    if (keyringAvailable()) {
-        const QByteArray stored = keyringLookup(keyName).toUtf8();
-        const QByteArray decoded = QByteArray::fromBase64(stored, QByteArray::Base64UrlEncoding);
-        if (decoded.size() == kKeyBytes)
-            return decoded;
-        const QByteArray created = randomBytes(kKeyBytes);
-        if (keyringStore(keyName, QString::fromLatin1(created.toBase64(QByteArray::Base64UrlEncoding))))
-            return created;
+KeyringWrites::KeyringWrites(QObject *parent) : QObject(parent), m_limit(new QTimer(this)) {
+    m_limit->setSingleShot(true);
+    m_limit->setInterval(Kivi::kTimings.store.secretTool);
+    connect(m_limit, &QTimer::timeout, this, [this] { m_process->kill(); });
+}
+
+KeyringWrites::~KeyringWrites() {
+    // Nothing is running if this is reached from a `done`.
+    start();
+    while (m_process) {
+        m_process->disconnect(this);
+        if (!m_process->waitForFinished(Kivi::kTimings.store.secretTool)) {
+            m_process->kill();
+            m_process->waitForFinished();
+        }
+        stepEnded();
     }
-    return loadOrCreateFileKey(name);
+}
+
+void KeyringWrites::store(const QString &key, const QString &value, Done done) {
+    add({Step::Store, key, value.toUtf8(), false, std::move(done)});
+}
+
+void KeyringWrites::remove(const QString &key, bool held, Done done) {
+    add({Step::Clear, key, {}, held, std::move(done)});
+}
+
+void KeyringWrites::add(Change change) {
+    m_changes.append(std::move(change));
+    start();
+}
+
+void KeyringWrites::start() {
+    if (m_process || m_changes.isEmpty())
+        return;
+    static const QHash<Step, QString> verbs{{Step::Store, QStringLiteral("store")},
+                                            {Step::Clear, QStringLiteral("clear")},
+                                            {Step::Lookup, QStringLiteral("lookup")},
+                                            {Step::Search, QStringLiteral("search")}};
+    const Change &change = m_changes.first();
+    m_process = new QProcess(this);
+    connect(m_process, &QProcess::finished, this, &KeyringWrites::stepEnded);
+    // A program that never started does not finish.
+    connect(
+        m_process, &QProcess::errorOccurred, this,
+        [this](QProcess::ProcessError error) {
+            if (error == QProcess::FailedToStart)
+                stepEnded();
+        },
+        Qt::QueuedConnection);
+    m_limit->start();
+    launch(*m_process, verbs.value(change.step), change.key, change.value);
+}
+
+void KeyringWrites::stepEnded() {
+    m_limit->stop();
+    const Answer answer = answerOf(*m_process);
+    m_process->disconnect(this);
+    m_process->deleteLater();
+    m_process = nullptr;
+
+    Change &change = m_changes.first();
+    bool ok = false;
+    if (change.step == Step::Store) {
+        ok = answer.succeeded();
+    } else if (change.step == Step::Clear && !answer.succeeded()) {
+        // Clearing fails alike for nothing there and for a locked item.
+        change.step = Step::Lookup;
+        start();
+        return;
+    } else if (change.step == Step::Clear) {
+        ok = true;
+    } else {
+        const std::optional<SecretState> state =
+            change.step == Step::Lookup ? lookupSays(answer) : std::optional(searchSays(answer));
+        if (!state) {
+            change.step = Step::Search;
+            start();
+            return;
+        }
+        ok = *state == SecretState::Absent && !change.held;
+    }
+    const Done done = m_changes.takeFirst().done;
+    const QPointer<KeyringWrites> self(this);
+    // Before the next change starts, so what `done` writes is in order too.
+    done(ok);
+    if (self)
+        start();
+}
+
+QList<QByteArray> storedKeys(const QString &name) {
+    return readKeys(name).found;
+}
+
+QByteArray writingKey(const QString &name) {
+    const Keys keys = readKeys(name);
+    if (!keys.found.isEmpty())
+        return keys.found.first();
+    if (!keys.certainlyNone)
+        return {};
+    const QByteArray key = randomBytes(kKeyBytes);
+    if (keyringStore(QStringLiteral("data-key-") + name,
+                     QString::fromLatin1(key.toBase64(QByteArray::Base64UrlEncoding))))
+        return key;
+    // The same key, so it does not matter if the keyring took it after all.
+    return writeFileKey(name, key) ? key : QByteArray();
 }
 
 QByteArray encrypt(const QByteArray &plaintext, const QByteArray &key) {
