@@ -719,6 +719,7 @@ private slots:
         const QJsonObject eos = Kivi::buildEndOfSpeechJson(QStringLiteral("trace"), QStringLiteral("formal"),
                                                           QStringLiteral("en-IN"), manifest, true);
         QCOMPARE(eos.value(QStringLiteral("type")).toString(), QStringLiteral("end_of_speech"));
+        QCOMPARE(eos.value(QStringLiteral("evidence_capture_enabled")), QJsonValue(false));
         QCOMPARE(eos.value(QStringLiteral("audio_manifest")).toObject().value(QStringLiteral("frame_count")).toInt(), 2);
 
         const Kivi::ServerMessage ack = Kivi::parseServerMessage(QJsonObject{
@@ -1622,6 +1623,12 @@ private slots:
         QVERIFY(QFile::exists(QStringLiteral(":/sounds/complete.wav")));
         QCOMPARE(CuePlayer::volume(CuePlayer::Cue::Start), 1.0);
         QCOMPARE(CuePlayer::volume(CuePlayer::Cue::Error), 0.2);
+        CuePlayer player;
+        player.setEnabled(false);
+        QVERIFY(!player.enabled());
+        player.play(CuePlayer::Cue::Start);
+        player.setEnabled(true);
+        QVERIFY(player.enabled());
 
         QCOMPARE(KiviPill::windowSize(1.3), QSize(90, 39));
         QCOMPARE(KiviPill::layerMargins(1.3, true, 1920), QMargins(915, 21, 0, 0));
@@ -1878,6 +1885,10 @@ private slots:
         QCOMPARE(deletion.value(QStringLiteral("status")).toString(), QStringLiteral("cancelled"));
         QVERIFY(Kivi::normalizeDeletionRequest(QJsonObject()).isEmpty());
 
+        const QJsonObject retentionDisabled = Kivi::buildRetentionSettingsRequest(false);
+        QCOMPARE(retentionDisabled.value(QStringLiteral("data_retention_enabled")), QJsonValue(false));
+        const QJsonObject retentionEnabled = Kivi::buildRetentionSettingsRequest(true);
+        QCOMPARE(retentionEnabled.value(QStringLiteral("data_retention_enabled")), QJsonValue(true));
         const QJsonObject zdrBody = Kivi::buildOrgPolicyRequest(true, std::nullopt);
         QCOMPARE(zdrBody.value(QStringLiteral("enforce_zdr")).toBool(), true);
         QVERIFY(!zdrBody.contains(QStringLiteral("privacy_mode")));
