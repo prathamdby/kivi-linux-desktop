@@ -131,7 +131,7 @@ class KeysTests : public QObject {
                                       .toJson();
         QVERIFY(write(m_dir.filePath(QStringLiteral("window.json")), window));
 
-        const QString script = QFINDTESTDATA("keys_target.py");
+        const QString script = QStringLiteral(KIVI_TEST_DATA_DIR "/keys_target.py");
         QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
         environment.insert(QStringLiteral("GDK_BACKEND"), QStringLiteral("wayland"));
         environment.insert(QStringLiteral("QT_QPA_PLATFORM"), QStringLiteral("wayland"));
