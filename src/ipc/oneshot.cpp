@@ -25,7 +25,15 @@ QJsonObject failure(const char *error) {
 } // namespace
 
 bool startService() {
-    return QProcess::startDetached(QCoreApplication::applicationFilePath(), {QStringLiteral("--daemon")});
+    // Without this the service holds the caller's output open, and a script that
+    // reads `kivi --status` never sees it end.
+    QProcess service;
+    service.setProgram(QCoreApplication::applicationFilePath());
+    service.setArguments({QStringLiteral("--daemon")});
+    service.setStandardInputFile(QProcess::nullDevice());
+    service.setStandardOutputFile(QProcess::nullDevice());
+    service.setStandardErrorFile(QProcess::nullDevice());
+    return service.startDetached();
 }
 
 bool ensureService(QString *error) {
