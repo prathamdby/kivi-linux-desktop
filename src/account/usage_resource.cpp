@@ -10,6 +10,11 @@ void UsageResource::refresh(bool retry, Reply reply) {
     load(std::move(reply));
 }
 
+void UsageResource::forget() {
+    ++m_generation;
+    m_usage = {};
+}
+
 void UsageResource::read(const Finish &finish) {
     struct Answers {
         int missing = 2;
@@ -20,13 +25,14 @@ void UsageResource::read(const Finish &finish) {
         Message error;
     };
     auto answers = std::make_shared<Answers>();
-    const auto done = [this, answers, finish, retry = std::exchange(m_retry, false)] {
+    const quint64 generation = ++m_generation;
+    const auto done = [this, answers, finish, generation, retry = std::exchange(m_retry, false)] {
         if (--answers->missing)
             return;
         if (!answers->usageOk) {
             if (retry)
-                QTimer::singleShot(m_retryMs, this, [this] {
-                    if (!loading())
+                QTimer::singleShot(m_retryMs, this, [this, generation] {
+                    if (generation == m_generation)
                         load();
                 });
             Message error = answers->error;
