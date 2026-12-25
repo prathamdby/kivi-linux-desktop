@@ -18,11 +18,12 @@ public:
 private:
     void read(const Finish &finish) override;
     void addFields(QJsonObject &event) const override;
-    void forget() override { m_usage = {}; }
+    void forget() override;
 
     Kivi::PlanUsage m_usage;
     int m_retryMs;
     bool m_retry = false;
+    quint64 m_generation = 0;
 };
 
 } // namespace kivi::account

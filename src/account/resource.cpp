@@ -67,7 +67,9 @@ void Resource::finish(const Outcome &outcome) {
     const Entry entry = m_queue.takeFirst();
     m_running->deleteLater();
     m_running = nullptr;
-    if (!outcome.ok && !outcome.error.english().isEmpty())
+    if (outcome.ok)
+        m_error = {};
+    else if (!outcome.error.english().isEmpty())
         m_error = outcome.error;
     if (outcome.reload)
         m_queue.prepend(readEntry());
