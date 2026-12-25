@@ -385,9 +385,9 @@ private slots:
         ScopedEnv dataEnv("KIVI_DATA_DIR", (dir.path() + "/data").toUtf8());
         ScopedEnv disableSecrets("KIVI_DISABLE_SECRET_SERVICE", "1");
 
-        const QByteArray key = Kivi::SecureStore::dataKey(QStringLiteral("selftest"));
+        const QByteArray key = Kivi::SecureStore::writingKey(QStringLiteral("selftest"));
         QCOMPARE(key.size(), 32);
-        QCOMPARE(Kivi::SecureStore::dataKey(QStringLiteral("selftest")), key);
+        QCOMPARE(Kivi::SecureStore::writingKey(QStringLiteral("selftest")), key);
         const QByteArray encrypted = Kivi::SecureStore::encrypt(QByteArrayLiteral("hello secret"), key);
         QVERIFY(Kivi::SecureStore::isEncrypted(encrypted));
         QVERIFY(!encrypted.contains("hello secret"));
