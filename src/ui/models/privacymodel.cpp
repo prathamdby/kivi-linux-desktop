@@ -13,10 +13,9 @@ PrivacyModel::PrivacyModel(kivi::ipc::Client &client, QObject *parent) : Model(c
 
 void PrivacyModel::refresh() {
     m_error.clear();
-    if (!client()->connected()) {
+    if (unavailable(m_error)) {
         m_loaded = false;
         m_loading = false;
-        m_error = tr("Kivi is not running.");
         emit changed();
         return;
     }
@@ -91,8 +90,7 @@ void PrivacyModel::setOrgEnforceZdr(bool enabled) {
 
 bool PrivacyModel::prepareMutation() {
     m_error.clear();
-    if (!client()->connected()) {
-        m_error = tr("Kivi is not running.");
+    if (unavailable(m_error)) {
         emit changed();
         return false;
     }
