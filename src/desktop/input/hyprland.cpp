@@ -32,6 +32,7 @@ public:
     explicit HyprlandKeys(std::unique_ptr<KeySender> fallback) : m_fallback(std::move(fallback)) {}
 
     bool ready(Message *why) override { return m_fallback->ready(why); }
+    bool replacesHeldModifiers() const override { return true; }
     bool available(Message *why) override { return m_fallback->available(why); }
 
     bool paste(const std::optional<FocusedWindow> &window, bool terminal) override {
@@ -50,15 +51,14 @@ public:
 private:
     static QString modifiers(bool terminal) { return terminal ? u"CTRL SHIFT"_s : u"CTRL"_s; }
 
-    // A config in hyprlang takes the first form, one in Lua the second.
+    // Hyprland 0.57 takes Lua; an older one with a hyprlang config, the dispatcher.
     static Answer dispatch(const QString &mods, const QString &key) {
-        const Answer plain =
-            hyprctl({u"dispatch"_s, u"sendshortcut"_s, u"%1,%2,activewindow"_s.arg(mods, key)});
-        if (plain != Answer::Refused)
-            return plain;
-        return hyprctl({u"eval"_s,
-                        u"hl.dispatch(hl.dsp.send_shortcut({ mods = \"%1\", key = \"%2\", window = \"activewindow\" }))"_s
-                            .arg(mods, key)});
+        const QString lua =
+            u"hl.dispatch(hl.dsp.send_shortcut({ mods = \"%1\", key = \"%2\", window = \"activewindow\" }))"_s;
+        const Answer evaluated = hyprctl({u"eval"_s, lua.arg(mods, key)});
+        if (evaluated != Answer::Refused)
+            return evaluated;
+        return hyprctl({u"dispatch"_s, u"sendshortcut"_s, u"%1,%2,activewindow"_s.arg(mods, key)});
     }
 
     const std::unique_ptr<KeySender> m_fallback;

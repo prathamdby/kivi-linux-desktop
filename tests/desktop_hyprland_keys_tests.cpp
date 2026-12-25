@@ -46,26 +46,20 @@ private slots:
     void pasteUsesTheDispatcher() {
         answer("echo ok");
         QVERIFY(keys()->paste(std::nullopt, false));
-        QCOMPARE(calls(), QStringList{u"dispatch sendshortcut CTRL,V,activewindow"_s});
+        QCOMPARE(calls(), QStringList{u"eval hl.dispatch(hl.dsp.send_shortcut({ mods = \"CTRL\", key = \"V\", "
+                                      "window = \"activewindow\" }))"_s});
         QVERIFY(m_fallback.isEmpty());
+        QVERIFY(keys()->replacesHeldModifiers());
     }
 
-    void terminalCopyAndEnterCarryTheirModifiers() {
-        answer("echo ok");
+    void olderHyprlandTakesTheDispatcherForm() {
+        answer("if [ \"$1\" = eval ]; then echo 'unknown request'; else echo ok; fi");
         const auto sender = keys();
         QVERIFY(sender->copy(FocusedWindow{}, true));
         QVERIFY(sender->pressReturn(FocusedWindow{}));
-        QCOMPARE(calls(), (QStringList{u"dispatch sendshortcut CTRL SHIFT,C,activewindow"_s,
-                                       u"dispatch sendshortcut ,Return,activewindow"_s}));
-    }
-
-    void luaConfigTakesTheEvalForm() {
-        answer("if [ \"$1\" = eval ]; then echo ok; else echo 'unknown request'; fi");
-        QVERIFY(keys()->paste(std::nullopt, false));
-        QCOMPARE(calls().size(), 2);
-        QCOMPARE(calls().last(), u"eval hl.dispatch(hl.dsp.send_shortcut({ mods = \"CTRL\", key = \"V\", "
-                                 "window = \"activewindow\" }))"_s);
-        QVERIFY(m_fallback.isEmpty());
+        QCOMPARE(calls().filter(u"dispatch sendshortcut"_s),
+                 (QStringList{u"dispatch sendshortcut CTRL SHIFT,C,activewindow"_s,
+                              u"dispatch sendshortcut ,Return,activewindow"_s}));
     }
 
     void refusalFallsBack() {
