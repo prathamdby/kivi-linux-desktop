@@ -265,24 +265,28 @@ private slots:
 
     void recentRowsAreFinishedTakesAndCopiedText() {
         RecentSources sources;
-        sources.takes = {take("new", 9, "newest"),
+        sources.takes = {take("retried", 12, "kept retry", "retried"),
+                         take("suspect", 11, "kept suspect", "suspect"),
+                         take("new", 9, "newest"),
                          take("edit", 8, "edited", "complete", "edit"),
-                         take("both", 7, "both", "complete", "dictateEdit"),
+                         take("both", 7, "both modes", "complete", "dictateEdit"),
                          take("other", 59, "no", "complete", "clipboard"),
                          take("failed", 58, "no", "failed"),
-                         take("retried", 57, "no", "retried"),
                          take("raw", 56, "no", "rawOnly"),
                          take("pending", 55, "no", "audioPending"),
-                         take("listed", 54, "no"),
+                         take("done", 54, "no", "recovered"),
+                         take("listed", 53, "no"),
                          take("old", 1, "oldest")};
         sources.failed = {failedTake("listed", "no", true)};
-        sources.clipboard = {clip("copy", 6, "copied\ntext"), clip("own", 50, "no", "kivi")};
+        sources.clipboard = {clip("copy", 10, "copied\ntext"), clip("own", 50, "no", "kivi")};
 
         const QList<Row> rows = recentRows(sources, {});
-        QCOMPARE(keys(rowsToMaps(rows)), (QStringList{"new", "edit", "both", "copy"}));
-        QCOMPARE(rows.at(3).app, QString("clipboard"));
-        QCOMPARE(rows.at(3).preview, QString("copied text"));
-        QCOMPARE(rows.at(3).text, QString("copied\ntext"));
+        QCOMPARE(keys(rowsToMaps(rows)), (QStringList{"retried", "suspect", "copy", "new"}));
+        QCOMPARE(rows.at(2).app, QString("clipboard"));
+        QCOMPARE(rows.at(2).preview, QString("copied text"));
+        QCOMPARE(rows.at(2).text, QString("copied\ntext"));
+        QCOMPARE(keys(rowsToMaps(recentRows(sources, "edited"))), (QStringList{"edit"}));
+        QCOMPARE(keys(rowsToMaps(recentRows(sources, "both"))), (QStringList{"both"}));
     }
 
     void retriedRowsReplaceTheirTake() {

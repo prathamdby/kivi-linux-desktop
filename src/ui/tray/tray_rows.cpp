@@ -31,9 +31,8 @@ QString onOneLine(QString text) {
 
 bool isFinished(const Take &take) {
     const bool dictate = take.mode == u"dictate"_s || take.mode == u"edit"_s || take.mode == u"dictateEdit"_s;
-    const bool unfinished = take.status == u"failed"_s || take.status == u"retried"_s || take.status == u"rawOnly"_s
-                            || take.status == u"suspect"_s || take.status == u"audioPending"_s
-                            || take.status == u"recovered"_s;
+    const bool unfinished = take.status == u"failed"_s || take.status == u"rawOnly"_s
+                            || take.status == u"audioPending"_s || take.status == u"recovered"_s;
     return dictate && !unfinished;
 }
 
