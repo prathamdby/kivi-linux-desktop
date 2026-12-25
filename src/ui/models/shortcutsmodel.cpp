@@ -13,8 +13,6 @@ ShortcutsModel::ShortcutsModel(kivi::ipc::Client &client, QObject *parent)
     });
 }
 
-void ShortcutsModel::clearAccountData() {}
-
 void ShortcutsModel::refresh() {
     setError(QString());
     if (!signedIn()) {

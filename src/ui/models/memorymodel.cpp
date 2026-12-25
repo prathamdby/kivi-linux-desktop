@@ -14,8 +14,6 @@ MemoryModel::MemoryModel(kivi::ipc::Client &client, QObject *parent)
     });
 }
 
-void MemoryModel::clearAccountData() {}
-
 void MemoryModel::applyEvent(const QJsonObject &payload) {
     const QJsonObject forest = payload.value(QStringLiteral("forest")).toObject();
     m_items = memoryRows(forest);

@@ -34,6 +34,8 @@ void AccountPage::noteReply(bool ok, const Message &error) {
 
 void AccountPage::signedOut() {
     Model::signedOut();
+    m_loading = false;
+    m_error.clear();
     clearAccountData();
     emit changed();
 }

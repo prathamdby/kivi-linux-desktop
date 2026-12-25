@@ -24,9 +24,6 @@ public:
     Q_INVOKABLE void setLearning(const QString &itemId, bool enabled);
     Q_INVOKABLE void restore(const QString &itemId);
 
-protected:
-    void clearAccountData() override;
-
 private:
     void applyEvent(const QJsonObject &payload);
     void mutation(const QString &command, const QJsonObject &params);

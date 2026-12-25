@@ -48,9 +48,6 @@ public:
     Q_INVOKABLE void setOrgTrainingOptOut(bool enabled);
     Q_INVOKABLE void setOrgEnforceZdr(bool enabled);
 
-protected:
-    void clearAccountData() override;
-
 private:
     void applyEvent(const QJsonObject &payload);
     void mutation(const QString &command, const QJsonObject &params = {});

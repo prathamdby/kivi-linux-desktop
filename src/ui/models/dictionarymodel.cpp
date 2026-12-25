@@ -14,8 +14,6 @@ DictionaryModel::DictionaryModel(kivi::ipc::Client &client, QObject *parent)
     });
 }
 
-void DictionaryModel::clearAccountData() {}
-
 void DictionaryModel::applyEvent(const QJsonObject &payload) {
     const QJsonObject forest = payload.value(QStringLiteral("forest")).toObject();
     m_terms = dictionaryRows(forest);

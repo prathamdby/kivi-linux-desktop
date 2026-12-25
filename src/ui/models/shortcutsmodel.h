@@ -29,9 +29,6 @@ public:
 signals:
     void requestFinished(int requestId, bool ok);
 
-protected:
-    void clearAccountData() override;
-
 private:
     void applyEvent(const QJsonObject &payload);
     int mutation(const QString &command, const QJsonObject &params);
