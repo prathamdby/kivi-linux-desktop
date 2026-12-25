@@ -72,6 +72,36 @@ Item {
             visible: root.mode === "nomatch"
             Layout.fillWidth: true
             spacing: 8
+            Item {
+                objectName: "shortcutsNoMatchSearchMark"
+                Layout.alignment: Qt.AlignHCenter
+                implicitWidth: 44
+                implicitHeight: 44
+                Rectangle {
+                    anchors.fill: parent
+                    radius: 22
+                    color: theme.colors.surface2 || theme.colors.surface1 || theme.background
+                }
+                Canvas {
+                    anchors.centerIn: parent
+                    width: 20
+                    height: 20
+                    onPaint: {
+                        const ctx = getContext("2d");
+                        ctx.reset();
+                        ctx.strokeStyle = theme.colors.inkSecondary || theme.colors.muted || theme.foreground;
+                        ctx.lineWidth = 1.75;
+                        ctx.lineCap = "round";
+                        ctx.scale(width / 24, height / 24);
+                        ctx.beginPath();
+                        ctx.arc(11, 11, 6.5, 0, Math.PI * 2);
+                        ctx.moveTo(16, 16);
+                        ctx.lineTo(20.5, 20.5);
+                        ctx.stroke();
+                    }
+                    Component.onCompleted: requestPaint()
+                }
+            }
             Label {
                 objectName: "shortcutsNoMatchTitle"
                 Layout.fillWidth: true
@@ -97,7 +127,9 @@ Item {
                 Layout.alignment: Qt.AlignHCenter
                 text: root.addText
                 Accessible.name: root.addText
-                ToolTip.text: "Add it"
+                ToolTip.text: "Add it  Enter"
+                ToolTip.visible: hoverNoMatchAdd.hovered
+                HoverHandler { id: hoverNoMatchAdd }
                 onClicked: root.addRequested(root.query.trim())
             }
         }
