@@ -13,7 +13,7 @@
 #include "account/signup/password_rules.h"
 #include "account/signup/support_mail.h"
 
-using namespace Kivi::Account;
+using namespace kivi::account;
 
 namespace {
 

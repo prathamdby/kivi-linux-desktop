@@ -1,15 +1,19 @@
 // Creating an account, verifying it, resetting a password and linking Google,
 // driven against a Kratos on 127.0.0.1.
 
+#include <QJsonDocument>
 #include <QLocale>
+#include <QPointer>
 #include <QSignalSpy>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QTest>
 
 #include "account/signup/sign_in_flow.h"
 
 #include "support/fake_kratos.h"
 
-using namespace Kivi::Account;
+using namespace kivi::account;
 using namespace support;
 
 namespace {
@@ -84,6 +88,66 @@ QString mailBody(const SignInFlow &flow) {
     const QString url = flow.supportUrl();
     return QUrl::fromPercentEncoding(url.mid(url.indexOf(QStringLiteral("&body=")) + 6).toLatin1());
 }
+
+// Holds the password post so a test can send the body after the deadline.
+class HeldLogin : public QObject {
+public:
+    HeldLogin() {
+        m_server.listen(QHostAddress::LocalHost, 0);
+        connect(&m_server, &QTcpServer::newConnection, this, [this] {
+            while (QTcpSocket *socket = m_server.nextPendingConnection())
+                take(socket);
+        });
+    }
+
+    QUrl base() const { return QUrl(QStringLiteral("http://127.0.0.1:%1/identity/").arg(m_server.serverPort())); }
+
+    void release(int status, const QByteArray &body) {
+        if (!m_held)
+            return;
+        const QByteArray raw = "HTTP/1.1 " + QByteArray::number(status)
+                               + " Status\r\nContent-Type: application/json\r\nContent-Length: "
+                               + QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body;
+        m_held->write(raw);
+        m_held->disconnectFromHost();
+        m_held = nullptr;
+    }
+
+private:
+    void take(QTcpSocket *socket) {
+        auto buffer = std::make_shared<QByteArray>();
+        connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+        connect(socket, &QTcpSocket::readyRead, this, [this, socket, buffer] {
+            buffer->append(socket->readAll());
+            const int headerEnd = buffer->indexOf("\r\n\r\n");
+            if (headerEnd < 0)
+                return;
+            const int length = contentLength(*buffer, headerEnd);
+            if (buffer->size() < headerEnd + 4 + length)
+                return;
+            if (buffer->startsWith("POST /identity/login ")) {
+                m_held = socket;
+                return;
+            }
+            const QByteArray flow = QJsonDocument(kratosFlow(base().toString() + QStringLiteral("login"))).toJson(QJsonDocument::Compact);
+            const QByteArray raw = "HTTP/1.1 200 Status\r\nContent-Type: application/json\r\nContent-Length: "
+                                   + QByteArray::number(flow.size()) + "\r\nConnection: close\r\n\r\n" + flow;
+            socket->write(raw);
+            socket->disconnectFromHost();
+        });
+    }
+
+    static int contentLength(const QByteArray &header, int headerEnd) {
+        const QByteArray lines = header.left(headerEnd).toLower();
+        const int at = lines.indexOf("content-length:");
+        if (at < 0)
+            return 0;
+        return lines.mid(at + 15, lines.indexOf('\n', at) - at - 15).trimmed().toInt();
+    }
+
+    QTcpServer m_server;
+    QPointer<QTcpSocket> m_held;
+};
 
 } // namespace
 
@@ -627,7 +691,7 @@ private slots:
         QCOMPARE(flow.message(), QStringLiteral("Your organization doesn't allow Kivi on this network. Try a different network, or ask your admin."));
     }
 
-    void opensVerificationWhenItArrivesAfterTheDeadline() {
+    void staysOnSignInWhenTheDeadlineCutsOffVerification() {
         FakeKratos kratos;
         agreeable(kratos);
         const QJsonObject error{{"id", "session_verified_address_required"},
@@ -642,10 +706,24 @@ private slots:
         SignInFlow flow(config);
         QSignalSpy ready(&flow, &SignInFlow::sessionReady);
         flow.submit({}, kEmail, kPassword);
-        QTRY_COMPARE(flow.step(), QStringLiteral("verification"));
-        QCOMPARE(flow.sentTo(), kEmail);
+        settled(flow);
+        QCOMPARE(flow.step(), QStringLiteral("signIn"));
+        QCOMPARE(flow.message(), QStringLiteral("couldn't reach kivi — check your internet, then try again"));
         QCOMPARE(ready.size(), 0);
-        QVERIFY(flow.message().isEmpty());
+
+        HeldLogin late;
+        SignInFlowConfig lateConfig = configFor(late.base());
+        lateConfig.stepTimeoutMs = 300;
+        SignInFlow second(lateConfig);
+        second.submit({}, kEmail, kPassword);
+        settled(second);
+        QCOMPARE(second.step(), QStringLiteral("signIn"));
+        QCOMPARE(second.message(), QStringLiteral("couldn't reach kivi — check your internet, then try again"));
+        QSignalSpy moved(&second, &SignInFlow::changed);
+        late.release(403, QJsonDocument(QJsonObject{{"error", error}}).toJson(QJsonDocument::Compact));
+        moved.wait(200);
+        QCOMPARE(second.step(), QStringLiteral("signIn"));
+        QCOMPARE(second.message(), QStringLiteral("couldn't reach kivi — check your internet, then try again"));
     }
 
     void ignoresASuccessFromACancelledGoogleAttempt() {
@@ -670,6 +748,31 @@ private slots:
         QCOMPARE(flow.googleState(), QStringLiteral("opening"));
         flow.requireGoogleLinking("f-7", asked.at(1).first().value<QObject *>());
         QTRY_COMPARE(flow.step(), QStringLiteral("linking"));
+    }
+
+    void ignoresAGoogleSuccessAfterEmailCodeStarts() {
+        FakeKratos kratos;
+        agreeable(kratos);
+        SignInFlow flow(configFor(kratos.base()));
+        QSignalSpy asked(&flow, &SignInFlow::googleRequested);
+        QSignalSpy done(&flow, &SignInFlow::signedIn);
+        flow.requestGoogle();
+        QCOMPARE(asked.size(), 1);
+        QObject *attempt = asked.first().first().value<QObject *>();
+
+        flow.toggleEmailCode();
+        flow.submit({}, kEmail, {});
+        QCOMPARE(flow.busyWith(), QStringLiteral("sendingCode"));
+        flow.finishSignIn(true, {}, {}, attempt);
+        QCOMPARE(done.size(), 0);
+        QCOMPARE(flow.step(), QStringLiteral("signIn"));
+        QCOMPARE(flow.busyWith(), QStringLiteral("sendingCode"));
+        flow.finishSignIn(true);
+        QCOMPARE(done.size(), 0);
+        QCOMPARE(flow.busyWith(), QStringLiteral("sendingCode"));
+        flow.emailCodeSent(true);
+        QCOMPARE(flow.step(), QStringLiteral("emailCode"));
+        QCOMPARE(done.size(), 0);
     }
 
     void signInDoesNotKeepCookies() {

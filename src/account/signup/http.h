@@ -10,7 +10,7 @@
 
 #include <functional>
 
-namespace Kivi::Account {
+namespace kivi::account {
 
 struct HttpReply {
     int status = 0;
@@ -54,4 +54,4 @@ private:
 
 QUrl endpointUrl(const QUrl &base, const QString &path);
 
-} // namespace Kivi::Account
+} // namespace kivi::account

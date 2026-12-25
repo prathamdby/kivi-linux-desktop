@@ -4,7 +4,7 @@
 #include <QList>
 #include <QTextBoundaryFinder>
 
-namespace Kivi::Account {
+namespace kivi::account {
 
 namespace {
 
@@ -47,4 +47,4 @@ PasswordRules PasswordRules::evaluate(const QString &password) {
     return rules;
 }
 
-} // namespace Kivi::Account
+} // namespace kivi::account

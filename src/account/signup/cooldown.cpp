@@ -2,7 +2,7 @@
 
 #include <chrono>
 
-namespace Kivi::Account {
+namespace kivi::account {
 
 namespace {
 
@@ -31,4 +31,4 @@ int ResendCooldown::secondsLeft() const {
     return static_cast<int>((qMax<qint64>(0, m_readyAtMs - m_nowMs()) + 999) / 1000);
 }
 
-} // namespace Kivi::Account
+} // namespace kivi::account

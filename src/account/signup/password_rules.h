@@ -2,7 +2,7 @@
 
 #include <QString>
 
-namespace Kivi::Account {
+namespace kivi::account {
 
 struct PasswordRules {
     enum class Problem {
@@ -22,4 +22,4 @@ struct PasswordRules {
     static PasswordRules evaluate(const QString &password);
 };
 
-} // namespace Kivi::Account
+} // namespace kivi::account

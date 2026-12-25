@@ -3,7 +3,7 @@
 #include <QDateTime>
 #include <QString>
 
-namespace Kivi::Account {
+namespace kivi::account {
 
 enum class Outcome {
     Success,
@@ -74,4 +74,4 @@ struct AuthResult {
     }
 };
 
-} // namespace Kivi::Account
+} // namespace kivi::account

@@ -6,7 +6,7 @@
 #include <QDateTime>
 #include <QString>
 
-namespace Kivi::Account {
+namespace kivi::account {
 
 struct SupportReport {
     AuthResult result;
@@ -33,4 +33,4 @@ public:
     static QString mailto(const QString &bodyText);
 };
 
-} // namespace Kivi::Account
+} // namespace kivi::account

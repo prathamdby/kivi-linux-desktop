@@ -107,6 +107,26 @@ private slots:
         QCOMPARE(code->property("cells").toInt(), 6);
     }
 
+    void signOutConfirmIsAPill() {
+        QTemporaryDir dir;
+        Theme theme(dir.path());
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
+        QQmlComponent component(&engine, QUrl(QStringLiteral("qrc:/signin/SignOutConfirm.qml")));
+        QScopedPointer<QObject> root(component.create());
+        QVERIFY2(root, qPrintable(component.errorString()));
+        auto *button = item(root.data(), QStringLiteral("signOutButton"));
+        QVERIFY(button);
+        auto *fill = button->property("background").value<QQuickItem *>();
+        QVERIFY(fill);
+        QCOMPARE(fill->property("implicitHeight").toDouble(), 34.0);
+        QCOMPARE(fill->property("radius").toDouble(), 17.0);
+        QVERIFY(QMetaObject::invokeMethod(button, "clicked"));
+        QCOMPARE(button->property("text").toString(), QStringLiteral("Confirm sign out"));
+        QCOMPARE(fill->property("implicitHeight").toDouble(), 34.0);
+        QCOMPARE(fill->property("radius").toDouble(), 17.0);
+    }
+
     void signOutArmsThenConfirms() {
         QTemporaryDir dir;
         Theme theme(dir.path());

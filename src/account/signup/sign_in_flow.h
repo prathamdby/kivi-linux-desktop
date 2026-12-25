@@ -5,12 +5,13 @@
 #include "account/signup/kratos_requests.h"
 
 #include <QObject>
+#include <QPointer>
 #include <QString>
 #include <QTimer>
 #include <QUrl>
 #include <QVariantMap>
 
-namespace Kivi::Account {
+namespace kivi::account {
 
 struct SignInFlowConfig {
     QUrl kratosBase;
@@ -81,7 +82,8 @@ public:
     Q_INVOKABLE void editPassword(const QString &password);
     Q_INVOKABLE QString sanitizeCode(const QString &raw) const;
 
-    // A bare call finishes only the still-open first Google attempt.
+    // A Google result counts only while that attempt is still open. A bare call
+    // finishes the still-open first attempt, or the sign-in handoff if one is open.
     Q_INVOKABLE void finishSignIn(bool ok, const QString &error = {}, const QString &orgCode = {},
                                   QObject *googleAttempt = nullptr);
     Q_INVOKABLE void emailCodeSent(bool ok, const QString &error = {});
@@ -97,7 +99,7 @@ signals:
     void signedIn();
 
 private:
-    enum class Pending { None, Password, SignUp, Verification, Linking, Google, EmailCode, WatchingVerification };
+    enum class Pending { None, Password, SignUp, Verification, Linking, Google, EmailCode };
     using Handler = std::function<void(const AuthResult &)>;
 
     void begin(const QString &busyWith, int timeoutMs);
@@ -115,6 +117,15 @@ private:
     void startRecovery(const QString &email, bool forLinking);
     void savePassword(const QString &password);
     void completeSignedIn();
+    void openFinish();
+    void openCodeSend();
+    void dropCaller();
+    void adoptRequest();
+    void dropRequest();
+    void finishGoogle(bool ok, const QString &error);
+    void finishHandoff(bool ok, const QString &error, const QString &orgCode);
+    AuthResult handoffFailure(Pending pending, const QString &error, const QString &orgCode) const;
+    bool googleAttemptMatches(QObject *given) const;
     void startCooldown(ResendCooldown &cooldown);
     void expire();
 
@@ -125,10 +136,11 @@ private:
     QTimer m_deadline;
     QTimer m_googleRetry;
     QTimer m_clock;
-    int m_generation = 0;
+    QPointer<QObject> m_request;
     QObject *m_googleAttempt = nullptr;
     Pending m_pending = Pending::None;
-    bool m_awaitingCaller = false;
+    QPointer<QObject> m_finish;
+    QPointer<QObject> m_codeSend;
 
     QString m_step = QStringLiteral("signIn");
     bool m_creating = false;
@@ -149,4 +161,4 @@ private:
     QVariantMap m_requirements;
 };
 
-} // namespace Kivi::Account
+} // namespace kivi::account

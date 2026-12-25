@@ -9,7 +9,7 @@
 
 #include <functional>
 
-namespace Kivi::Account {
+namespace kivi::account {
 
 class KratosRequests : public QObject {
     Q_OBJECT
@@ -47,7 +47,7 @@ private:
     void get(HttpTransport &http, const QUrl &url, ReplyCallback done);
     void post(HttpTransport &http, const QUrl &url, const QJsonObject &body, ReplyCallback done);
     void startVerification(const QString &email, Callback done);
-    void fetchVerificationIfSent(const QString &flowId, std::function<void(bool sent, bool reached)> done);
+    void fetchVerificationIfSent(const QString &flowId, std::function<void(bool sent, bool reached, bool cancelled)> done);
     void clearRecovery();
     void clearLinking();
 
@@ -64,4 +64,4 @@ private:
     ResponseTrace m_lastResponse;
 };
 
-} // namespace Kivi::Account
+} // namespace kivi::account

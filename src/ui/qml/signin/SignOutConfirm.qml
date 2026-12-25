@@ -94,8 +94,8 @@ Item {
 
             background: Rectangle {
                 implicitWidth: 148
-                implicitHeight: 40
-                radius: Math.min(8, Math.max(0, theme.radius))
+                implicitHeight: 34
+                radius: 17
                 color: !parent.enabled
                        ? (theme.colors.sideRowSelected || theme.colors.border1)
                        : confirm.armed ? (theme.colors.danger || theme.colors.error) : (theme.colors.surface2 || theme.background)

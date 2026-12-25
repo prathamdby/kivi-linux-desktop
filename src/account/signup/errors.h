@@ -7,7 +7,7 @@
 #include <QDateTime>
 #include <QString>
 
-namespace Kivi::Account {
+namespace kivi::account {
 
 struct ClassifiedResponse {
     Presentation presentation = Presentation::Default;
@@ -59,4 +59,4 @@ public:
     static QString noLinkingFlow();
 };
 
-} // namespace Kivi::Account
+} // namespace kivi::account

@@ -9,7 +9,7 @@
 
 #include <memory>
 
-namespace Kivi::Account {
+namespace kivi::account {
 
 class HttpTransport::CookieJar : public QNetworkCookieJar {
 public:
@@ -113,4 +113,4 @@ void HttpTransport::send(const QByteArray &method, const QUrl &url, const QByteA
     });
 }
 
-} // namespace Kivi::Account
+} // namespace kivi::account

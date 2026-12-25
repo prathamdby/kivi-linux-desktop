@@ -3,14 +3,19 @@
 #include <QChar>
 #include <QStringList>
 
-namespace Kivi::Account {
+namespace kivi::account {
 
 namespace {
+
+QString character(uint codePoint) {
+    const char32_t point = codePoint;
+    return QString::fromUcs4(&point, 1);
+}
 
 QStringList codePoints(const QString &text) {
     QStringList points;
     for (const uint codePoint : text.toUcs4())
-        points.append(QString::fromUcs4(&codePoint, 1));
+        points.append(character(codePoint));
     return points;
 }
 
@@ -21,7 +26,7 @@ QString sanitizeCode(const QString &raw) {
     for (const uint codePoint : raw.toUcs4()) {
         if (!QChar::isNumber(codePoint))
             continue;
-        digits.append(QString::fromUcs4(&codePoint, 1));
+        digits.append(character(codePoint));
         if (digits.size() == 6)
             break;
     }
@@ -32,4 +37,4 @@ bool codeIsComplete(const QString &code) {
     return code == sanitizeCode(code) && codePoints(code).size() == 6;
 }
 
-} // namespace Kivi::Account
+} // namespace kivi::account

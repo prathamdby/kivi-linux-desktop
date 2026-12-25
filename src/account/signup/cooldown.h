@@ -4,7 +4,7 @@
 
 #include <functional>
 
-namespace Kivi::Account {
+namespace kivi::account {
 
 class ResendCooldown {
 public:
@@ -22,4 +22,4 @@ private:
     bool m_running = false;
 };
 
-} // namespace Kivi::Account
+} // namespace kivi::account

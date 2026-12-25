@@ -5,7 +5,7 @@
 #include <QStringList>
 #include <QUrl>
 
-namespace Kivi::Account {
+namespace kivi::account {
 
 namespace {
 
@@ -78,4 +78,4 @@ QString SupportMail::mailto(const QString &bodyText) {
            + QStringLiteral("&body=") + QString::fromLatin1(QUrl::toPercentEncoding(bodyText));
 }
 
-} // namespace Kivi::Account
+} // namespace kivi::account
