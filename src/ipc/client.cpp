@@ -10,14 +10,16 @@
 
 #include "core/paths.h"
 
+using namespace Qt::StringLiterals;
+
 namespace kivi::ipc {
 namespace {
 
 bool idle(const QJsonObject &event) {
-    const QJsonObject state = event.value(QStringLiteral("state")).toObject();
-    return state.value(QStringLiteral("phase")).toString() == QLatin1String("idle")
-           && !state.value(QStringLiteral("retrying")).toBool() && !state.value(QStringLiteral("busy")).toBool()
-           && !state.value(QStringLiteral("oauthPending")).toBool();
+    const QJsonObject state = event.value(u"state"_s).toObject();
+    return state.value(u"phase"_s).toString() == "idle"_L1
+           && !state.value(u"retrying"_s).toBool() && !state.value(u"busy"_s).toBool()
+           && !state.value(u"oauthPending"_s).toBool();
 }
 
 // The service of an earlier release has no `shutdown`, so it gets SIGTERM, but
@@ -34,9 +36,9 @@ bool terminatePeer(const QLocalSocket &socket) {
     if (length <= 0)
         return false;
     QString program = QString::fromLocal8Bit(target, int(length));
-    if (program.endsWith(QLatin1String(" (deleted)")))
+    if (program.endsWith(" (deleted)"_L1))
         program.chop(10);
-    return QFileInfo(program).fileName() == QLatin1String("kivi") && ::kill(peer.pid, SIGTERM) == 0;
+    return QFileInfo(program).fileName() == "kivi"_L1 && ::kill(peer.pid, SIGTERM) == 0;
 }
 
 QString notRunning() { return QCoreApplication::translate("Kivi", QT_TRANSLATE_NOOP("Kivi", "Kivi is not running.")); }
@@ -94,8 +96,8 @@ void Client::request(const QString &command, const QJsonObject &params, QObject 
 
 int Client::send(const QString &command, const QJsonObject &params) {
     QJsonObject object = params;
-    object.insert(QStringLiteral("id"), ++m_nextId);
-    object.insert(QStringLiteral("command"), command);
+    object.insert(u"id"_s, ++m_nextId);
+    object.insert(u"command"_s, command);
     writeLine(m_socket, object);
     return m_nextId;
 }
@@ -108,9 +110,9 @@ void Client::socketConnected() {
         m_startRefused = false;
         emit connectedChanged();
     }
-    m_helloId = send(QStringLiteral("hello"), {{QStringLiteral("protocol"), kProtocol},
-                                               {QStringLiteral("version"), QCoreApplication::applicationVersion()},
-                                               {QStringLiteral("role"), m_role}});
+    m_helloId = send(u"hello"_s, {{u"protocol"_s, kProtocol},
+                                               {u"version"_s, QCoreApplication::applicationVersion()},
+                                               {u"role"_s, m_role}});
 }
 
 void Client::socketLost() {
@@ -159,18 +161,18 @@ void Client::read() {
 }
 
 void Client::receive(const QJsonObject &object) {
-    const QString topic = object.value(QStringLiteral("event")).toString();
+    const QString topic = object.value(u"event"_s).toString();
     if (!topic.isEmpty()) {
-        if (topic == QLatin1String("state"))
+        if (topic == "state"_L1)
             m_state = object;
         // While an older service finishes its work, the window shows its state.
-        if (m_connected || (m_older != Older::No && topic == QLatin1String("state")))
+        if (m_connected || (m_older != Older::No && topic == "state"_L1))
             emit event(topic, object);
-        if (topic == QLatin1String("state"))
+        if (topic == "state"_L1)
             watchForIdle();
         return;
     }
-    const int id = object.value(QStringLiteral("id")).toInt();
+    const int id = object.value(u"id"_s).toInt();
     if (id == m_helloId) {
         greeted(object);
         return;
@@ -178,17 +180,17 @@ void Client::receive(const QJsonObject &object) {
     const Pending request = m_pending.take(id);
     if (!request.reply || (request.bound && !request.context))
         return;
-    const bool ok = object.value(QStringLiteral("ok")).toBool();
-    request.reply(ok, object.value(QStringLiteral("result")).toObject(),
+    const bool ok = object.value(u"ok"_s).toBool();
+    request.reply(ok, object.value(u"result"_s).toObject(),
                   ok ? Message{} : Message::text(shownError(object)));
 }
 
 void Client::greeted(const QJsonObject &reply) {
     // A service from before protocol 2 does not know `hello`.
-    const bool known = reply.value(QStringLiteral("ok")).toBool();
-    const QJsonObject result = reply.value(QStringLiteral("result")).toObject();
-    const int protocol = known ? result.value(QStringLiteral("protocol")).toInt() : 1;
-    const auto theirs = QVersionNumber::fromString(result.value(QStringLiteral("version")).toString());
+    const bool known = reply.value(u"ok"_s).toBool();
+    const QJsonObject result = reply.value(u"result"_s).toObject();
+    const int protocol = known ? result.value(u"protocol"_s).toInt() : 1;
+    const auto theirs = QVersionNumber::fromString(result.value(u"version"_s).toString());
     const auto ours = QVersionNumber::fromString(QCoreApplication::applicationVersion());
     const bool newer = known && (protocol > kProtocol || (protocol == kProtocol && theirs > ours));
     const bool older = !newer && (protocol < kProtocol || theirs < ours);
@@ -196,10 +198,10 @@ void Client::greeted(const QJsonObject &reply) {
     const bool wasOutdated = std::exchange(m_outdated, newer);
     if (newer) {
         emit serviceIsNewer();
-    } else if (older && m_start && m_role == QLatin1String("window") && !m_replaced) {
+    } else if (older && m_start && m_role == "window"_L1 && !m_replaced) {
         m_older = known ? Older::Shutdown : Older::Signal;
         if (!m_state.isEmpty())
-            emit event(QStringLiteral("state"), m_state);
+            emit event(u"state"_s, m_state);
         watchForIdle();
     } else {
         m_connected = protocol == kProtocol;
@@ -207,8 +209,8 @@ void Client::greeted(const QJsonObject &reply) {
     if (m_connected) {
         m_replaced = false;
         if (std::exchange(m_keepIncognito, false))
-            send(QStringLiteral("settings_set"),
-                 {{QStringLiteral("settings"), QJsonObject{{QStringLiteral("incognito"), true}}}});
+            send(u"settings_set"_s,
+                 {{u"settings"_s, QJsonObject{{u"incognito"_s, true}}}});
     }
     if (m_connected || wasOutdated != m_outdated)
         emit connectedChanged();
@@ -226,14 +228,14 @@ void Client::watchForIdle() {
 void Client::replace() {
     const Older how = std::exchange(m_older, Older::Leaving);
     if (how == Older::Shutdown)
-        send(QStringLiteral("shutdown"), {});
+        send(u"shutdown"_s, {});
     else if (!terminatePeer(m_socket))
         return;
-    m_keepIncognito = m_state.value(QStringLiteral("state"))
+    m_keepIncognito = m_state.value(u"state"_s)
                           .toObject()
-                          .value(QStringLiteral("settings"))
+                          .value(u"settings"_s)
                           .toObject()
-                          .value(QStringLiteral("incognito"))
+                          .value(u"incognito"_s)
                           .toBool();
     m_replaced = true;
     m_starts = 0;

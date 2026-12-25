@@ -23,6 +23,8 @@ public:
 
     // False when another service owns the socket.
     bool listen(const QString &socketPath);
+    // Drops every client, command and topic.
+    void close();
     void on(const QString &command, Access, Handler);
 
     void command(const QString &name, Handler handler) override { on(name, Access::App, std::move(handler)); }

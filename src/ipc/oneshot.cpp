@@ -9,6 +9,8 @@
 #include "core/paths.h"
 #include "ipc/protocol.h"
 
+using namespace Qt::StringLiterals;
+
 namespace kivi::ipc {
 namespace {
 
@@ -19,7 +21,7 @@ bool canConnect(int timeoutMs) {
 }
 
 QJsonObject failure(const char *error) {
-    return QJsonObject{{QStringLiteral("ok"), false}, {QStringLiteral("error"), QString::fromLatin1(error)}};
+    return QJsonObject{{u"ok"_s, false}, {u"error"_s, QString::fromLatin1(error)}};
 }
 
 } // namespace
@@ -29,7 +31,7 @@ bool startService() {
     // reads `kivi --status` never sees it end.
     QProcess service;
     service.setProgram(QCoreApplication::applicationFilePath());
-    service.setArguments({QStringLiteral("--daemon")});
+    service.setArguments({u"--daemon"_s});
     service.setStandardInputFile(QProcess::nullDevice());
     service.setStandardOutputFile(QProcess::nullDevice());
     service.setStandardErrorFile(QProcess::nullDevice());
@@ -41,7 +43,7 @@ bool ensureService(QString *error) {
         return true;
     if (!startService()) {
         if (error)
-            *error = QStringLiteral("Could not start the Kivi service.");
+            *error = u"Could not start the Kivi service."_s;
         return false;
     }
     QElapsedTimer timer;
@@ -52,7 +54,7 @@ bool ensureService(QString *error) {
             return true;
     }
     if (error)
-        *error = QStringLiteral("The Kivi service did not start.");
+        *error = u"The Kivi service did not start."_s;
     return false;
 }
 
@@ -64,8 +66,8 @@ QJsonObject requestSync(const QString &command, const QJsonObject &arguments, bo
     if (!socket.waitForConnected(Kivi::kTimings.ipc.connect))
         return failure("Kivi is not running.");
     QJsonObject request = arguments;
-    request.insert(QStringLiteral("id"), 1);
-    request.insert(QStringLiteral("command"), command);
+    request.insert(u"id"_s, 1);
+    request.insert(u"command"_s, command);
     writeLine(socket, request);
 
     QByteArray buffer;
@@ -81,10 +83,10 @@ QJsonObject requestSync(const QString &command, const QJsonObject &arguments, bo
         buffer.append(socket.readAll());
         const QList<QJsonObject> lines = takeLines(buffer);
         for (const QJsonObject &line : lines) {
-            if (line.contains(QStringLiteral("event")) || !line.contains(QStringLiteral("id")))
+            if (line.contains(u"event"_s) || !line.contains(u"id"_s))
                 continue;
             if (ok)
-                *ok = line.value(QStringLiteral("ok")).toBool();
+                *ok = line.value(u"ok"_s).toBool();
             return line;
         }
     }
