@@ -87,6 +87,8 @@ struct Timings {
     struct {
         int secretStart = 800;
         int secretTool = 1500;
+        // How often a keyring that failed is asked whether it is open again.
+        int keyringRecheck = 60000;
         int databaseBusy = 2000;
     } store;
     struct {

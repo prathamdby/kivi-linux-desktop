@@ -36,6 +36,9 @@ Secret keyringRead(const QString &key);
 QString keyringLookup(const QString &key);
 bool keyringStore(const QString &key, const QString &value);
 bool keyringClear(const QString &key);
+// Calls `done` with whether the default collection is there and unlocked, without
+// waiting and without prompting; not at all once `context` is gone.
+void keyringIsOpen(QObject *context, std::function<void(bool)> done);
 
 // Changes to the keyring, made one at a time in the order asked, without holding
 // up the caller. What is still waiting when this is destroyed is finished then,
@@ -74,15 +77,9 @@ private:
     QTimer *m_limit = nullptr;
 };
 
-// The 32-byte keys this installation has for `name`, from the keyring and from a
-// 0600 key file under the app data directory, the one to write with first. Empty
-// when there is none or none can be read now.
-QList<QByteArray> storedKeys(const QString &name);
-// The key to write with. A key is made only when there is certainly none yet, in
-// the keyring if it takes it and in the file otherwise. Empty: no key can be had
-// now, and what is stored must be left as it is. Only for a caller with nothing
-// stored that needs an older key.
-QByteArray writingKey(const QString &name);
+inline constexpr int kKeyBytes = 32;
+// A new random key of kKeyBytes.
+QByteArray newKey();
 
 // Authenticated encryption (HMAC-SHA256 CTR keystream + HMAC-SHA256 tag).
 QByteArray encrypt(const QByteArray &plaintext, const QByteArray &key);
