@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/timings.h"
+
 #include <QByteArray>
 #include <QDateTime>
 #include <QJsonObject>
@@ -79,7 +81,7 @@ private:
 
     void request(const QByteArray &method, const QString &url, const QByteArray &body,
                  const QList<QPair<QByteArray, QByteArray>> &headers, HttpCallback callback,
-                 int timeoutMs = 15000);
+                 int timeoutMs = Kivi::kTimings.account.request);
     void startLoginFlow(FlowCallback callback);
     void completeLogin(const QString &sessionToken, Callback callback);
     void mintOrgJwt(const QString &sessionToken, const QJsonObject &tenant, BearerCallback callback,

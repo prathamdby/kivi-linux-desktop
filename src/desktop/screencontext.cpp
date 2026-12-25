@@ -104,7 +104,7 @@ QString axRoleFor(const QString &role, const QList<uint> &states) {
     return atspiRoleToAx(lower);
 }
 
-QString accessibilityBusAddress(int timeoutMs = 500) {
+QString accessibilityBusAddress(int timeoutMs = Kivi::kTimings.desktop.accessibilityAddress) {
     const QString envAddress = qEnvironmentVariable("AT_SPI_BUS_ADDRESS");
     if (!envAddress.isEmpty())
         return envAddress;
@@ -112,7 +112,7 @@ QString accessibilityBusAddress(int timeoutMs = 500) {
         QStringLiteral("org.a11y.Bus"), QStringLiteral("/org/a11y/bus"), QStringLiteral("org.a11y.Bus"),
         QStringLiteral("GetAddress"));
     const QDBusMessage reply =
-        QDBusConnection::sessionBus().call(message, QDBus::Block, qBound(20, timeoutMs, 500));
+        QDBusConnection::sessionBus().call(message, QDBus::Block, qBound(Kivi::kTimings.desktop.accessibilityCallMin, timeoutMs, Kivi::kTimings.desktop.accessibilityAddress));
     if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty())
         return QString();
     return reply.arguments().constFirst().toString();
@@ -124,7 +124,7 @@ QVariant callReply(const QDBusConnection &bus, const QString &service, const QSt
         return QVariant();
     QDBusMessage message = QDBusMessage::createMethodCall(service, path, interface, method);
     message.setArguments(arguments);
-    const QDBusMessage reply = bus.call(message, QDBus::Block, qBound(20, timeoutMs, 1000));
+    const QDBusMessage reply = bus.call(message, QDBus::Block, qBound(Kivi::kTimings.desktop.accessibilityCallMin, timeoutMs, Kivi::kTimings.desktop.accessibilityCall));
     if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty())
         return QVariant();
     QVariant value = reply.arguments().constFirst();
@@ -246,7 +246,7 @@ struct Walk {
     QString appName;
     ScreenContext &context;
     QElapsedTimer clock;
-    int budgetMs = 1800;
+    int budgetMs = Kivi::kTimings.desktop.screenContext;
     QSet<QString> visited;
     int visitedCount = 0;
 
@@ -515,7 +515,7 @@ SensitiveFocus probeSensitiveFocus(const ScreenTarget &target, int budgetMs) {
 
     QElapsedTimer clock;
     clock.start();
-    const QString address = accessibilityBusAddress(qMin(remainingMs(clock, budgetMs), 200));
+    const QString address = accessibilityBusAddress(qMin(remainingMs(clock, budgetMs), Kivi::kTimings.desktop.accessibilityAddressDuringProbe));
     if (address.isEmpty())
         return SensitiveFocus::Unknown;
 
@@ -661,7 +661,7 @@ ScreenContext captureScreenContext(const ScreenTarget &target, int budgetMs) {
     QElapsedTimer clock;
     clock.start();
     const QList<AccessibleRef> desktop = getChildren(bus, kRegistryService, kDesktopPath,
-                                                     qMin(budgetMs, 500));
+                                                     qMin(budgetMs, Kivi::kTimings.desktop.accessibilityAddress));
     if (desktop.isEmpty())
         return context;
 

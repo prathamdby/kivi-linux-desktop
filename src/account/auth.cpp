@@ -1,5 +1,6 @@
 #include "account/auth.h"
 
+#include "core/endpoints.h"
 #include "core/paths.h"
 #include "take/protocol.h"
 #include "store/securestore.h"
@@ -26,10 +27,6 @@
 
 namespace {
 
-const QString kKratosBase = QStringLiteral("https://login.sarvam.ai/identity/");
-const QString kOrgBase = QStringLiteral("https://auth.sarvam.ai/");
-const QString kKiviLandingUrl = QStringLiteral("https://kivi.sarvam.ai/auth/done/windows");
-const QString kKiviCallback = QStringLiteral("http://127.0.0.1:51234/callback");
 
 QString jsonString(const QJsonObject &object, const char *key) {
     const QJsonValue value = object.value(QLatin1String(key));
@@ -166,16 +163,16 @@ QString percentEncode(const QString &value) {
 }
 
 QString loginFlowUrl(const QString &returnTo) {
-    return kKratosBase + QStringLiteral("self-service/login/api?return_to=") + percentEncode(returnTo)
+    return Kivi::kEndpoints.kratos + QStringLiteral("self-service/login/api?return_to=") + percentEncode(returnTo)
            + QStringLiteral("&return_session_token_exchange_code=true");
 }
 
 QString googleStartUrl(const QString &redirectUrl) {
-    return QStringLiteral("https://kivi.sarvam.ai/auth/google/start?to=") + percentEncode(redirectUrl);
+    return Kivi::kEndpoints.googleStart + QStringLiteral("?to=") + percentEncode(redirectUrl);
 }
 
 QString tokenExchangeUrl(const QString &initCode, const QString &returnToCode) {
-    return kKratosBase + QStringLiteral("sessions/token-exchange?init_code=") + percentEncode(initCode)
+    return Kivi::kEndpoints.kratos + QStringLiteral("sessions/token-exchange?init_code=") + percentEncode(initCode)
            + QStringLiteral("&return_to_code=") + percentEncode(returnToCode);
 }
 
@@ -356,7 +353,7 @@ void AuthClient::request(const QByteArray &method, const QString &url, const QBy
 }
 
 void AuthClient::startLoginFlow(FlowCallback callback) {
-    request(QByteArrayLiteral("GET"), kKratosBase + QStringLiteral("self-service/login/api"), {}, {}, [callback](const HttpResponse &response) {
+    request(QByteArrayLiteral("GET"), Kivi::kEndpoints.kratos + QStringLiteral("self-service/login/api"), {}, {}, [callback](const HttpResponse &response) {
         if (!response.ok) {
             callback(false, FlowInfo(), response.error);
             return;
@@ -475,7 +472,7 @@ void AuthClient::signInWithPassword(const QString &email, const QString &passwor
 }
 
 void AuthClient::completeLogin(const QString &sessionToken, Callback callback) {
-    request(QByteArrayLiteral("GET"), kKratosBase + QStringLiteral("sessions/whoami"), {},
+    request(QByteArrayLiteral("GET"), Kivi::kEndpoints.kratos + QStringLiteral("sessions/whoami"), {},
             {{QByteArrayLiteral("X-Session-Token"), sessionToken.toUtf8()}},
             [this, sessionToken, callback](const HttpResponse &response) {
                 if (!response.ok) {
@@ -586,7 +583,7 @@ void AuthClient::readGoogleHttp(QTcpSocket *socket, const std::shared_ptr<QByteA
     }
     *handled = true;
     const QByteArray method = parts.at(0);
-    const QUrl url = QUrl::fromEncoded("http://127.0.0.1:51234" + parts.at(1));
+    const QUrl url = QUrl::fromEncoded(Kivi::kEndpoints.loopback().toLatin1() + parts.at(1));
     if (url.path().compare(QStringLiteral("/favicon.ico"), Qt::CaseInsensitive) == 0) {
         writeHttpResponse(socket, QByteArrayLiteral("404 Not Found"), QByteArrayLiteral("not found"));
         return;
@@ -661,7 +658,7 @@ void AuthClient::signInWithGoogle(Callback callback) {
 
     m_googleServer = new QTcpServer(this);
     connect(m_googleServer, &QTcpServer::newConnection, this, [this, generation] { onGoogleConnection(generation); });
-    if (!m_googleServer->listen(QHostAddress::LocalHost, 51234)) {
+    if (!m_googleServer->listen(QHostAddress::LocalHost, Kivi::kEndpoints.loopbackPort)) {
         failGoogle(generation, QStringLiteral("Could not start Kivi sign-in: port 51234 is already in use. Close any other Kivi window and try again."));
         return;
     }
@@ -671,17 +668,17 @@ void AuthClient::signInWithGoogle(Callback callback) {
     connect(m_googleTimeout, &QTimer::timeout, this, [this, generation] {
         failGoogle(generation, QStringLiteral("Google sign-in didn't finish in your browser. Try again."));
     });
-    m_googleTimeout->start(10 * 60 * 1000);
+    m_googleTimeout->start(Kivi::kTimings.account.googleSignIn);
 
-    request(QByteArrayLiteral("GET"), kKiviLandingUrl, {}, {},
+    request(QByteArrayLiteral("GET"), Kivi::kEndpoints.signInLanding, {}, {},
             [this, generation](const HttpResponse &probe) {
                 if (!googleCurrent(generation))
                     return;
-                if (!probe.ok || !probe.raw.contains(kKiviCallback.toLatin1())) {
+                if (!probe.ok || !probe.raw.contains(Kivi::kEndpoints.loopbackCallback().toLatin1())) {
                     failGoogle(generation, QStringLiteral("Kivi sign-in is unavailable right now. Check your connection and try again."));
                     return;
                 }
-                request(QByteArrayLiteral("GET"), KiviAuth::loginFlowUrl(kKiviLandingUrl), {}, {},
+                request(QByteArrayLiteral("GET"), KiviAuth::loginFlowUrl(Kivi::kEndpoints.signInLanding), {}, {},
                         [this, generation](const HttpResponse &flowResponse) {
                             if (!googleCurrent(generation))
                                 return;
@@ -740,12 +737,12 @@ void AuthClient::signInWithGoogle(Callback callback) {
                                     });
                         });
             },
-            3000);
+            Kivi::kTimings.account.landingProbe);
 }
 
 void AuthClient::mintOrgJwt(const QString &sessionToken, const QJsonObject &tenant, BearerCallback callback,
                             int attempt) {
-    request(QByteArrayLiteral("POST"), kOrgBase + QStringLiteral("api/v2/auth/jwt"),
+    request(QByteArrayLiteral("POST"), Kivi::kEndpoints.auth + QStringLiteral("api/v2/auth/jwt"),
             QJsonDocument(tenant).toJson(QJsonDocument::Compact),
             {{QByteArrayLiteral("X-Session-Token"), sessionToken.toUtf8()}},
             [this, sessionToken, tenant, callback, attempt](const HttpResponse &response) {
@@ -753,7 +750,7 @@ void AuthClient::mintOrgJwt(const QString &sessionToken, const QJsonObject &tena
                     const QString code = response.status == 403 ? jsonString(response.json, "error") : QString();
                     const bool notMember = code == QLatin1String("NOT_AN_ORG_MEMBER");
                     if (notMember && attempt < 2) {
-                        QTimer::singleShot(attempt == 0 ? 300 : 700, this, [this, sessionToken, tenant, callback, attempt] {
+                        QTimer::singleShot(attempt == 0 ? Kivi::kTimings.account.mintRetryFirst : Kivi::kTimings.account.mintRetrySecond, this, [this, sessionToken, tenant, callback, attempt] {
                             mintOrgJwt(sessionToken, tenant, callback, attempt + 1);
                         });
                         return;
@@ -812,6 +809,6 @@ void AuthClient::signOut() {
     if (token.isEmpty())
         return;
     const QJsonObject body{{QStringLiteral("session_token"), token}};
-    request(QByteArrayLiteral("DELETE"), kKratosBase + QStringLiteral("self-service/logout/api"),
+    request(QByteArrayLiteral("DELETE"), Kivi::kEndpoints.kratos + QStringLiteral("self-service/logout/api"),
             QJsonDocument(body).toJson(QJsonDocument::Compact), {}, [](const HttpResponse &) {});
 }

@@ -1,5 +1,6 @@
 #include "store/deletion.h"
 
+#include "core/timings.h"
 #include "core/paths.h"
 
 #include <QDir>
@@ -51,7 +52,7 @@ DeletionLedger::DeletionLedger(const QString &databasePath, const QString &wipeO
         return;
     QSqlQuery pragma(m_db);
     pragma.exec(QStringLiteral("PRAGMA secure_delete = ON"));
-    pragma.exec(QStringLiteral("PRAGMA busy_timeout = 2000"));
+    pragma.exec(QStringLiteral("PRAGMA busy_timeout = %1").arg(Kivi::kTimings.store.databaseBusy));
     m_valid = true;
     ensureSchema();
 }

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/timings.h"
+
 #include <QByteArray>
 #include <QJsonObject>
 #include <QList>
@@ -59,7 +61,7 @@ struct PasteOptions {
     // no Return key follows.
     bool requireStrictTarget = false;
     // Wait after the paste shortcut before target revalidation and Return.
-    int settleMs = 300;
+    int settleMs = Kivi::kTimings.desktop.pasteSettle;
 };
 
 struct PasteResult {
@@ -90,7 +92,7 @@ bool pasteTargetsMatchStrict(const ActiveWindow &expected, const ActiveWindow &c
 
 // Copies the active app's selection with the platform copy shortcut, reads
 // the clipboard, and restores the previous clipboard (all formats).
-QString captureClipboardSelection(const ActiveWindow &window, int timeoutMs = 450);
+QString captureClipboardSelection(const ActiveWindow &window, int timeoutMs = Kivi::kTimings.desktop.copySelection);
 
 // Copies text to the clipboard and, when autoPaste is on, verifies the target,
 // sends the paste shortcut, and restores the previous clipboard only while

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/timings.h"
+
 #include <QByteArray>
 #include <QDeadlineTimer>
 #include <QElapsedTimer>
@@ -117,7 +119,7 @@ public:
     bool serviceFailed() const { return !m_connected && (m_startRefused || m_starts > 1); }
     // Starts the service with `start` whenever it is not there, waiting `retryMs`
     // after the first try and longer after each one that does not last.
-    void keepServiceRunning(std::function<bool()> start, int retryMs = 4000);
+    void keepServiceRunning(std::function<bool()> start, int retryMs = Kivi::kTimings.ipc.serviceRestart);
     bool signedIn() const { return m_signedIn; }
     QString email() const { return m_email; }
     QString name() const { return m_name; }
@@ -302,7 +304,7 @@ signals:
 
 private:
     int sendCommand(const QString &command, const QJsonObject &extra = {});
-    int longestWaitMs() const { return m_retryMs * 15; }
+    int longestWaitMs() const { return m_retryMs * Kivi::kTimings.ipc.serviceRestartLongestFactor; }
     void startService();
     void onDisconnected();
     void onReadyRead();

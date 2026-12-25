@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/timings.h"
+
 #include <QJsonObject>
 #include <QList>
 #include <QString>
@@ -70,10 +72,10 @@ struct ScreenTarget {
 };
 
 // Captures AT-SPI2 context for one app window within a bounded budget.
-ScreenContext captureScreenContext(const ScreenTarget &target, int budgetMs = 1800);
+ScreenContext captureScreenContext(const ScreenTarget &target, int budgetMs = Kivi::kTimings.desktop.screenContext);
 
 // Reads the focused field's selected text through AT-SPI2, if any.
-QString captureSelectedText(const ScreenTarget &target, int budgetMs = 1500, bool *sensitive = nullptr);
+QString captureSelectedText(const ScreenTarget &target, int budgetMs = Kivi::kTimings.desktop.selectedText, bool *sensitive = nullptr);
 
 // Result of the focused-role safety probe. Unknown means the probe could not
 // verify a focused accessible field within its budget.
@@ -81,7 +83,7 @@ enum class SensitiveFocus { Unknown, Clear, Sensitive };
 
 // Lightweight AT-SPI2 check for a focused password or secure role. Does not
 // read node text, extents, or the full accessibility tree.
-SensitiveFocus probeSensitiveFocus(const ScreenTarget &target, int budgetMs = 300);
+SensitiveFocus probeSensitiveFocus(const ScreenTarget &target, int budgetMs = Kivi::kTimings.desktop.sensitiveFocus);
 
 // Serializes only the fields present in the context, matching Kivi's
 // end_of_speech wire shape.

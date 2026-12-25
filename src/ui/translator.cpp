@@ -1,4 +1,5 @@
 #include "ui/translator.h"
+#include "core/timings.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -15,7 +16,7 @@ Translator::Translator(const QString &languageFile, const QString &catalogDirect
       m_languageFile(languageFile.isEmpty() ? QDir::homePath() + "/.config/omarchy/language" : languageFile),
       m_catalogDirectory(catalogDirectory) {
     m_debounce.setSingleShot(true);
-    m_debounce.setInterval(80);
+    m_debounce.setInterval(Kivi::kTimings.ui.reload);
     connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, [this] { m_debounce.start(); });
     connect(&m_watcher, &QFileSystemWatcher::fileChanged, this, [this] { m_debounce.start(); });
     connect(&m_debounce, &QTimer::timeout, this, &Translator::reload);

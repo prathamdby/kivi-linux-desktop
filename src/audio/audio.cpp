@@ -1,4 +1,5 @@
 #include "audio/audio.h"
+#include "core/timings.h"
 
 #include <QtGlobal>
 #include <cmath>
@@ -37,7 +38,7 @@ ParecAudioCapture::~ParecAudioCapture() {
     if (m_process.state() != QProcess::NotRunning) {
         m_stopping = true;
         m_process.kill();
-        m_process.waitForFinished(200);
+        m_process.waitForFinished(Kivi::kTimings.audio.captureKill);
     }
 }
 
@@ -66,9 +67,9 @@ void ParecAudioCapture::stop() {
     readAvailable();
     m_stopping = true;
     m_process.terminate();
-    if (!m_process.waitForFinished(500)) {
+    if (!m_process.waitForFinished(Kivi::kTimings.audio.captureStop)) {
         m_process.kill();
-        m_process.waitForFinished(200);
+        m_process.waitForFinished(Kivi::kTimings.audio.captureKill);
     }
     emit finished();
 }

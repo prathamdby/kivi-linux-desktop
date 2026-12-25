@@ -32,6 +32,7 @@
 #include <LayerShellQt/Window>
 
 #include "ui/backend.h"
+#include "core/timings.h"
 #include "ipc/control.h"
 #include "service/daemon.h"
 #include "core/paths.h"
@@ -135,7 +136,7 @@ int runClipboardCapture() {
 
     KiviControl::requestSync(QStringLiteral("clipboard_record"),
                              {{QStringLiteral("text"), text}, {QStringLiteral("source"), QStringLiteral("general")}},
-                             nullptr, 1500);
+                             nullptr, Kivi::kTimings.app.clipboardCapture);
     return 0;
 }
 
@@ -162,7 +163,7 @@ int runCli(QCoreApplication &app, const QStringList &args) {
         const QString command = dictationIndex + 1 < args.size() ? args.at(dictationIndex + 1) : QString();
         if (command == QLatin1String("stop") || command == QLatin1String("cancel")) {
             // Nothing to stop is success: Omarchy may call stop without a take.
-            KiviControl::requestSync(command, {}, nullptr, 500);
+            KiviControl::requestSync(command, {}, nullptr, Kivi::kTimings.app.silentStop);
             return 0;
         }
         if (command == QLatin1String("start") || command == QLatin1String("toggle")) {
@@ -172,7 +173,7 @@ int runCli(QCoreApplication &app, const QStringList &args) {
                 return 1;
             }
             bool ok = false;
-            const QJsonObject response = KiviControl::requestSync(command, {}, &ok, 2500);
+            const QJsonObject response = KiviControl::requestSync(command, {}, &ok, Kivi::kTimings.app.dictationReply);
             if (!ok) {
                 QTextStream(stderr) << response.value(QStringLiteral("error")).toString(QStringLiteral("Request failed."))
                                     << '\n';
@@ -189,7 +190,7 @@ int runCli(QCoreApplication &app, const QStringList &args) {
         if (command == QLatin1String("stop") || command == QLatin1String("cancel")) {
             KiviControl::requestSync(command == QLatin1String("stop") ? QStringLiteral("edit_stop")
                                                                      : QStringLiteral("edit_cancel"),
-                                     {}, nullptr, 500);
+                                     {}, nullptr, Kivi::kTimings.app.silentStop);
             return 0;
         }
         if (command == QLatin1String("start") || command == QLatin1String("toggle")) {
@@ -201,7 +202,7 @@ int runCli(QCoreApplication &app, const QStringList &args) {
             bool ok = false;
             const QJsonObject response = KiviControl::requestSync(
                 command == QLatin1String("start") ? QStringLiteral("edit_start") : QStringLiteral("edit_toggle"),
-                {}, &ok, 6000);
+                {}, &ok, Kivi::kTimings.app.editReply);
             if (!ok) {
                 QTextStream(stderr) << response.value(QStringLiteral("error")).toString(QStringLiteral("Request failed."))
                                     << '\n';
@@ -219,9 +220,9 @@ int runCli(QCoreApplication &app, const QStringList &args) {
         target.appClass = window.className;
         target.appName = window.className;
         target.windowTitle = window.title;
-        QString selected = Kivi::captureSelectedText(target, 1500);
+        QString selected = Kivi::captureSelectedText(target, Kivi::kTimings.desktop.selectedText);
         if (selected.isEmpty())
-            selected = captureClipboardSelection(window, 450);
+            selected = captureClipboardSelection(window, Kivi::kTimings.desktop.copySelection);
         printJson(QJsonObject{{QStringLiteral("app"), window.className},
                               {QStringLiteral("selected"), selected}});
         return 0;
@@ -253,7 +254,7 @@ int runCli(QCoreApplication &app, const QStringList &args) {
             return 1;
         }
         bool ok = false;
-        const QJsonObject response = KiviControl::requestSync(QStringLiteral("status"), {}, &ok, 2500);
+        const QJsonObject response = KiviControl::requestSync(QStringLiteral("status"), {}, &ok, Kivi::kTimings.app.statusReply);
         if (!ok) {
             QTextStream(stderr) << response.value(QStringLiteral("error")).toString(QStringLiteral("Request failed."))
                                 << '\n';
@@ -303,7 +304,7 @@ int runGui(QGuiApplication &app) {
             window->resize(size[0].toInt(), size[1].toInt());
         const QStringList keys = qEnvironmentVariable("OMARCHY_LOOK_KEYS").split(QLatin1Char(' '), Qt::SkipEmptyParts);
         for (int i = 0; i < keys.size(); ++i) {
-            QTimer::singleShot(800 + i * 300, &app, [&engine, key = QKeySequence(keys[i])] {
+            QTimer::singleShot(Kivi::kTimings.app.previewFirstKey + i * Kivi::kTimings.app.previewKeyGap, &app, [&engine, key = QKeySequence(keys[i])] {
                 for (QObject *shortcut : engine.rootObjects().constFirst()->findChildren<QObject *>()) {
                     if (qstrcmp(shortcut->metaObject()->className(), "QQuickShortcut") == 0
                         && shortcut->property("enabled").toBool()
@@ -316,7 +317,7 @@ int runGui(QGuiApplication &app) {
         }
         if (qEnvironmentVariableIsSet("OMARCHY_LOOK_SCROLL")) {
             const qreal scrollY = qEnvironmentVariable("OMARCHY_LOOK_SCROLL").toDouble();
-            QTimer::singleShot(800 + keys.size() * 300 + 300, &app, [&engine, scrollY] {
+            QTimer::singleShot(Kivi::kTimings.app.previewFirstKey + keys.size() * Kivi::kTimings.app.previewKeyGap + Kivi::kTimings.app.previewKeyGap, &app, [&engine, scrollY] {
                 auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
                 if (!window)
                     return;
@@ -343,8 +344,8 @@ int runGui(QGuiApplication &app) {
         }
         const int delay = qEnvironmentVariableIsSet("OMARCHY_LOOK_DELAY_MS")
                               ? qEnvironmentVariableIntValue("OMARCHY_LOOK_DELAY_MS")
-                              : 1500;
-        QTimer::singleShot(800 + keys.size() * 300 + delay, &app, [&engine, shot] {
+                              : Kivi::kTimings.app.previewShot;
+        QTimer::singleShot(Kivi::kTimings.app.previewFirstKey + keys.size() * Kivi::kTimings.app.previewKeyGap + delay, &app, [&engine, shot] {
             if (auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst()))
                 window->grabWindow().save(shot);
             QCoreApplication::quit();
@@ -357,7 +358,7 @@ int runGui(QGuiApplication &app) {
 QScreen *activePillScreen() {
     QProcess hypr;
     hypr.start(QStringLiteral("hyprctl"), {QStringLiteral("monitors"), QStringLiteral("-j")});
-    if (hypr.waitForFinished(200)) {
+    if (hypr.waitForFinished(Kivi::kTimings.app.focusedScreen)) {
         const QJsonArray monitors = QJsonDocument::fromJson(hypr.readAllStandardOutput()).array();
         for (const QJsonValue &value : monitors) {
             const QJsonObject monitor = value.toObject();
@@ -382,13 +383,13 @@ int runPill(QGuiApplication &app) {
     KiviPaths::ensureDir(KiviPaths::runtimeDir());
 
     QLockFile lock(KiviPaths::runtimeDir() + QStringLiteral("/pill.lock"));
-    lock.setStaleLockTime(10000);
+    lock.setStaleLockTime(Kivi::kTimings.app.pillLockStale);
     QElapsedTimer wait;
     wait.start();
-    while (wait.elapsed() < 1500) {
-        if (lock.tryLock(100))
+    while (wait.elapsed() < Kivi::kTimings.app.pillLock) {
+        if (lock.tryLock(Kivi::kTimings.app.pillLockTry))
             break;
-        QThread::msleep(30);
+        QThread::msleep(Kivi::kTimings.app.pillLockPause);
     }
     if (!lock.isLocked())
         return 0;
@@ -499,7 +500,7 @@ int runPill(QGuiApplication &app) {
     };
 
     QObject::connect(&backend, &Backend::changed, &app, [&] { update(); });
-    QTimer::singleShot(5000, &app, [&] {
+    QTimer::singleShot(Kivi::kTimings.app.pillGiveUp, &app, [&] {
         if (!everConnected)
             QCoreApplication::quit();
     });

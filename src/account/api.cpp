@@ -1,4 +1,5 @@
 #include "account/api.h"
+#include "core/timings.h"
 
 #include <QJsonDocument>
 #include <QNetworkReply>
@@ -103,7 +104,7 @@ void KiviApi::sendWithBearerDocument(const QByteArray &method, const QString &pa
     request.setRawHeader("Authorization", "Bearer " + bearer.toUtf8());
     if (!body.isEmpty())
         request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
-    request.setTransferTimeout(15000);
+    request.setTransferTimeout(Kivi::kTimings.account.request);
 
     QNetworkReply *reply = nullptr;
     if (method == "GET" && body.isEmpty())

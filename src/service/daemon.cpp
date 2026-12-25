@@ -1,5 +1,7 @@
 #include "service/daemon.h"
 
+#include "core/timings.h"
+#include "core/endpoints.h"
 #include "account/api.h"
 #include "account/auth.h"
 #include "store/clipboard.h"
@@ -187,7 +189,7 @@ bool KiviDaemon::listen() {
     // Never steal a socket from a daemon that is still answering.
     QLocalSocket probe;
     probe.connectToServer(socketPath());
-    if (probe.waitForConnected(150))
+    if (probe.waitForConnected(Kivi::kTimings.ipc.ownerProbe))
         return false;
 
     QLocalServer::removeServer(socketPath());
@@ -444,7 +446,7 @@ void KiviDaemon::loadUsage(QLocalSocket *replySocket, QJsonValue replyId, bool r
             if (!m_usageLoaded)
                 m_usage = Kivi::PlanUsage{};
             if (retry) {
-                QTimer::singleShot(1500, this, [this, generation] {
+                QTimer::singleShot(Kivi::kTimings.account.usageRetry, this, [this, generation] {
                     if (generation == m_usageGeneration)
                         loadUsage(nullptr, QJsonValue(), false);
                 });
@@ -586,9 +588,9 @@ void KiviDaemon::stopClipboardWatcher() {
     m_clipboardWatcher = nullptr;
     process->disconnect(this);
     process->terminate();
-    if (!process->waitForFinished(200)) {
+    if (!process->waitForFinished(Kivi::kTimings.desktop.clipboardWatcherStop)) {
         process->kill();
-        process->waitForFinished(100);
+        process->waitForFinished(Kivi::kTimings.desktop.clipboardWatcherKill);
     }
     process->deleteLater();
 }
@@ -608,7 +610,7 @@ void KiviDaemon::suppressClipboardText(const QString &text) {
     if (key.isEmpty())
         return;
     pruneClipboardSuppressed();
-    m_clipboardSuppressed.insert(key, QDateTime::currentMSecsSinceEpoch() + 3000);
+    m_clipboardSuppressed.insert(key, QDateTime::currentMSecsSinceEpoch() + Kivi::kTimings.desktop.ownClipboardWrite);
 }
 
 bool KiviDaemon::clipboardSuppressed(const QString &text) const {
@@ -897,7 +899,7 @@ void KiviDaemon::loadPrivacy(QLocalSocket *replySocket, QJsonValue replyId) {
                    const QString preferredOrgId =
                        remote.value(QStringLiteral("org_policy")).toObject().value(QStringLiteral("org_id")).toString();
                    m_api->getDocument(
-                       QStringLiteral("https://auth.sarvam.ai/api/v2/me/orgs-with-workspaces"),
+                       Kivi::kEndpoints.auth + QStringLiteral("api/v2/me/orgs-with-workspaces"),
                        [this, client, id, remote, preferredOrgId, generation](
                            bool orgOk, int, const QJsonDocument &document, const QString &) {
                            if (generation != m_privacyGeneration)
@@ -2518,7 +2520,7 @@ void KiviDaemon::startEdit() {
     target.appName = window.className;
     target.windowTitle = window.title;
     bool sensitive = false;
-    QString selected = Kivi::captureSelectedText(target, 1200, &sensitive);
+    QString selected = Kivi::captureSelectedText(target, Kivi::kTimings.desktop.editSelectedText, &sensitive);
     if (sensitive) {
         m_error = tr("Kivi doesn't edit passwords or sensitive fields.");
         broadcastState();
@@ -2529,7 +2531,7 @@ void KiviDaemon::startEdit() {
         if (readClipboard(&previous) && !previous.isEmpty())
             suppressClipboardText(previous);
         m_clipboardQuietUntil = QDateTime::currentMSecsSinceEpoch() + 2500;
-        selected = captureClipboardSelection(window, 450);
+        selected = captureClipboardSelection(window, Kivi::kTimings.desktop.copySelection);
         suppressClipboardText(selected);
     }
     if (selected.trimmed().isEmpty()) {
@@ -2639,7 +2641,7 @@ void KiviDaemon::beginSession(const QString &bearer) {
     bool voiceEligible = Kivi::voiceSendEligible(m_voiceSendSettings, voiceTarget, voiceContext);
     if (voiceEligible && !m_voiceSendTrigger.isEmpty() && !voiceTarget.terminal) {
         const Kivi::SensitiveFocus focus =
-            Kivi::probeSensitiveFocus(screenTargetForWindow(window), 300);
+            Kivi::probeSensitiveFocus(screenTargetForWindow(window), Kivi::kTimings.desktop.sensitiveFocus);
         if (focus == Kivi::SensitiveFocus::Sensitive)
             voiceTarget.sensitive = true;
         else if (focus == Kivi::SensitiveFocus::Unknown)

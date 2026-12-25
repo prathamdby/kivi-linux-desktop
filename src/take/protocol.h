@@ -16,7 +16,6 @@ namespace Kivi {
 inline constexpr int kSampleRate = 16000;
 inline constexpr int kFrameBytes = 640; // 20 ms of 16 kHz mono PCM16
 inline constexpr int kMaxFramesPerPacket = 256;
-inline constexpr char kDefaultWsUrl[] = "wss://kivi.sarvam.ai/v1/dictate/stream";
 // The shipped Windows client identifies itself with these values. The hosted
 // service is built for that client, so the Linux client presents the same
 // identity until Sarvam offers a documented desktop protocol.

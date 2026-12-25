@@ -19,7 +19,7 @@ Backend::~Backend() {
 }
 
 Backend::Backend(QObject *parent) : QObject(parent) {
-    m_reconnect.setInterval(1000);
+    m_reconnect.setInterval(Kivi::kTimings.ipc.windowReconnect);
     connect(&m_reconnect, &QTimer::timeout, this, [this] {
         if (m_wantsConnection && !m_connected && m_socket.state() == QLocalSocket::UnconnectedState) {
             m_socket.connectToServer(KiviPaths::socketPath());
@@ -58,7 +58,7 @@ void Backend::connectToDaemon() {
 void Backend::keepServiceRunning(std::function<bool()> start, int retryMs) {
     m_startService = std::move(start);
     m_retryMs = retryMs;
-    m_reconnect.setInterval(qMin(1000, retryMs));
+    m_reconnect.setInterval(qMin(Kivi::kTimings.ipc.windowReconnect, retryMs));
 }
 
 void Backend::startService() {

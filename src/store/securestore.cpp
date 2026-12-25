@@ -1,5 +1,6 @@
 #include "store/securestore.h"
 
+#include "core/timings.h"
 #include "core/paths.h"
 
 #include <QCryptographicHash>
@@ -97,7 +98,7 @@ QString keyringLookup(const QString &key) {
     process.start(QStringLiteral("secret-tool"),
                   {QStringLiteral("lookup"), QStringLiteral("service"), QStringLiteral("kivi"),
                    QStringLiteral("key"), key});
-    if (!process.waitForFinished(1500)) {
+    if (!process.waitForFinished(Kivi::kTimings.store.secretTool)) {
         process.kill();
         return {};
     }
@@ -113,11 +114,11 @@ bool keyringStore(const QString &key, const QString &value) {
     process.start(QStringLiteral("secret-tool"),
                   {QStringLiteral("store"), QStringLiteral("--label"), QStringLiteral("Kivi"),
                    QStringLiteral("service"), QStringLiteral("kivi"), QStringLiteral("key"), key});
-    if (!process.waitForStarted(800))
+    if (!process.waitForStarted(Kivi::kTimings.store.secretStart))
         return false;
     process.write(value.toUtf8());
     process.closeWriteChannel();
-    if (!process.waitForFinished(1500)) {
+    if (!process.waitForFinished(Kivi::kTimings.store.secretTool)) {
         process.kill();
         return false;
     }
@@ -131,7 +132,7 @@ bool keyringClear(const QString &key) {
     process.start(QStringLiteral("secret-tool"),
                   {QStringLiteral("clear"), QStringLiteral("service"), QStringLiteral("kivi"),
                    QStringLiteral("key"), key});
-    if (!process.waitForFinished(1500)) {
+    if (!process.waitForFinished(Kivi::kTimings.store.secretTool)) {
         process.kill();
         return false;
     }

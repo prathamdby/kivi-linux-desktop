@@ -26,7 +26,7 @@ bool startDaemon() {
 }
 
 bool ensureDaemon(QString *error) {
-    if (canConnect(200))
+    if (canConnect(Kivi::kTimings.ipc.startProbe))
         return true;
     if (!startDaemon()) {
         if (error)
@@ -35,9 +35,9 @@ bool ensureDaemon(QString *error) {
     }
     QElapsedTimer timer;
     timer.start();
-    while (timer.elapsed() < 4000) {
-        QThread::msleep(40);
-        if (canConnect(100))
+    while (timer.elapsed() < Kivi::kTimings.ipc.startWait) {
+        QThread::msleep(Kivi::kTimings.ipc.startPoll);
+        if (canConnect(Kivi::kTimings.ipc.startPollProbe))
             return true;
     }
     if (error)
@@ -50,7 +50,7 @@ QJsonObject requestSync(const QString &command, const QJsonObject &arguments, bo
         *ok = false;
     QLocalSocket socket;
     socket.connectToServer(KiviPaths::socketPath());
-    if (!socket.waitForConnected(600)) {
+    if (!socket.waitForConnected(Kivi::kTimings.ipc.connect)) {
         return QJsonObject{{QStringLiteral("ok"), false},
                            {QStringLiteral("error"), QStringLiteral("Kivi is not running.")}};
     }
@@ -66,7 +66,7 @@ QJsonObject requestSync(const QString &command, const QJsonObject &arguments, bo
     while (timer.elapsed() < timeoutMs) {
         QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
         if (socket.bytesAvailable() == 0 && socket.state() == QLocalSocket::ConnectedState)
-            socket.waitForReadyRead(50);
+            socket.waitForReadyRead(Kivi::kTimings.ipc.replySlice);
         QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
         if (socket.state() != QLocalSocket::ConnectedState && socket.bytesAvailable() == 0)
             break;

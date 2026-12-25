@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/endpoints.h"
+
 #include <QByteArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -44,5 +46,5 @@ private:
     QNetworkAccessManager m_network;
     BearerFetcher m_bearer;
     BearerFetcher m_refresh;
-    QUrl m_baseUrl = QUrl(QStringLiteral("https://kivi.sarvam.ai/"));
+    QUrl m_baseUrl = QUrl(Kivi::kEndpoints.rest);
 };

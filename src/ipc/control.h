@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/timings.h"
+
 #include <QJsonObject>
 #include <QString>
 
@@ -15,6 +17,6 @@ bool ensureDaemon(QString *error = nullptr);
 // Sends one command and waits for its response. Events pushed before the
 // response are ignored; the daemon pushes fresh state after every command.
 QJsonObject requestSync(const QString &command, const QJsonObject &arguments = {}, bool *ok = nullptr,
-                        int timeoutMs = 3000);
+                        int timeoutMs = Kivi::kTimings.ipc.reply);
 
 } // namespace KiviControl

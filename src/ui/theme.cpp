@@ -1,4 +1,5 @@
 #include "ui/theme.h"
+#include "core/timings.h"
 
 #include <QDir>
 #include <QFile>
@@ -135,7 +136,7 @@ Theme::Theme(const QString &directory, QObject *parent, const QString &hyprctl, 
     : QObject(parent),
       m_directory(directory.isEmpty() ? QDir::homePath() + "/.local/state/omarchy/current" : directory) {
     m_debounce.setSingleShot(true);
-    m_debounce.setInterval(80);
+    m_debounce.setInterval(Kivi::kTimings.ui.reload);
     connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, [this] { m_debounce.start(); });
     connect(&m_watcher, &QFileSystemWatcher::fileChanged, this, [this] { m_debounce.start(); });
     connect(&m_debounce, &QTimer::timeout, this, &Theme::reload);
@@ -145,7 +146,7 @@ Theme::Theme(const QString &directory, QObject *parent, const QString &hyprctl, 
     const bool hyprland = directory.isEmpty() && !qEnvironmentVariableIsEmpty("HYPRLAND_INSTANCE_SIGNATURE");
     m_hyprctl = !hyprctl.isEmpty() ? hyprctl : hyprland ? QStandardPaths::findExecutable("hyprctl") : QString();
     m_roundingTimeout.setSingleShot(true);
-    m_roundingTimeout.setInterval(500);
+    m_roundingTimeout.setInterval(Kivi::kTimings.ui.rounding);
     connect(&m_roundingTimeout, &QTimer::timeout, &m_roundingProcess, &QProcess::kill);
     connect(&m_roundingProcess, &QProcess::errorOccurred, this, [this] { m_roundingTimeout.stop(); });
     connect(&m_roundingProcess, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
@@ -174,15 +175,15 @@ Theme::Theme(const QString &directory, QObject *parent, const QString &hyprctl, 
                 refreshRounding();
     });
     connect(&m_events, &QLocalSocket::connected, this, [this] {
-        m_reconnect.setInterval(1000);
+        m_reconnect.setInterval(Kivi::kTimings.ui.themeReconnect);
         refreshRounding();
     });
     m_reconnect.setSingleShot(true);
-    m_reconnect.setInterval(1000);
+    m_reconnect.setInterval(Kivi::kTimings.ui.themeReconnect);
     connect(&m_events, &QLocalSocket::disconnected, &m_reconnect, qOverload<>(&QTimer::start));
     connect(&m_events, &QLocalSocket::errorOccurred, &m_reconnect, qOverload<>(&QTimer::start));
     connect(&m_reconnect, &QTimer::timeout, this, [this, events] {
-        m_reconnect.setInterval(std::min(m_reconnect.interval() * 2, 60000));
+        m_reconnect.setInterval(std::min(m_reconnect.interval() * 2, Kivi::kTimings.ui.themeReconnectMax));
         m_events.abort();
         m_events.connectToServer(events, QIODevice::ReadOnly);
     });
@@ -198,7 +199,7 @@ Theme::~Theme() {
     m_roundingProcess.disconnect();
     if (m_roundingProcess.state() != QProcess::NotRunning) {
         m_roundingProcess.kill();
-        m_roundingProcess.waitForFinished(1000);
+        m_roundingProcess.waitForFinished(Kivi::kTimings.ui.roundingProcessExit);
     }
 }
 

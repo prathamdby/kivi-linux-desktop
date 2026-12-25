@@ -1,6 +1,7 @@
 #pragma once
 
 #include "take/protocol.h"
+#include "core/endpoints.h"
 
 #include <QElapsedTimer>
 #include <QList>
@@ -16,7 +17,7 @@ class AudioCapture;
 class QNetworkReply;
 
 struct DictationConfig {
-    QString wsUrl = QString::fromLatin1(Kivi::kDefaultWsUrl);
+    QString wsUrl = Kivi::kEndpoints.dictation;
     // Optional override for REST recovery (tests); defaults to the wsUrl host.
     QString restBaseUrl;
     QString bearer;

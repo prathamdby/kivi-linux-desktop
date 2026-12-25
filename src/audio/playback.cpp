@@ -1,5 +1,6 @@
 #include "audio/playback.h"
 
+#include "core/timings.h"
 #include "core/paths.h"
 
 #include <QCoreApplication>
@@ -63,7 +64,7 @@ QString mprisPlaybackStatus(QDBusConnection &bus, const QString &service) {
         QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("Get"));
     message << QStringLiteral("org.mpris.MediaPlayer2.Player")
             << QStringLiteral("PlaybackStatus");
-    const QDBusMessage reply = bus.call(message, QDBus::Block, 400);
+    const QDBusMessage reply = bus.call(message, QDBus::Block, Kivi::kTimings.audio.busCall);
     if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty())
         return {};
     const QVariant value = reply.arguments().at(0).value<QDBusVariant>().variant();
@@ -74,7 +75,7 @@ bool mprisCall(QDBusConnection &bus, const QString &service, const QString &meth
     const QDBusMessage message = QDBusMessage::createMethodCall(
         service, QStringLiteral("/org/mpris/MediaPlayer2"),
         QStringLiteral("org.mpris.MediaPlayer2.Player"), method);
-    const QDBusMessage reply = bus.call(message, QDBus::Block, 500);
+    const QDBusMessage reply = bus.call(message, QDBus::Block, Kivi::kTimings.audio.busSlowCall);
     return reply.type() != QDBusMessage::ErrorMessage;
 }
 
@@ -199,17 +200,17 @@ public:
     }
 
 private:
-    CommandResult run(const QString &program, const QStringList &args, int timeoutMs = 900) {
+    CommandResult run(const QString &program, const QStringList &args, int timeoutMs = Kivi::kTimings.audio.command) {
         CommandResult result;
         if (program.isEmpty())
             return result;
         QProcess process;
         process.start(program, args);
-        if (!process.waitForStarted(400))
+        if (!process.waitForStarted(Kivi::kTimings.audio.commandStart))
             return result;
         if (!process.waitForFinished(timeoutMs)) {
             process.kill();
-            process.waitForFinished(250);
+            process.waitForFinished(Kivi::kTimings.audio.commandKill);
             return result;
         }
         result.out = process.readAllStandardOutput();
@@ -344,7 +345,7 @@ private:
                 ::prctl(PR_SET_PDEATHSIG, SIGTERM);
             });
             m_filter->start(m_pipewire, {QStringLiteral("-c"), m_configPath});
-            if (!m_filter->waitForStarted(1000)) {
+            if (!m_filter->waitForStarted(Kivi::kTimings.audio.filterStart)) {
                 qWarning("Kivi Muffle filter process could not start.");
                 return failFilter();
             }
@@ -352,14 +353,14 @@ private:
 
         QElapsedTimer timer;
         timer.start();
-        while (timer.elapsed() < 1500) {
+        while (timer.elapsed() < Kivi::kTimings.audio.filterSettle) {
             if (sinkExists(kMuffleSink)) {
                 m_filterBackoffMs = 0;
                 return true;
             }
             if (m_filter->state() == QProcess::NotRunning)
                 break;
-            QThread::msleep(25);
+            QThread::msleep(Kivi::kTimings.audio.filterPoll);
         }
         qWarning("Kivi Muffle filter did not create its sink.");
         if (m_filter && m_filter->state() != QProcess::NotRunning && !sinkExists(kMuffleSink))
@@ -369,7 +370,7 @@ private:
 
     bool failFilter() {
         m_filterBackoffTimer.restart();
-        m_filterBackoffMs = m_filterBackoffMs <= 0 ? 2000 : qMin(30000, m_filterBackoffMs * 2);
+        m_filterBackoffMs = m_filterBackoffMs <= 0 ? Kivi::kTimings.audio.filterBackoff : qMin(Kivi::kTimings.audio.filterBackoffMax, m_filterBackoffMs * 2);
         return false;
     }
 
@@ -395,9 +396,9 @@ private:
         m_filter->disconnect();
         if (m_filter->state() != QProcess::NotRunning) {
             m_filter->terminate();
-            if (!m_filter->waitForFinished(500)) {
+            if (!m_filter->waitForFinished(Kivi::kTimings.audio.filterStop)) {
                 m_filter->kill();
-                m_filter->waitForFinished(500);
+                m_filter->waitForFinished(Kivi::kTimings.audio.filterStop);
             }
         }
         delete m_filter;
@@ -717,7 +718,7 @@ PlaybackController::PlaybackController(QObject *parent) : QObject(parent) {
 
     m_pollTimer = new QTimer(this);
     m_pollTimer->setSingleShot(true);
-    m_pollTimer->setInterval(800);
+    m_pollTimer->setInterval(Kivi::kTimings.audio.playbackPoll);
     connect(m_pollTimer, &QTimer::timeout, this, [this] {
         if (!m_worker || m_scanInFlight)
             return;

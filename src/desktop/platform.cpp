@@ -24,7 +24,7 @@ ActiveWindow parseActiveWindow(const QJsonObject &object) {
 ActiveWindow activeWindow(const QString &hyprctl) {
     QProcess process;
     process.start(hyprctl, {QStringLiteral("-j"), QStringLiteral("activewindow")});
-    if (!process.waitForFinished(900)) {
+    if (!process.waitForFinished(Kivi::kTimings.desktop.probeCommand)) {
         process.kill();
         return ActiveWindow();
     }
@@ -63,7 +63,7 @@ std::optional<QList<AudioInputDevice>> listAudioInputDevices() {
     QProcess process;
     process.start(QStringLiteral("pactl"), {QStringLiteral("-f"), QStringLiteral("json"), QStringLiteral("list"),
                                            QStringLiteral("sources")});
-    if (process.waitForFinished(1200) && process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0) {
+    if (process.waitForFinished(Kivi::kTimings.desktop.listCommand) && process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0) {
         listed = parsePactlSourcesJson(process.readAllStandardOutput());
         if (!listed->isEmpty())
             return listed;
@@ -73,7 +73,7 @@ std::optional<QList<AudioInputDevice>> listAudioInputDevices() {
     fallback.start(QStringLiteral("pactl"), {QStringLiteral("list"), QStringLiteral("short"),
                                             QStringLiteral("sources")});
     QList<AudioInputDevice> devices;
-    if (!fallback.waitForFinished(1200) || fallback.exitStatus() != QProcess::NormalExit || fallback.exitCode() != 0)
+    if (!fallback.waitForFinished(Kivi::kTimings.desktop.listCommand) || fallback.exitStatus() != QProcess::NormalExit || fallback.exitCode() != 0)
         return listed;
     for (const QByteArray &line : fallback.readAllStandardOutput().split('\n')) {
         const QList<QByteArray> parts = line.trimmed().split('\t');
@@ -112,7 +112,7 @@ bool isTerminalClass(const QString &className) {
 bool readClipboard(QString *text) {
     QProcess process;
     process.start(QStringLiteral("wl-paste"), {QStringLiteral("--no-newline")});
-    if (!process.waitForFinished(600)) {
+    if (!process.waitForFinished(Kivi::kTimings.desktop.shortCommand)) {
         process.kill();
         return false;
     }
@@ -126,14 +126,14 @@ bool readClipboard(QString *text) {
 bool setClipboard(const QString &text) {
     QProcess process;
     process.start(QStringLiteral("wl-copy"), {});
-    if (!process.waitForStarted(600))
+    if (!process.waitForStarted(Kivi::kTimings.desktop.shortCommand))
         return false;
     process.write(text.toUtf8());
     process.closeWriteChannel();
-    if (!process.waitForFinished(1200)) {
+    if (!process.waitForFinished(Kivi::kTimings.desktop.listCommand)) {
         // wl-copy serves the selection in the background on some versions.
         process.kill();
-        process.waitForFinished(100);
+        process.waitForFinished(Kivi::kTimings.desktop.commandKill);
         return false;
     }
     return process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0;
@@ -147,7 +147,7 @@ constexpr int kMaxClipboardTotalBytes = 8 * 1024 * 1024;
 bool runClipboardRead(const QString &mime, QByteArray *data) {
     QProcess process;
     process.start(QStringLiteral("wl-paste"), {QStringLiteral("--no-newline"), QStringLiteral("--type"), mime});
-    if (!process.waitForFinished(900)) {
+    if (!process.waitForFinished(Kivi::kTimings.desktop.probeCommand)) {
         process.kill();
         return false;
     }
@@ -187,13 +187,13 @@ bool setClipboardBytes(const QByteArray &bytes, const QString &mime) {
     if (!mime.isEmpty())
         args << QStringLiteral("--type") << mime;
     process.start(QStringLiteral("wl-copy"), args);
-    if (!process.waitForStarted(600))
+    if (!process.waitForStarted(Kivi::kTimings.desktop.shortCommand))
         return false;
     process.write(bytes);
     process.closeWriteChannel();
-    if (!process.waitForFinished(1200)) {
+    if (!process.waitForFinished(Kivi::kTimings.desktop.listCommand)) {
         process.kill();
-        process.waitForFinished(100);
+        process.waitForFinished(Kivi::kTimings.desktop.commandKill);
         return false;
     }
     return process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0;
@@ -202,11 +202,11 @@ bool setClipboardBytes(const QByteArray &bytes, const QString &mime) {
 bool runWtype(const QStringList &args) {
     QProcess process;
     process.start(QStringLiteral("wtype"), args);
-    if (!process.waitForStarted(600))
+    if (!process.waitForStarted(Kivi::kTimings.desktop.shortCommand))
         return false;
-    if (!process.waitForFinished(1200)) {
+    if (!process.waitForFinished(Kivi::kTimings.desktop.listCommand)) {
         process.kill();
-        process.waitForFinished(100);
+        process.waitForFinished(Kivi::kTimings.desktop.commandKill);
         return false;
     }
     return process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0;
@@ -256,7 +256,7 @@ Kivi::ScreenTarget screenTargetForWindow(const ActiveWindow &window) {
 Kivi::SensitiveFocus sensitiveFocusForWindow(const ActiveWindow &window) {
     if (!window.valid)
         return Kivi::SensitiveFocus::Unknown;
-    return Kivi::probeSensitiveFocus(screenTargetForWindow(window), 300);
+    return Kivi::probeSensitiveFocus(screenTargetForWindow(window), Kivi::kTimings.desktop.sensitiveFocus);
 }
 
 } // namespace
@@ -276,7 +276,7 @@ ClipboardSnapshot snapshotClipboard() {
     QProcess list;
     list.start(QStringLiteral("wl-paste"), {QStringLiteral("--list-types")});
     QStringList types;
-    if (list.waitForFinished(700) && list.exitStatus() == QProcess::NormalExit && list.exitCode() == 0)
+    if (list.waitForFinished(Kivi::kTimings.desktop.monitors) && list.exitStatus() == QProcess::NormalExit && list.exitCode() == 0)
         types = parseClipboardTypes(list.readAllStandardOutput());
     if (types.isEmpty()) {
         QString text;
@@ -426,7 +426,7 @@ QString captureClipboardSelection(const ActiveWindow &window, int timeoutMs) {
     QElapsedTimer timer;
     timer.start();
     while (timer.elapsed() < timeoutMs) {
-        QThread::msleep(40);
+        QThread::msleep(Kivi::kTimings.desktop.copySelectionPoll);
         QString current;
         if (!readClipboard(&current))
             continue;
@@ -662,7 +662,7 @@ PasteResult pasteToActiveApp(const QString &text, bool autoPaste, const ActiveWi
     }
 
     if (!submit) {
-        QThread::msleep(250);
+        QThread::msleep(Kivi::kTimings.desktop.paste);
         restoreOwned();
         result.ok = true;
         result.pasted = true;
@@ -670,7 +670,7 @@ PasteResult pasteToActiveApp(const QString &text, bool autoPaste, const ActiveWi
         return result;
     }
 
-    const int settleMs = qBound(0, options.settleMs, 2000);
+    const int settleMs = qBound(0, options.settleMs, Kivi::kTimings.desktop.pasteSettleMax);
     if (settleMs > 0)
         QThread::msleep(static_cast<unsigned long>(settleMs));
     const ActiveWindow beforeReturn = activeWindow();

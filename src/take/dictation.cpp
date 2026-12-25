@@ -1,5 +1,6 @@
 #include "take/dictation.h"
 
+#include "core/timings.h"
 #include "audio/audio.h"
 
 #include <QAbstractSocket>
@@ -15,16 +16,8 @@ namespace {
 constexpr int kMaxPendingFrames = 600; // 12 seconds before the service is ready
 constexpr int kMaxReconnectAttempts = 6;
 constexpr int kMaxAudioResends = 3;
-constexpr int kConnectTimeoutMs = 12000;
-constexpr int kAckTimeoutMs = 4000;
-constexpr int kReadyTimeoutMs = 15000;
-constexpr int kPongDeadlineMs = 8000;
-constexpr int kFinalTimeoutMs = 120000;
-constexpr int kLateFinalWindowMs = 600000;
 constexpr int kLateFinalTransientLimit = 6;
-constexpr int kAuthRefreshIntervalMs = 720000;
-constexpr int kAuthAckTimeoutMs = 4000;
-constexpr int kReconnectDelays[kMaxReconnectAttempts] = {50, 250, 500, 1000, 1500, 2000};
+static_assert(std::size(Kivi::kTimings.dictation.reconnect) == kMaxReconnectAttempts);
 } // namespace
 
 DictationSession::DictationSession(const DictationConfig &config, AudioCapture *capture, QObject *parent)
@@ -37,7 +30,7 @@ DictationSession::DictationSession(const DictationConfig &config, AudioCapture *
     connect(&m_socket, &QWebSocket::errorOccurred, this, [this](QAbstractSocket::SocketError) { onSocketError(); });
     connect(&m_socket, &QWebSocket::disconnected, this, &DictationSession::onDisconnected);
 
-    m_pingTimer.setInterval(20000);
+    m_pingTimer.setInterval(Kivi::kTimings.dictation.ping);
     connect(&m_pingTimer, &QTimer::timeout, this, &DictationSession::sendPing);
 
     m_finalTimer.setSingleShot(true);
@@ -161,14 +154,14 @@ void DictationSession::openSocket() {
     request.setRawHeader("X-Client-Timezone", timezone.toUtf8());
     request.setRawHeader("User-Agent", QByteArray("Kivi/") + m_config.version.toUtf8());
     m_socket.open(request);
-    m_connectTimer.start(kConnectTimeoutMs);
+    m_connectTimer.start(Kivi::kTimings.dictation.connect);
 }
 
 void DictationSession::onConnected() {
     if (!isActive() || m_cancelled)
         return;
     m_connectTimer.stop();
-    m_ackTimer.start(kAckTimeoutMs);
+    m_ackTimer.start(Kivi::kTimings.dictation.ack);
 }
 
 void DictationSession::stop() {
@@ -184,7 +177,7 @@ void DictationSession::stop() {
         m_capture->stop();
     finishTake();
     if (!m_finalTimer.isActive())
-        m_finalTimer.start(kFinalTimeoutMs);
+        m_finalTimer.start(Kivi::kTimings.dictation.final);
     if (m_ready && m_contextSent)
         sendEos();
 }
@@ -233,9 +226,11 @@ void DictationSession::onTextMessage(const QString &text) {
     case Kivi::ServerMessage::Kind::EosAck:
     case Kivi::ServerMessage::Kind::FormattingProgress:
         if (message.expectedFormatMs > 0) {
-            m_finalTimer.start(qBound(30000, static_cast<int>(message.expectedFormatMs) + 15000, 180000));
+            m_finalTimer.start(qBound(Kivi::kTimings.dictation.formatMin,
+                                       static_cast<int>(message.expectedFormatMs) + Kivi::kTimings.dictation.formatSlack,
+                                       Kivi::kTimings.dictation.formatMax));
         } else if (m_eosSent && !m_finalTimer.isActive()) {
-            m_finalTimer.start(kFinalTimeoutMs);
+            m_finalTimer.start(Kivi::kTimings.dictation.final);
         }
         break;
     case Kivi::ServerMessage::Kind::AudioIncomplete:
@@ -255,7 +250,7 @@ void DictationSession::onTextMessage(const QString &text) {
             break;
         }
         m_audioComplete = true;
-        m_finalTimer.start(kFinalTimeoutMs);
+        m_finalTimer.start(Kivi::kTimings.dictation.final);
         break;
     }
     case Kivi::ServerMessage::Kind::Final: {
@@ -349,9 +344,9 @@ void DictationSession::handleAck(const Kivi::ServerMessage &message) {
     info.idleTimeoutSecs = m_config.idleTimeoutSecs;
     sendJson(Kivi::buildContextJson(info));
     m_contextSent = true;
-    m_readyTimer.start(kReadyTimeoutMs);
+    m_readyTimer.start(Kivi::kTimings.dictation.ready);
     m_pingTimer.start();
-    m_authRefreshTimer.start(kAuthRefreshIntervalMs);
+    m_authRefreshTimer.start(Kivi::kTimings.dictation.authRefresh);
     m_pongMisses = 0;
     m_pongTimer.stop();
 }
@@ -430,7 +425,7 @@ void DictationSession::handleAudioIncomplete(const Kivi::ServerMessage &message)
     // The server asks for the manifest again after repairing an EOS upload.
     sendJson(Kivi::buildEndOfSpeechJson(m_traceId, m_config.stylePreset, m_config.languageHint,
                                        m_addressed->manifest(m_generation), true, m_screenContext));
-    m_finalTimer.start(kFinalTimeoutMs);
+    m_finalTimer.start(Kivi::kTimings.dictation.final);
 }
 
 void DictationSession::onAudioChunk(const QByteArray &pcm) {
@@ -472,7 +467,7 @@ void DictationSession::finishTake() {
         target.appClass = m_config.appClass;
         target.appName = m_config.appName;
         target.windowTitle = m_config.windowTitle;
-        m_screenContext = Kivi::captureScreenContext(target, 1800);
+        m_screenContext = Kivi::captureScreenContext(target, Kivi::kTimings.desktop.screenContext);
     }
     const QList<Kivi::AddressedTake::Chunk> chunks = m_addressed->finish();
     m_takeFinished = true;
@@ -501,7 +496,7 @@ void DictationSession::sendEos() {
         m_phase = QStringLiteral("finishing");
         emit phaseChanged(m_phase);
     }
-    m_finalTimer.start(kFinalTimeoutMs);
+    m_finalTimer.start(Kivi::kTimings.dictation.final);
 }
 
 void DictationSession::sendAudioChunk(const Kivi::AddressedTake::Chunk &chunk) {
@@ -537,7 +532,7 @@ void DictationSession::sendPing() {
     if (isActive() && m_socket.state() == QAbstractSocket::ConnectedState) {
         QJsonObject ping{{QStringLiteral("type"), QStringLiteral("ping")}};
         sendJson(ping);
-        m_pongTimer.start(kPongDeadlineMs);
+        m_pongTimer.start(Kivi::kTimings.dictation.pong);
     }
 }
 
@@ -577,7 +572,7 @@ void DictationSession::sendAuthRefresh() {
             m_config.bearer = bearer;
         sendJson(QJsonObject{{QStringLiteral("type"), QStringLiteral("auth_refresh")},
                              {QStringLiteral("token"), m_config.bearer}});
-        m_authAckTimer.start(kAuthAckTimeoutMs);
+        m_authAckTimer.start(Kivi::kTimings.dictation.authAck);
     };
     if (m_config.refreshBearer)
         m_config.refreshBearer(proceed);
@@ -607,7 +602,7 @@ void DictationSession::handleLinkLoss(const QString &code, const QString &messag
     }
     const int index = qBound(0, m_reconnectAttempts, kMaxReconnectAttempts - 1);
     ++m_reconnectAttempts;
-    m_reconnectTimer.start(kReconnectDelays[index]);
+    m_reconnectTimer.start(Kivi::kTimings.dictation.reconnect[index]);
 }
 
 void DictationSession::onSocketError() {
@@ -661,13 +656,13 @@ void DictationSession::startLateFinalLookup(const QString &fallbackCode, const Q
 void DictationSession::scheduleLateFinalPoll(int delayMs) {
     if (!isActive() || m_cancelled || !m_lateFinalActive)
         return;
-    m_lateFinalTimer.start(qBound(0, delayMs, 5000));
+    m_lateFinalTimer.start(qBound(0, delayMs, Kivi::kTimings.dictation.lateFinalPollMax));
 }
 
 void DictationSession::pollLateFinal() {
     if (!isActive() || m_cancelled || !m_lateFinalActive)
         return;
-    if (m_lateFinalClock.isValid() && m_lateFinalClock.elapsed() >= kLateFinalWindowMs) {
+    if (m_lateFinalClock.isValid() && m_lateFinalClock.elapsed() >= Kivi::kTimings.dictation.lateFinalWindow) {
         fail(QStringLiteral("LATE_FINAL_TIMEOUT"), tr("Kivi could not recover the final text."));
         return;
     }
@@ -708,8 +703,8 @@ void DictationSession::handleLateFinalReply(QNetworkReply *reply) {
     const QString state = object.value(QStringLiteral("state")).toString();
     auto retryAfter = [&object]() {
         const QJsonValue value = object.value(QStringLiteral("retry_after_ms"));
-        const int delay = value.isDouble() ? static_cast<int>(value.toDouble()) : 1000;
-        return qBound(500, delay, 5000);
+        const int delay = value.isDouble() ? static_cast<int>(value.toDouble()) : Kivi::kTimings.dictation.lateFinalPoll;
+        return qBound(Kivi::kTimings.dictation.lateFinalPollMin, delay, Kivi::kTimings.dictation.lateFinalPollMax);
     };
 
     if (status == 200 && document.isObject()) {
@@ -753,7 +748,7 @@ void DictationSession::handleLateFinalReply(QNetworkReply *reply) {
                                                          : tr("Could not reach Kivi to recover the final text."));
             return;
         }
-        scheduleLateFinalPoll(1000 * m_lateFinalTransientFailures);
+        scheduleLateFinalPoll(Kivi::kTimings.dictation.lateFinalPoll * m_lateFinalTransientFailures);
         return;
     }
     fail(QStringLiteral("LATE_FINAL_UNAVAILABLE"), tr("Kivi could not recover the final text."));
