@@ -171,18 +171,18 @@ private:
             if (format.mime == mime)
                 data = format.data;
         }
+        bool sent = false;
         if (data) {
             const int fd = duplicate(
                 invoke(QLatin1String(kClipboard), QStringLiteral("SelectionWrite"), {session, serial}));
             if (fd >= 0) {
                 if (isTextMime(mime))
                     ++m_requests;
-                writeAndClose(fd, *data);
-            } else {
-                data.reset();
+                sent = writeAndCloseWithin(fd, *data, Kivi::kTimings.desktop.clipboardTransfer);
             }
         }
-        invoke(QLatin1String(kClipboard), QStringLiteral("SelectionWriteDone"), {session, serial, data.has_value()});
+        // Locals only from here: the wait serves events, which may destroy this.
+        invoke(QLatin1String(kClipboard), QStringLiteral("SelectionWriteDone"), {session, serial, sent});
     }
 
     const std::shared_ptr<Session> m_session;

@@ -132,6 +132,7 @@ struct Timings {
         int portalIdle = 15000;
         int portalOwner = 150; // the clipboard's owner is reported shortly after a session starts
         int clipboardRead = 1000;
+        int clipboardTransfer = 5000; // a reader that takes the clipboard slower than this failed
         int wlList = 700;
         int wlRead = 900;
         int wlWrite = 1200;
