@@ -3919,6 +3919,41 @@ private slots:
         QCOMPARE(app.state().value("error").toString(), QString());
     }
 
+    void deletedRetryLeavesTheNextSignInAlone() {
+        DaemonHarness app;
+        QVERIFY(writeDemoSession(app.dir.path() + "/data", "org-1", "workspace-1", 0));
+        bool holdTokens = false;
+        int held = 0;
+        app.sarvam.respond = [&](const FakeSarvam::Request &request) {
+            if (request.path != "/api/v2/auth/jwt")
+                return FakeSarvam::Response();
+            if (holdTokens && ++held == 1)
+                return FakeSarvam::Response{500, "{}", 500};
+            const QString expired = QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
+            return FakeSarvam::Response{200, compactJson({{"token", "org-jwt"}, {"expires_at", expired}}),
+                                        holdTokens ? 1500 : 0};
+        };
+        app.service.finalFor = [](const QJsonObject &) { return finalMessage("Older take", true); };
+        QVERIFY(app.start());
+        QVERIFY(app.quietSettings(true));
+        QVERIFY(app.dictate());
+        const QString older = app.state().value("lastTakeId").toString();
+        app.service.finalFor = [](const QJsonObject &) { return finalMessage("Newer take", true); };
+        QVERIFY(app.dictate());
+        const QString newer = app.state().value("lastTakeId").toString();
+        app.service.finalFor = [](const QJsonObject &) { return finalMessage("Polished"); };
+        QTest::qWait(300);
+        holdTokens = true;
+        QVERIFY(app.call("take_retry_all"));
+        QTRY_COMPARE_WITH_TIMEOUT(held, 1, 4000);
+        QVERIFY(app.call("history_delete", {{"id", newer}}));
+        QTRY_COMPARE_WITH_TIMEOUT(app.history().at(0).toObject().value("status").toString(),
+                                  QStringLiteral("complete"), 4000);
+        QCOMPARE(app.history().size(), 1);
+        QCOMPARE(app.history().at(0).toObject().value("id").toString(), older);
+        QCOMPARE(app.state().value("error").toString(), QString());
+    }
+
     void retryUsesResolvedStylePreset_data() {
         QTest::addColumn<bool>("fromRecording");
         QTest::addColumn<QString>("resolved");
@@ -3966,7 +4001,9 @@ private slots:
         QString replayPreset;
         app.service.finalFor = [&](const QJsonObject &endOfSpeech) {
             replayPreset = endOfSpeech.value("general_app_style_preset").toString();
-            return finalMessage("Hello world");
+            QJsonObject message = finalMessage("Hello world");
+            message.remove("resolved_preset");
+            return message;
         };
         QVERIFY(app.call("take_retry", {{"id", takeId}}));
         if (fromRecording) {
@@ -3975,6 +4012,9 @@ private slots:
             QTRY_VERIFY_WITH_TIMEOUT(!previewBody.isEmpty(), 4000);
             QCOMPARE(QJsonDocument::fromJson(previewBody).object().value("base_preset").toString(), expected);
         }
+        QTRY_COMPARE_WITH_TIMEOUT(app.history().at(0).toObject().value("status").toString(),
+                                  QStringLiteral("complete"), 4000);
+        QCOMPARE(app.history().at(0).toObject().value("style_preset").toString(), expected);
     }
 
     void completedDeletionKeepsNewerDictation_data() {

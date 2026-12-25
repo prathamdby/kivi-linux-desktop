@@ -3229,8 +3229,8 @@ bool KiviDaemon::beginRetryForTake(const QString &takeId, QString *error) {
         m_phase = QStringLiteral("connecting");
         syncPlayback();
         broadcastState();
-        m_auth->currentBearer([this](bool ok, const QString &bearer, const QString &err) {
-            if (!m_starting)
+        m_auth->currentBearer([this, takeId](bool ok, const QString &bearer, const QString &err) {
+            if (!m_starting || takeId != m_retryCurrentId)
                 return;
             m_starting = false;
             if (!ok) {
@@ -3294,12 +3294,14 @@ void KiviDaemon::retryRawText(const QString &takeId, const QString &rawText, con
     QString preset = meta.value(QStringLiteral("stylePreset")).toString();
     if (preset.isEmpty())
         preset = m_settings.stylePreset;
+    if (preset.isEmpty())
+        preset = QStringLiteral("casual");
     QJsonObject body{
         {QStringLiteral("raw_text"), rawText},
-        {QStringLiteral("base_preset"), preset.isEmpty() ? QStringLiteral("casual") : preset},
+        {QStringLiteral("base_preset"), preset},
     };
     m_api->post(QStringLiteral("v1/format-preview"), body,
-                [this, takeId, rawText, meta, retryGeneration](bool ok, int, const QJsonObject &json,
+                [this, takeId, rawText, meta, preset, retryGeneration](bool ok, int, const QJsonObject &json,
                                                               const QString &error) {
                     if (retryGeneration != m_retryGeneration)
                         return;
@@ -3330,7 +3332,7 @@ void KiviDaemon::retryRawText(const QString &takeId, const QString &rawText, con
                             record.appName = meta.value(QStringLiteral("appName")).toString();
                             record.appClass = meta.value(QStringLiteral("appClass")).toString();
                             record.languageHint = meta.value(QStringLiteral("languageHint")).toString();
-                            record.stylePreset = meta.value(QStringLiteral("stylePreset")).toString();
+                            record.stylePreset = preset;
                             record.durationMs = static_cast<qint64>(
                                 meta.value(QStringLiteral("durationMs")).toDouble(0));
                             completeRetryHistory(record);
