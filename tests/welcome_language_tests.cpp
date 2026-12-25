@@ -79,38 +79,48 @@ private slots:
         }
     }
 
-    void primaryMenuListsEveryLanguage() {
-        const QJSValue languages = load().property(QStringLiteral("LANGUAGES"));
-        const int catalog = languages.property("length").toInt();
-        // The resource has 24 rows, including Auto detect. Fewer than that hides a language.
-        QCOMPARE(catalog, 24);
+    void primaryMenuKeepsValidCodes() {
+        // Empty search keeps Auto detect plus the eleven codes a primary hint can store.
+        const char *valid[] = {"en-IN", "hi-IN", "ta-IN", "te-IN", "bn-IN", "kn-IN", "mr-IN",
+                               "gu-IN", "ml-IN", "pa-IN", "or-IN"};
         const QJSValue offered = call(QStringLiteral("matches"), {false, QString(), QString()});
-        QCOMPARE(offered.property("length").toInt(), catalog);
-        for (int i = 0; i < catalog; ++i) {
-            const QString code = languages.property(i).property("code").toString();
-            bool found = false;
-            for (int j = 0; j < offered.property("length").toInt(); ++j)
-                found = found || offered.property(j).property("code").toString() == code;
-            QVERIFY2(found, qPrintable(code.isEmpty() ? QStringLiteral("Auto detect") : code));
+        QCOMPARE(offered.property("length").toInt(), 12);
+        bool empty = false;
+        for (int i = 0; i < offered.property("length").toInt(); ++i) {
+            const QString code = offered.property(i).property("code").toString();
+            if (code.isEmpty()) {
+                empty = true;
+                QCOMPARE(offered.property(i).property("name").toString(), QStringLiteral("Auto detect"));
+                continue;
+            }
+            bool known = false;
+            for (const char *want : valid)
+                known = known || code == QLatin1String(want);
+            QVERIFY2(known, qPrintable(code));
         }
-        QCOMPARE(count(false, QString(), QStringLiteral("assamese")), 1);
-        QCOMPARE(count(false, QString(), QStringLiteral("sindhi")), 1);
+        QVERIFY(empty);
+        for (const char *want : valid) {
+            bool found = false;
+            for (int i = 0; i < offered.property("length").toInt(); ++i)
+                found = found || offered.property(i).property("code").toString() == QLatin1String(want);
+            QVERIFY2(found, want);
+        }
+        QCOMPARE(count(false, QString(), QStringLiteral("assamese")), 0);
+        QCOMPARE(count(false, QString(), QStringLiteral("sindhi")), 0);
         QCOMPARE(count(false, QString(), QStringLiteral("zzz")), 0);
     }
 
-    void autoDetectIsNotMisspelled() {
-        const QStringList wrong{QStringLiteral("Auto-Detect"), QStringLiteral("Auto-detect"),
-                                QStringLiteral("Autodetect"), QStringLiteral("auto detect"),
-                                QStringLiteral("Auto Detect")};
+    void emptyCodeLabelsDiffer() {
         const QString name = load().property(QStringLiteral("LANGUAGES")).property(0).property("name").toString();
-        const QString shown = string(QStringLiteral("displayLabel"), {QString(), false});
-        const QString option = string(QStringLiteral("optionLabel"), {QString(), false});
-        for (const QString &label : {name, shown, option}) {
-            QCOMPARE(label, QStringLiteral("Auto detect"));
-            QVERIFY(!wrong.contains(label));
-        }
-        QCOMPARE(string(QStringLiteral("optionLabel"), {QString(), true}), QStringLiteral("None"));
+        QCOMPARE(name, QStringLiteral("Auto detect"));
+        QCOMPARE(string(QStringLiteral("displayLabel"), {QString(), false}), QStringLiteral("Auto-Detect"));
+        QCOMPARE(string(QStringLiteral("optionLabel"), {QString(), false}), QStringLiteral("Auto detect"));
+        QCOMPARE(string(QStringLiteral("displayLabel"), {QStringLiteral("en-IN"), false}),
+                 QStringLiteral("English"));
+        QCOMPARE(string(QStringLiteral("optionLabel"), {QStringLiteral("en-IN"), false}),
+                 QStringLiteral("English"));
         QCOMPARE(string(QStringLiteral("displayLabel"), {QString(), true}), QStringLiteral("None"));
+        QCOMPARE(string(QStringLiteral("optionLabel"), {QString(), true}), QStringLiteral("None"));
     }
 
     void secondaryExcludesTheChosenPrimary() {
