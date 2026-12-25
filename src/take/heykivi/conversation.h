@@ -28,6 +28,8 @@ struct Turn {
     QString placementStatus, placementReason, notPasted;
 };
 
+QString sourcePreview(const Turn &turn);
+
 struct Conversation {
     static constexpr int kTurns = 5;
     static constexpr int kQuestions = 20;

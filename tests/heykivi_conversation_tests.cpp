@@ -102,6 +102,34 @@ private slots:
         QCOMPARE(done.conversation.turns.first().clarifications.first().answerText, "Sam Lee");
     }
 
+    void answeringAQuestionLeavesItsTopicAsItWas() {
+        const Applied asked = exchange({}, ask("email Sam"), clarifyEnvelope("new", "Which Sam?"));
+        QJsonObject reply = authorEnvelope("continue", "Dear Sam Lee", "orb");
+        reply.insert("exchange_id", "exchange-1");
+        const Applied answered = exchange(asked.conversation, ask("Sam Lee"), reply);
+        QCOMPARE(answered.failure, "");
+        QCOMPARE(answered.conversation.turns.size(), 1);
+        QCOMPARE(answered.conversation.turns.first().relation, "new");
+    }
+
+    void aLongSelectionIsSentWholeAndShownCut() {
+        const QString selection = QStringLiteral("e\u0301").repeated(900);
+        const Applied first = exchange({}, ask("shorten", "active_host_selection", selection),
+                                       authorEnvelope("new", "Short", "orb"));
+        const QJsonObject row = buildRequest(first.conversation, ask("again"))
+                                    .body.value("logical_session_ledger").toObject()
+                                    .value("session").toObject().value("rows").toArray().first().toObject();
+        const QJsonObject source = row.value("selected_source").toObject();
+        QCOMPARE(source.value("text_preview").toString(), selection);
+        QCOMPARE(source.value("is_truncated").toBool(), true);
+
+        Presentation presentation;
+        presentation.expanded = true;
+        const QVariantMap shown = sections(first.conversation, presentation).at(1).toMap();
+        QCOMPARE(shown.value("text").toString(), QStringLiteral("e\u0301").repeated(600) + QStringLiteral("…"));
+        QCOMPARE(shown.value("detail").toString(), "Showing part of your selection");
+    }
+
     void onlyTheVerdictsTheStateAllowsAreAccepted_data() {
         QTest::addColumn<QString>("state");
         QTest::addColumn<QStringList>("accepted");

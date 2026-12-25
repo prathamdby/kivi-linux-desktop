@@ -26,6 +26,10 @@ QString prefix(const QString &text, int count) {
     return end < 0 ? text : text.left(end);
 }
 
+bool longerThan(const QString &text, int count) {
+    return prefix(text, count).size() < text.size();
+}
+
 QString newId() {
     return QUuid::createUuid().toString(QUuid::WithoutBraces);
 }
@@ -195,6 +199,10 @@ bool verdictAllowed(const QString &verdict, const Conversation &from) {
 }
 
 } // namespace
+
+QString sourcePreview(const Turn &turn) {
+    return turn.sourceCut ? prefix(turn.source, kSourceShown) + QStringLiteral("…") : turn.source;
+}
 
 const Turn *Conversation::pendingTurn() const {
     if (pendingExchangeId.isEmpty())
@@ -532,16 +540,16 @@ Applied applyReply(const Request &request, const Reply &reply) {
         turn.instruction = ask.instruction;
         turn.revisesTurnId = ask.revisesTurnId;
         turn.targetKind = ask.targetKind;
+        turn.appId = ask.appId;
+        turn.relation = verdict;
     }
     const bool asksTarget = row < 0 || (!turn.clarifications.isEmpty()
                                         && turn.clarifications.constLast().waitingFor == QLatin1String("target"));
     if (asksTarget && ask.targetKind == QLatin1String("active_host_selection") && !ask.text.trimmed().isEmpty()
-        && characters(ask.text) <= kSourceLimit) {
-        turn.source = prefix(ask.text, kSourceShown);
-        turn.sourceCut = characters(ask.text) > kSourceShown;
+        && !longerThan(ask.text, kSourceLimit)) {
+        turn.source = ask.text;
+        turn.sourceCut = longerThan(ask.text, kSourceShown);
     }
-    turn.appId = ask.appId;
-    turn.relation = verdict;
     turn.requestId = request.requestId;
     turn.stepId = reply.step ? reply.step->stepId : QString();
     turn.exchangeId.clear();

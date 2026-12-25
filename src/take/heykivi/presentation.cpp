@@ -81,7 +81,7 @@ QVariantList sections(const Conversation &conversation, const Presentation &pres
         if (presentation.expanded) {
             add(list, "instruction", turn.instruction);
             if (!turn.source.isEmpty())
-                add(list, "source", turn.source, {},
+                add(list, "source", sourcePreview(turn), {},
                     turn.sourceCut ? Words::tr("Showing part of your selection") : QString());
             for (const Clarification &clarification : turn.clarifications) {
                 if (!clarification.answered())
