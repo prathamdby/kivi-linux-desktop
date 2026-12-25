@@ -10,8 +10,9 @@ namespace Kivi {
 // Windows 1.9.9 builds them (WireEncoder.BuildContext and BuildEndOfSpeech,
 // StyleCatalog.ApplyRefresh, ClientFormatPrefsWire).
 //
-// snapshot: the GET v2/persona-styles body (or its v3 rewrite). Only its apps
-// (bundle_id, persona_slug) feed these fields; it carries no format presets.
+// snapshot: the GET v2/persona-styles body (or its v3 rewrite). Its personas
+// supply app_bundle_ids when a format row's list is empty. Snapshot apps do
+// not feed these fields. It carries no format presets.
 // formatRows: GET v1/format-preferences bodies, one per style. Windows builds
 // client_format_prefs from these alone, so a style without a row is left out
 // and "global" keeps the Windows seed.

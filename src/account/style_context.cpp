@@ -1,5 +1,6 @@
 #include "account/style_context.h"
 
+#include <QLocale>
 #include <QMap>
 #include <QStringList>
 
@@ -211,18 +212,26 @@ QJsonObject seededGlobalPrefs() {
 }
 
 QString personaSlug(const QJsonObject &object) {
-    const QString slug = stringOr(object, "persona_slug", QString());
+    QString slug = stringOr(object, "persona_slug", QString());
+    if (slug.isEmpty())
+        slug = stringOr(object, "slug", QString());
     return slug == QLatin1String("default") ? QStringLiteral("global") : slug;
 }
 
-void assign(QJsonObject *assignments, const QString &appKey, const QString &slug) {
-    const QString key = appKey.trimmed().toLower();
-    if (key.isEmpty())
-        return;
-    if (slug.isEmpty() || slug == QLatin1String("global"))
-        assignments->remove(key);
-    else
-        assignments->insert(key, slug);
+QString foldedAssignmentKey(const QString &value) {
+    const QString text = value.trimmed();
+    if (text.isEmpty())
+        return {};
+    return QLocale::c().toLower(text);
+}
+
+QStringList personaBundleIds(const QJsonObject &snapshot, const QString &slug) {
+    for (const QJsonValue &entry : snapshot.value(QStringLiteral("personas")).toArray()) {
+        const QJsonObject persona = entry.toObject();
+        if (personaSlug(persona) == slug)
+            return strings(persona.value(QStringLiteral("app_bundle_ids")));
+    }
+    return {};
 }
 
 } // namespace
@@ -242,17 +251,16 @@ QJsonObject StyleContext::contextFields() const {
         if (!isUserVisibleStyleScope(slug))
             continue;
         prefs.insert(slug, prefsForRow(row));
-        if (slug != QLatin1String("global")) {
-            const QStringList bundleIds = strings(row.value(QStringLiteral("app_bundle_ids")));
-            for (const QString &bundleId : bundleIds)
-                assign(&assignments, bundleId, slug);
+        if (slug == QLatin1String("global"))
+            continue;
+        const QJsonArray listed = row.value(QStringLiteral("app_bundle_ids")).toArray();
+        const QStringList bundleIds = listed.isEmpty() ? personaBundleIds(snapshot, slug)
+                                                       : strings(listed);
+        for (const QString &bundleId : bundleIds) {
+            const QString key = foldedAssignmentKey(bundleId);
+            if (!key.isEmpty())
+                assignments.insert(key, slug);
         }
-    }
-
-    const QJsonArray apps = snapshot.value(QStringLiteral("apps")).toArray();
-    for (const QJsonValue &entry : apps) {
-        const QJsonObject app = entry.toObject();
-        assign(&assignments, stringOr(app, "bundle_id", QString()), personaSlug(app));
     }
 
     QJsonObject fields = endOfSpeechFields();

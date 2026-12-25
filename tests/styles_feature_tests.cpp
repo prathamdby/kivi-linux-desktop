@@ -122,8 +122,7 @@ private slots:
     void contextSendsAssignmentsFromTheSnapshot() {
         StyleContext context{json(kSnapshot), {}, QStringLiteral("formal"), false};
         QJsonObject expected = json(R"({
-          "general_app_style_preset": "formal",
-          "user_app_assignments": {"code": "developer", "com.example.mail": "email", "slack": "work"}
+          "general_app_style_preset": "formal"
         })");
         expected.insert(QStringLiteral("client_format_prefs"),
                         QJsonObject{{QStringLiteral("global"), json(kSeed)}});
@@ -178,6 +177,31 @@ private slots:
         QCOMPARE(compact(prefs.value(QStringLiteral("custom_pirate")).toObject()), compact(expected));
         QCOMPARE(compact(fields.value(QStringLiteral("user_app_assignments")).toObject()),
                  QByteArray(R"({"discord":"custom_pirate"})"));
+    }
+
+    void contextAssignmentsFollowTheLiveRefresh() {
+        // Format-row ids win. An empty row falls back to the persona list.
+        // Snapshot apps, including a global slug, do not write or delete keys.
+        const QJsonObject snapshot = json(R"({
+          "personas": [
+            {"slug": "custom_work", "app_bundle_ids": ["Notes", "  ", "KITTY"]},
+            {"persona_slug": "custom_pirate", "app_bundle_ids": ["should-not-win"]}
+          ],
+          "apps": [
+            {"bundle_id": "Discord", "persona_slug": "global"},
+            {"bundle_id": "extra", "persona_slug": "custom_other"}
+          ]
+        })");
+        const QJsonObject pirate = json(R"({
+          "persona_slug": "custom_pirate", "base_preset": "casual",
+          "app_bundle_ids": [" Discord "]
+        })");
+        const QJsonObject work = json(R"({
+          "persona_slug": "custom_work", "base_preset": "casual", "app_bundle_ids": []
+        })");
+        const StyleContext context{snapshot, {pirate, work}, {}, false};
+        QCOMPARE(compact(context.contextFields().value(QStringLiteral("user_app_assignments")).toObject()),
+                 QByteArray(R"({"discord":"custom_pirate","kitty":"custom_work","notes":"custom_work"})"));
     }
 
     void contextOmitsAnInvalidPreset() {
@@ -616,6 +640,20 @@ private slots:
         QCOMPARE(again.last().name, QStringLiteral("Zed"));
     }
 
+    void discoverySkipsAFileLongerThan524288Bytes() {
+        QTemporaryDir dir;
+        const QByteArray okEntry = entry("Ok", "ok");
+        writeFile(dir.filePath("ok.desktop"),
+                  okEntry + QByteArray(524288 - okEntry.size(), ' '));
+        const QByteArray bigEntry = entry("Big", "big");
+        writeFile(dir.filePath("big.desktop"),
+                  bigEntry + QByteArray(524289 - bigEntry.size(), ' '));
+
+        const QList<StyleInstalledApp> apps = styleInstalledApps({dir.path()});
+        QCOMPARE(apps.size(), 1);
+        QCOMPARE(apps.first().name, QStringLiteral("Ok"));
+    }
+
     void chosenFileMustBeAnApp() {
         QTemporaryDir dir;
         writeFile(dir.filePath("slack"), "#!/bin/sh\n", true);
@@ -759,6 +797,53 @@ private slots:
         model.load(json(kSnapshot), false);
         model.add(QStringLiteral("gimp"));
         QCOMPARE(requests.size(), 0);
+    }
+
+    void removedAppLeavesThePickerUnlessPinned() {
+        const QJsonObject snapshot = json(R"({
+          "personas": [
+            {"slug": "global", "display_name": "Other Apps", "is_global": true},
+            {"slug": "developer", "display_name": "Developer"}
+          ],
+          "apps": [
+            {"bundle_id": "idle", "name": "Idle", "persona_slug": "global",
+             "placement": "assigned", "use_count": 0},
+            {"bundle_id": "kept", "name": "Kept", "persona_slug": "global", "use_count": 0,
+             "override": {"card": "formal"}},
+            {"bundle_id": "used", "name": "Used", "persona_slug": "global", "use_count": 1},
+            {"bundle_id": "hint", "name": "Hint", "persona_slug": "global",
+             "placement": "suggested", "use_count": 0},
+            {"bundle_id": "fresh", "name": "Fresh", "persona_slug": "developer",
+             "placement": "assigned", "use_count": 0}
+          ]
+        })");
+        StyleAppsModel developer(QStringLiteral("developer"), fixtureApps());
+        developer.load(snapshot, true);
+        const QStringList shown = column(developer.state().value("added"), "name")
+                                  + column(developer.state().value("others"), "name");
+        QVERIFY(!shown.contains(QStringLiteral("Idle")));
+        QVERIFY(shown.contains(QStringLiteral("Kept")));
+        QVERIFY(shown.contains(QStringLiteral("Used")));
+        QVERIFY(shown.contains(QStringLiteral("Hint")));
+        QVERIFY(shown.contains(QStringLiteral("Fresh")));
+
+        developer.remove(QStringLiteral("fresh"));
+        developer.assigned(QStringLiteral("fresh"), QStringLiteral("global"));
+        const QStringList afterRemove = column(developer.state().value("added"), "name")
+                                        + column(developer.state().value("others"), "name");
+        QVERIFY(!afterRemove.contains(QStringLiteral("Fresh")));
+
+        StyleAppsModel global(QStringLiteral("global"), fixtureApps());
+        global.load(snapshot, true);
+        global.add(QStringLiteral("gimp"));
+        global.assigned(QStringLiteral("gimp"), QStringLiteral("global"));
+        const QJsonObject released = json(R"({
+          "personas": [{"slug": "global", "is_global": true, "display_name": "Other Apps"}],
+          "apps": [{"bundle_id": "gimp", "name": "GIMP", "persona_slug": "global",
+                    "placement": "assigned", "use_count": 0}]
+        })");
+        global.load(released, true);
+        QCOMPARE(column(global.state().value("added"), "name"), QStringList{QStringLiteral("GIMP")});
     }
 
 private:

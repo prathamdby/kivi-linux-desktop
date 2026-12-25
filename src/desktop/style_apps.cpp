@@ -14,7 +14,7 @@ namespace Kivi {
 namespace {
 
 constexpr int kMaxFiles = 2000;
-constexpr qint64 kMaxBytes = 1024 * 1024;
+constexpr qint64 kMaxBytes = 524288;
 
 QString programOf(const QString &exec) {
     const QStringList tokens = QProcess::splitCommand(exec);

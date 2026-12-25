@@ -62,7 +62,9 @@ private:
         QString bundleId;
         QString name;
         QString slug;
+        QString placement;
         bool suggested = false;
+        bool hasOwnStyle = false;
         qint64 useCount = 0;
         QString lastSeen;
         QString ownNote;
@@ -79,6 +81,8 @@ private:
     QJsonObject persona(const QString &slug) const;
     QString globalSlug() const;
     QString ownNote(const QJsonObject &app) const;
+    bool released(const App &app) const;
+    void setPinned(const QString &bundleId, bool pinned);
     QVariantMap sections() const; // {voiceTitle, added, others}, unfiltered
     void assign(const QString &rowId, const QString &name, const QString &target, Verb verb);
 
@@ -90,6 +94,7 @@ private:
     bool m_hasRules = false;
     QString m_search;
     QHash<QString, Pending> m_pending; // by sent bundle id, lowercased
+    QSet<QString> m_pins; // styleAppKey values kept after a global assign
     QString m_errorId;
     QString m_error;
 };

@@ -17,6 +17,16 @@ QString personaSlugOf(const QString &raw) {
     return slug.isEmpty() || slug == QLatin1String("default") ? QStringLiteral("global") : slug;
 }
 
+// StylesApp.HasOwnStyle
+bool hasOwnStyle(const QJsonObject &app) {
+    const bool hasOverride = app.value(QStringLiteral("override")).isObject();
+    const QJsonValue records = app.value(QStringLiteral("rules"));
+    const int ruleCount = records.isArray() ? records.toArray().size() : 0;
+    if (!hasOverride && ruleCount <= 0)
+        return !app.value(QStringLiteral("excluded_rule_ids")).toArray().isEmpty();
+    return true;
+}
+
 // SXTones.FromCard: any unknown card is the balanced "standard".
 QString toneOf(const QString &card) {
     const QString value = card.trimmed().toLower();
@@ -47,8 +57,11 @@ void StyleAppsModel::load(const QJsonObject &snapshot, bool fresh) {
             continue;
         app.name = object.value(QStringLiteral("name")).toString().trimmed();
         app.slug = personaSlugOf(object.value(QStringLiteral("persona_slug")).toString());
-        app.suggested =
-            object.value(QStringLiteral("placement")).toString() == QLatin1String("suggested");
+        app.placement = object.value(QStringLiteral("placement")).toString();
+        if (app.placement.isEmpty())
+            app.placement = QStringLiteral("assigned");
+        app.suggested = app.placement == QLatin1String("suggested");
+        app.hasOwnStyle = hasOwnStyle(object);
         app.useCount = object.value(QStringLiteral("use_count")).toInteger();
         app.lastSeen = object.value(QStringLiteral("last_seen_at")).toString();
         app.ownNote = ownNote(object);
@@ -151,7 +164,30 @@ QList<StyleAppsModel::App> StyleAppsModel::shownApps() const {
             kept = app;
         kept.useCount = total;
     }
-    return shown;
+    QList<App> visible;
+    for (const App &app : shown) {
+        if (!released(app))
+            visible.append(app);
+    }
+    return visible;
+}
+
+// StylesV3Store.IsReleased
+bool StyleAppsModel::released(const App &app) const {
+    if (app.slug == QLatin1String("global") && app.placement == QLatin1String("assigned")
+        && app.useCount == 0 && !app.hasOwnStyle)
+        return !m_pins.contains(styleAppKey(app.bundleId));
+    return false;
+}
+
+void StyleAppsModel::setPinned(const QString &bundleId, bool pinned) {
+    const QString key = styleAppKey(bundleId);
+    if (key.isEmpty())
+        return;
+    if (pinned)
+        m_pins.insert(key);
+    else
+        m_pins.remove(key);
 }
 
 void StyleAppsModel::setSearch(const QString &query) {
@@ -356,18 +392,21 @@ void StyleAppsModel::assigned(const QString &bundleId, const QString &personaSlu
     const auto found = m_pending.constFind(bundleId.toLower());
     if (found == m_pending.constEnd())
         return;
-    const QString name = found->name;
+    const Pending pending = *found;
     m_pending.erase(found);
+    const QString slug = personaSlugOf(personaSlug);
+    setPinned(bundleId, slug == QLatin1String("global") && pending.verb != Verb::Remove);
     auto app = std::find_if(m_apps.begin(), m_apps.end(), [&bundleId](const App &candidate) {
         return candidate.bundleId.compare(bundleId, Qt::CaseInsensitive) == 0;
     });
     if (app == m_apps.end()) {
         App fresh;
         fresh.bundleId = bundleId;
-        fresh.name = name;
+        fresh.name = pending.name;
         app = m_apps.insert(m_apps.end(), fresh);
     }
-    app->slug = personaSlugOf(personaSlug);
+    app->slug = slug;
+    app->placement = QStringLiteral("assigned");
     app->suggested = false;
     emit changed();
     if (m_hasRules)
