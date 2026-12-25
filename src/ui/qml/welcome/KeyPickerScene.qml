@@ -99,6 +99,13 @@ FocusScope {
                     chord: picker.chord
                 }
             }
+            TextLink {
+                objectName: "keyPickerReset"
+                anchors.horizontalCenter: parent.horizontalCenter
+                accent: true
+                text: "Reset to " + picker.fallback
+                onClicked: picker.apply(picker.fallback)
+            }
             StageText {
                 objectName: "keyPickerNote"
                 x: 60
@@ -107,13 +114,6 @@ FocusScope {
                 color: theme.colors.error
                 font.pixelSize: 16
                 text: picker.note
-            }
-            TextLink {
-                objectName: "keyPickerReset"
-                anchors.horizontalCenter: parent.horizontalCenter
-                accent: true
-                text: "Reset to " + picker.fallback
-                onClicked: picker.apply(picker.fallback)
             }
             ActionButton {
                 objectName: "keyPickerDone"

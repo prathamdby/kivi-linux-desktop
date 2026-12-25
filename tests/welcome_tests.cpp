@@ -510,6 +510,18 @@ private slots:
         QCOMPARE(app.text("lessonHeading"), QStringLiteral("Press Ctrl + K to activate Kivi."));
         QCOMPARE(app.warnings, QStringList());
     }
+
+    void resetSitsAboveTheKeyNote() {
+        Walkthrough app({{"captureAvailable", true}});
+        QVERIFY(app.active);
+        app.go(QStringLiteral("Meet"));
+        QVERIFY(app.click(QStringLiteral("lessonChangeKey")));
+        auto *reset = app.item(QStringLiteral("keyPickerReset"));
+        auto *note = app.item(QStringLiteral("keyPickerNote"));
+        QVERIFY(reset && note);
+        QVERIFY(reset->y() < note->y());
+        QCOMPARE(app.warnings, QStringList());
+    }
 };
 
 QTEST_MAIN(WelcomeTests)
