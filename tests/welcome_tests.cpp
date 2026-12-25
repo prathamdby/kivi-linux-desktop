@@ -644,14 +644,12 @@ private slots:
     }
 
     void lessonInputNeedsAVisibleWindow() {
-        const auto gate = [this](bool on, bool active, bool visible, bool minimized) {
-            return call("Journey", "canReceiveLessonInput", {on, active, visible, minimized}).toBool();
+        const auto gate = [this](bool visible, bool minimized) {
+            return call("Journey", "canReceiveLessonInput", {visible, minimized}).toBool();
         };
-        QVERIFY(gate(false, true, false, true));
-        QVERIFY(!gate(false, false, true, false));
-        QVERIFY(gate(true, false, true, false));
-        QVERIFY(!gate(true, true, true, true));
-        QVERIFY(!gate(true, true, false, false));
+        QVERIFY(gate(true, false));
+        QVERIFY(!gate(true, true));
+        QVERIFY(!gate(false, false));
 
         Walkthrough app(QVariantMap{{"settings", QVariantMap{{"onboardingScene", "Meet"}}}});
         QVERIFY(app.active);

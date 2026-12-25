@@ -202,8 +202,7 @@ Item {
 
     PracticeSession {
         id: session
-        canReceiveInput: Journey.canReceiveLessonInput(true, flow.Window.active,
-                                                      flow.Window.window && flow.Window.window.visible,
+        canReceiveInput: Journey.canReceiveLessonInput(flow.Window.window && flow.Window.window.visible,
                                                       flow.Window.visibility === Window.Minimized)
     }
 

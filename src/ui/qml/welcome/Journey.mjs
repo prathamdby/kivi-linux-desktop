@@ -32,10 +32,8 @@ const BEFORE = {
     Go: "Styles", MoreExamples: "Go",
 };
 
-// A focused window is enough only while the gate is off. With it on, the window
-// must be visible and not minimized.
-export function canReceiveLessonInput(gateOn, active, visible, minimized) {
-    return gateOn ? !!visible && !minimized : !!active;
+export function canReceiveLessonInput(visible, minimized) {
+    return !!visible && !minimized;
 }
 
 export const practices = scene => ["Dictate", "Hold", "HeyKivi", "Pizza"].includes(scene);
