@@ -58,6 +58,10 @@ foreach(test_source ${test_sources})
   set_tests_properties(${test_name} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;KIVI_DISABLE_SECRET_SERVICE=1")
 endforeach()
 
+# Google sign-in comes back on one fixed port.
+set_tests_properties(account_commands_tests account_golden_tests account_module_tests account_signin_tests account_tests
+  PROPERTIES RESOURCE_LOCK sign_in_port)
+
 # Sends keys to real windows on a headless sway; skipped where that is missing.
 set_tests_properties(keys_tests PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP   :")
 
