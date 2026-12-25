@@ -895,10 +895,15 @@ private slots:
         QCOMPARE(placement.topLeft(), from);
 
         placement.press(QPoint(400, 300), true);
+        QTRY_VERIFY((placement.topLeft() - from).manhattanLength() > 150);
+        const QPoint reached = placement.topLeft();
         placement.move(QPoint(440, 300));
         QVERIFY(placement.dragging());
-        QVERIFY(placement.topLeft() != to);
         const QPoint dragged = placement.topLeft();
+        QVERIFY2((dragged - reached).manhattanLength() < 120,
+                 qPrintable(QStringLiteral("drag left %1, reached %2").arg(dragged.x()).arg(reached.x())));
+        QVERIFY2((dragged - (from + QPoint(40, 0))).manhattanLength() > 80,
+                 qPrintable(QStringLiteral("drag jumped to %1 from %2").arg(dragged.x()).arg(from.x())));
         placement.release(QPoint(440, 300));
         QVERIFY(placement.parked());
         QCOMPARE(placement.topLeft(), dragged);

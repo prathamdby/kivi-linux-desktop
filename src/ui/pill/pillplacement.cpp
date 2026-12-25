@@ -166,7 +166,6 @@ void PillPlacement::press(const QPoint &globalPos, bool onHandle) {
     if (m_hold == Hold::Returning || m_hold == Hold::ReturningPressed) {
         m_gesture.handlePressAt = now;
         m_gesture.pressStart = globalPos;
-        m_gesture.dragStartTopLeft = m_topLeft;
         setHold(Hold::ReturningPressed);
         return;
     }
@@ -183,6 +182,8 @@ void PillPlacement::move(const QPoint &globalPos) {
         if (qAbs(delta.x()) <= dragThreshold && qAbs(delta.y()) <= dragThreshold)
             return;
         m_gesture.handlePressAt.reset();
+        m_gesture.dragStartTopLeft = m_topLeft;
+        m_gesture.pressStart = globalPos;
         m_returnTimer.stop();
         setHold(Hold::Dragging);
         applyDrag(globalPos);
