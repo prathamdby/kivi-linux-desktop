@@ -15,26 +15,22 @@ Item {
     property bool connected: false
     property bool slow: false
     property bool warned: false
+    property bool rechecking: false
+    property string settledStatus
+    property string settledHint
+    property string shownCopy: "Checking your microphone.\nLet’s set up typing next."
 
     readonly property bool allowed: status === "allowed"
     readonly property bool checking: status === "checking"
-    readonly property bool skipVisible: !allowed && (!checking || slow)
-    readonly property bool pickerVisible: devices.length > 0 && (allowed ? hint.length > 0 : !checking)
+    readonly property bool skipVisible: rechecking || (!allowed && (!checking || slow))
+    readonly property bool pickerVisible: devices.length > 0 && (rechecking
+        ? settledStatus === "allowed" ? settledHint.length > 0 : settledStatus.length > 0
+        : allowed ? hint.length > 0 : !checking)
     readonly property var options: {
         const system = devices.find(entry => entry.isDefault);
         return [{ id: "", name: system ? "System default (" + system.name + ")" : "System default" }].concat(devices);
     }
-    readonly property string copy: {
-        switch (status) {
-        case "allowed": return "Microphone access is on.\nLet’s set up typing next.";
-        case "noDevice": return "Kivi can’t find a microphone.\nConnect one, then check again.";
-        case "busy": return "Another app is using your microphone.\nClose its recording, then check again.";
-        case "failed": return pickerVisible
-            ? "Kivi couldn’t start your microphone.\nChoose another one below, or check it in Sound settings."
-            : "Kivi couldn’t start your microphone.\nCheck it in Sound settings, then check again.";
-        default: return "Checking your microphone.\nLet’s set up typing next.";
-        }
-    }
+    readonly property string copy: shownCopy
 
     signal next()
     signal checkRequested()
@@ -43,23 +39,54 @@ Item {
     width: 1180
     height: 760
 
+    function copyFor(kind) {
+        const picker = devices.length > 0 && (kind === "allowed" ? hint.length > 0 : kind !== "checking");
+        switch (kind) {
+        case "allowed": return "Microphone access is on.\nLet’s set up typing next.";
+        case "noDevice": return "Kivi can’t find a microphone.\nConnect one, then check again.";
+        case "busy": return "Another app is using your microphone.\nClose its recording, then check again.";
+        case "failed": return picker
+            ? "Kivi couldn’t start your microphone.\nChoose another one below, or check it in Sound settings."
+            : "Kivi couldn’t start your microphone.\nCheck it in Sound settings, then check again.";
+        default: return "Checking your microphone.\nLet’s set up typing next.";
+        }
+    }
+
     function follow() {
+        // Read status itself. The allowed and checking bindings can still be
+        // the previous value while this runs from onStatusChanged.
+        const nowChecking = status === "checking";
+        const nowAllowed = status === "allowed";
+        rechecking = false;
         connected = false;
         slow = false;
         connect.stop();
         advance.stop();
-        if (checking) {
+        shownCopy = copyFor(status);
+        if (!nowChecking) {
+            settledStatus = status;
+            settledHint = hint;
+        }
+        if (nowChecking) {
             warned = false;
             slowTimer.restart();
         } else {
             slowTimer.stop();
-            if (allowed && reducedMotion)
+            if (nowAllowed && reducedMotion)
                 settle();
-            else if (allowed)
+            else if (nowAllowed)
                 connect.restart();
             else
                 warned = false;
         }
+    }
+
+    // A later check keeps the card. Connecting… takes the button's place.
+    function beginRecheck() {
+        rechecking = true;
+        connect.stop();
+        advance.stop();
+        slowTimer.stop();
     }
 
     // Allowed and working goes on by itself; a warning waits for Continue.
@@ -75,8 +102,16 @@ Item {
         advance.restart();
     }
 
-    onStatusChanged: follow()
-    onHintChanged: if (!(allowed && connected)) follow()
+    onStatusChanged: status === "checking" && settledStatus.length > 0 ? beginRecheck() : follow()
+    onHintChanged: {
+        if (rechecking)
+            return;
+        if (allowed && connected) {
+            settledHint = hint;
+            return;
+        }
+        follow();
+    }
     Component.onCompleted: {
         follow();
         checkRequested();
@@ -163,7 +198,7 @@ Item {
             }
             StageText {
                 objectName: "permissionsStatus"
-                visible: scene.checking || scene.allowed
+                visible: !scene.rechecking && (scene.checking || scene.allowed)
                 width: parent.width
                 color: theme.accent
                 font.pixelSize: 16
@@ -171,13 +206,16 @@ Item {
             }
             StageText {
                 objectName: "permissionsHint"
-                visible: scene.allowed && scene.hint.length > 0
+                visible: scene.rechecking
+                         ? scene.settledStatus === "allowed" && scene.settledHint.length > 0
+                         : scene.allowed && scene.hint.length > 0
                 x: 40
                 width: parent.width - 80
                 color: theme.colors.orange
                 font.pixelSize: 15
-                text: scene.hint === "muted" ? "Your microphone is muted, so Kivi would hear silence."
-                                             : "Your microphone’s volume is at 0, so Kivi would hear silence."
+                text: (scene.rechecking ? scene.settledHint : scene.hint) === "muted"
+                      ? "Your microphone is muted, so Kivi would hear silence."
+                      : "Your microphone’s volume is at 0, so Kivi would hear silence."
             }
             Item {
                 visible: scene.pickerVisible
@@ -194,6 +232,7 @@ Item {
                 LanguagePicker {
                     y: 28
                     anchors.horizontalCenter: parent.horizontalCenter
+                    enabled: !scene.rechecking
                     controlName: "permissionsDevices"
                     entries: scene.options
                     value: scene.device
@@ -216,6 +255,14 @@ Item {
                 width: 280
                 text: scene.allowed ? "Continue" : "Check again"
                 onClicked: scene.allowed ? scene.next() : scene.checkRequested()
+            }
+            StageText {
+                objectName: "permissionsRecheck"
+                visible: scene.rechecking
+                width: parent.width
+                color: theme.accent
+                font.pixelSize: 16
+                text: "Connecting…"
             }
         }
     }

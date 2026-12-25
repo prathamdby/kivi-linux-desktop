@@ -511,6 +511,26 @@ private slots:
         QCOMPARE(app.warnings, QStringList());
     }
 
+    void microphoneRecheckKeepsTheCard() {
+        Walkthrough app(QVariantMap{{"settings", QVariantMap{{"onboardingScene", "Meet"}}},
+                                    {"micStatus", "failed"},
+                                    {"micDevices", QVariantList{QVariantMap{{"id", "usb"}, {"name", "USB"}}}}});
+        QVERIFY(app.active);
+        const QString copy = app.text(QStringLiteral("permissionsCopy"));
+        QVERIFY(!copy.startsWith(QStringLiteral("Checking")));
+        QVERIFY(app.shown(QStringLiteral("stageSkip")));
+        QVERIFY(app.shown(QStringLiteral("permissionsDevices")));
+        app.flow()->setProperty("micStatus", QStringLiteral("checking"));
+        QCOMPARE(app.text(QStringLiteral("permissionsCopy")), copy);
+        QVERIFY(app.shown(QStringLiteral("stageSkip")));
+        QVERIFY(app.shown(QStringLiteral("permissionsDevices")));
+        QVERIFY(!app.item(QStringLiteral("permissionsDevices"))->isEnabled());
+        QVERIFY(!app.shown(QStringLiteral("permissionsAction")));
+        QVERIFY(app.shown(QStringLiteral("permissionsRecheck")));
+        QCOMPARE(app.text(QStringLiteral("permissionsRecheck")), QStringLiteral("Connecting…"));
+        QCOMPARE(app.warnings, QStringList());
+    }
+
     void clearedMicWarningWaitsForContinue() {
         Walkthrough app(QVariantMap{{"settings", QVariantMap{{"onboardingScene", "Meet"}}},
                                     {"micStatus", "allowed"},
