@@ -131,7 +131,9 @@ void Server::read(QLocalSocket *socket) {
     const QList<QJsonObject> requests = takeLines(connection.buffer);
     const QPointer<QLocalSocket> alive(socket);
     for (const QJsonObject &request : requests) {
-        if (!alive)
+        // A failed write drops the client at once, though the socket lives on until
+        // the event loop runs; a destroyed server takes the socket with it.
+        if (!alive || !m_connections.contains(socket))
             return;
         handle(socket, request);
     }

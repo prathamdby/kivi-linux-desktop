@@ -80,6 +80,7 @@ struct Timings {
         int filterBackoff = 2000;
         int filterBackoffMax = 30000;
         int playbackPoll = 800;
+        int captureFormat = 2000; // for parec to say how many channels it sends
         int captureStop = 500;
         int captureKill = 200;
     } audio;

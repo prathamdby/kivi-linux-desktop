@@ -16,6 +16,8 @@
 
 namespace support {
 
+using namespace Qt::StringLiterals;
+
 inline void post(QObject *context, std::function<void()> run) {
     if (context)
         QTimer::singleShot(0, context, std::move(run));
@@ -23,6 +25,10 @@ inline void post(QObject *context, std::function<void()> run) {
 
 class FakeDesktop : public DesktopPort {
 public:
+    FakeDesktop() = default;
+    FakeDesktop(const FakeDesktop &) = delete;
+    FakeDesktop &operator=(const FakeDesktop &) = delete;
+
     void focusedWindow(QObject *context, std::function<void(std::optional<FocusedWindow>)> done) override {
         post(context, [done] { done(std::nullopt); });
     }
@@ -39,12 +45,12 @@ public:
         post(context, [done] { done({}); });
     }
     void deliver(const Delivery &, std::function<void(DeliveryResult)> done) override {
-        QTimer::singleShot(0, [done] { done({}); });
+        post(&m_calls, [done] { done({}); });
     }
     void copy(const QString &text, std::function<void(bool ok)> done) override {
         copied.append(text);
         const bool ok = copyOk;
-        QTimer::singleShot(0, [done, ok] { done(ok); });
+        post(&m_calls, [done, ok] { done(ok); });
     }
     bool wroteToClipboard(const QString &text) const override { return ownWrites.contains(text); }
     void watchClipboard(bool on, QObject *context, std::function<void(QString text, Message failure)> copied) override {
@@ -88,6 +94,9 @@ public:
     std::function<void(QString, Message)> onCopied;
     std::function<void(HotkeyEvent)> onHotkey;
     std::function<void(QList<DesktopStatus>)> onStatus;
+
+private:
+    QObject m_calls;
 };
 
 class FakeAccount : public AccountModule {
@@ -111,8 +120,8 @@ public:
     void registerCommands(Commands &commands) override {
         sawTake = take != nullptr;
         bus = &commands;
-        for (const char *name : {"shortcuts", "memory", "privacy", "styles", "usage"})
-            commands.topic(QString::fromLatin1(name), [] { return QJsonObject(); });
+        for (const QString &name : {u"shortcuts"_s, u"memory"_s, u"privacy"_s, u"styles"_s, u"usage"_s})
+            commands.topic(name, [] { return QJsonObject(); });
         ++registerCalls;
     }
     void start() override { ++startCalls; }
@@ -141,7 +150,7 @@ public:
     ~FakeTake() override {
         if (!pending)
             return;
-        parts.notices.error(Message::text(QStringLiteral("Quitting.")));
+        parts.notices.error(Message::text(u"Quitting."_s));
         emit changed();
         emit historyChanged();
         finish(std::move(pending));

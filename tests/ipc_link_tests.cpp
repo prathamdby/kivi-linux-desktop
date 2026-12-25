@@ -18,6 +18,7 @@
 #include <QTimer>
 #include <QtTest>
 
+#include <cerrno>
 #include <csignal>
 #include <fcntl.h>
 #include <poll.h>
@@ -26,6 +27,7 @@
 #include <unistd.h>
 
 #include "core/paths.h"
+#include "core/timings.h"
 #include "core/types.h"
 #include "ipc/client.h"
 #include "ipc/oneshot.h"
@@ -34,22 +36,35 @@
 
 #include "support/files.h"
 
+using namespace Qt::StringLiterals;
 using namespace support;
 
 extern char **environ;
 
+class RequestBell : public QObject {
+    Q_OBJECT
+public:
+    void ring() { emit arrived(); }
+signals:
+    void arrived();
+};
+
 namespace {
 
-const QString kUpdated = QStringLiteral("Kivi was updated. Close this window and open it again.");
-const QString kNotRunning = QStringLiteral("Kivi is not running.");
+const QString kUpdated = u"Kivi was updated. Close this window and open it again."_s;
+const QString kNotRunning = u"Kivi is not running."_s;
+
+constexpr int kRetryMs = 40;
+constexpr int kSettleMs = 40;
+constexpr int kQuietMs = kSettleMs * 2;
 
 QJsonObject stateBody(const char *phase, bool retrying = false, bool busy = false, bool oauth = false,
                       bool incognito = false) {
-    return {{QStringLiteral("phase"), QString::fromLatin1(phase)},
-            {QStringLiteral("retrying"), retrying},
-            {QStringLiteral("busy"), busy},
-            {QStringLiteral("oauthPending"), oauth},
-            {QStringLiteral("settings"), QJsonObject{{QStringLiteral("incognito"), incognito}}}};
+    return {{u"phase"_s, QString::fromLatin1(phase)},
+            {u"retrying"_s, retrying},
+            {u"busy"_s, busy},
+            {u"oauthPending"_s, oauth},
+            {u"settings"_s, QJsonObject{{u"incognito"_s, incognito}}}};
 }
 
 QStringList keysOf(const QJsonObject &object) {
@@ -65,8 +80,8 @@ public:
     QString path;
 
     Home()
-        : socket("KIVI_SOCKET_PATH", (dir.path() + QStringLiteral("/control.sock")).toUtf8()),
-          path(dir.path() + QStringLiteral("/control.sock")) {}
+        : socket("KIVI_SOCKET_PATH", (dir.path() + u"/control.sock"_s).toUtf8()),
+          path(dir.path() + u"/control.sock"_s) {}
 
     bool ok() const { return dir.isValid(); }
 };
@@ -79,30 +94,52 @@ public:
 
     bool open(const QString &path) {
         socket.connectToServer(path);
-        return QTest::qWaitFor([this] { return socket.state() == QLocalSocket::ConnectedState; }, 1000);
+        if (socket.state() == QLocalSocket::ConnectedState)
+            return true;
+        QSignalSpy connected(&socket, &QLocalSocket::connected);
+        return connected.wait(1000);
     }
 
     void send(const QJsonObject &object) { kivi::ipc::writeLine(socket, object); }
 
-    bool wait(int count, int ms = 1000) {
-        return QTest::qWaitFor(
-            [&] {
-                buffer.append(socket.readAll());
-                lines += kivi::ipc::takeLines(buffer);
-                return lines.size() >= count;
-            },
-            ms);
+    int absorb() {
+        buffer.append(socket.readAll());
+        lines += kivi::ipc::takeLines(buffer);
+        return lines.size();
+    }
+
+    bool waitFor(int count, int ms = 1000) {
+        QSignalSpy ready(&socket, &QLocalSocket::readyRead);
+        QElapsedTimer timer;
+        timer.start();
+        while (absorb() < count && timer.elapsed() < ms) {
+            const int left = ms - int(timer.elapsed());
+            if (left <= 0)
+                break;
+            ready.wait(left);
+        }
+        return absorb() >= count;
     }
 };
+
+bool stayedQuiet(Pipe &pipe) {
+    pipe.absorb();
+    const int before = pipe.lines.size();
+    QSignalSpy ready(&pipe.socket, &QLocalSocket::readyRead);
+    ready.wait(kQuietMs);
+    pipe.absorb();
+    return pipe.lines.size() == before;
+}
 
 class Scripted {
 public:
     QLocalServer server;
+    RequestBell bell;
     QList<QPointer<QLocalSocket>> clients;
     QList<QJsonObject> requests;
     QHash<QLocalSocket *, QByteArray> buffers;
     int protocol = 2;
-    QString version = QStringLiteral("0.2.0");
+    QString version = u"0.2.0"_s;
     bool knownHello = true;
     bool closeOnShutdown = false;
     QJsonObject state;
@@ -119,7 +156,7 @@ public:
     void setState(const QJsonObject &body) {
         state = body;
         pushState = true;
-        const QJsonObject event{{QStringLiteral("event"), QStringLiteral("state")}, {QStringLiteral("state"), body}};
+        const QJsonObject event{{u"event"_s, u"state"_s}, {u"state"_s, body}};
         for (const QPointer<QLocalSocket> &socket : clients) {
             if (socket)
                 kivi::ipc::writeLine(*socket, event);
@@ -130,8 +167,7 @@ public:
         while (QLocalSocket *socket = server.nextPendingConnection()) {
             clients.append(socket);
             if (pushState)
-                kivi::ipc::writeLine(*socket, QJsonObject{{QStringLiteral("event"), QStringLiteral("state")},
-                                                          {QStringLiteral("state"), state}});
+                kivi::ipc::writeLine(*socket, QJsonObject{{u"event"_s, u"state"_s}, {u"state"_s, state}});
             QObject::connect(socket, &QLocalSocket::readyRead, socket, [this, socket] { read(socket); });
             QObject::connect(socket, &QLocalSocket::disconnected, socket, [socket] { socket->deleteLater(); });
         }
@@ -142,23 +178,21 @@ public:
         buffer.append(socket->readAll());
         const QList<QJsonObject> lines = kivi::ipc::takeLines(buffer);
         for (const QJsonObject &request : lines) {
+            bell.ring();
             requests.append(request);
-            const QString command = request.value(QStringLiteral("command")).toString();
-            if (command == QLatin1String("hello")) {
-                QJsonObject reply{{QStringLiteral("id"), request.value(QStringLiteral("id"))}};
+            const QString command = request.value(u"command"_s).toString();
+            if (command == u"hello"_s) {
+                QJsonObject reply{{u"id"_s, request.value(u"id"_s)}};
                 if (knownHello) {
-                    reply.insert(QStringLiteral("ok"), true);
-                    reply.insert(QStringLiteral("result"),
-                                 QJsonObject{{QStringLiteral("protocol"), protocol},
-                                             {QStringLiteral("version"), version}});
+                    reply.insert(u"ok"_s, true);
+                    reply.insert(u"result"_s, QJsonObject{{u"protocol"_s, protocol}, {u"version"_s, version}});
                 } else {
-                    reply.insert(QStringLiteral("ok"), false);
-                    reply.insert(QStringLiteral("error"), QStringLiteral("Unknown command: hello"));
+                    reply.insert(u"ok"_s, false);
+                    reply.insert(u"error"_s, u"Unknown command: hello"_s);
                 }
                 kivi::ipc::writeLine(*socket, reply);
-            } else if (command == QLatin1String("shutdown") && closeOnShutdown) {
-                kivi::ipc::writeLine(*socket, QJsonObject{{QStringLiteral("id"), request.value(QStringLiteral("id"))},
-                                                          {QStringLiteral("ok"), true}});
+            } else if (command == u"shutdown"_s && closeOnShutdown) {
+                kivi::ipc::writeLine(*socket, QJsonObject{{u"id"_s, request.value(u"id"_s)}, {u"ok"_s, true}});
                 const QString name = server.fullServerName();
                 server.close();
                 QLocalServer::removeServer(name);
@@ -167,9 +201,10 @@ public:
                         client->abort();
                 }
             } else {
-                kivi::ipc::writeLine(*socket, QJsonObject{{QStringLiteral("id"), request.value(QStringLiteral("id"))},
-                                                          {QStringLiteral("ok"), true},
-                                                          {QStringLiteral("result"), QJsonObject{}}});
+                kivi::ipc::writeLine(*socket,
+                                     QJsonObject{{u"id"_s, request.value(u"id"_s)},
+                                                 {u"ok"_s, true},
+                                                 {u"result"_s, QJsonObject{}}});
             }
         }
     }
@@ -177,12 +212,28 @@ public:
     int count(const QString &command) const {
         int n = 0;
         for (const QJsonObject &request : requests) {
-            if (request.value(QStringLiteral("command")).toString() == command)
+            if (request.value(u"command"_s).toString() == command)
                 ++n;
         }
         return n;
     }
 };
+
+bool stayedWithoutShutdown(Scripted &scripted) {
+    const int before = scripted.count(u"shutdown"_s);
+    QElapsedTimer timer;
+    timer.start();
+    while (timer.elapsed() < kQuietMs) {
+        QSignalSpy arrived(&scripted.bell, &RequestBell::arrived);
+        const int left = kQuietMs - int(timer.elapsed());
+        if (left <= 0)
+            break;
+        arrived.wait(left);
+        if (scripted.count(u"shutdown"_s) != before)
+            return false;
+    }
+    return scripted.count(u"shutdown"_s) == before;
+}
 
 struct Started {
     QTemporaryDir dir;
@@ -201,25 +252,38 @@ struct Started {
             return false;
         if (!QFile::setPermissions(exe, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner))
             return false;
-        ready = dir.filePath(QStringLiteral("ready"));
-        stateFile = dir.filePath(QStringLiteral("state.json"));
-        sawHello = dir.filePath(QStringLiteral("saw-hello"));
-        termCount = dir.filePath(QStringLiteral("terms"));
+        ready = dir.filePath(u"ready"_s);
+        stateFile = dir.filePath(u"state.json"_s);
+        sawHello = dir.filePath(u"saw-hello"_s);
+        termCount = dir.filePath(u"terms"_s);
         if (!write(stateFile, QJsonDocument(initial).toJson(QJsonDocument::Compact)))
             return false;
         QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-        env.insert(QStringLiteral("KIVI_FAKE_OLD_SERVICE"), QStringLiteral("1"));
-        env.insert(QStringLiteral("KIVI_SOCKET_PATH"), qEnvironmentVariable("KIVI_SOCKET_PATH"));
-        env.insert(QStringLiteral("KIVI_FAKE_READY"), ready);
-        env.insert(QStringLiteral("KIVI_FAKE_STATE"), stateFile);
-        env.insert(QStringLiteral("KIVI_FAKE_SAW_HELLO"), sawHello);
-        env.insert(QStringLiteral("KIVI_FAKE_TERM_COUNT"), termCount);
+        env.insert(u"KIVI_FAKE_OLD_SERVICE"_s, u"1"_s);
+        env.insert(u"KIVI_SOCKET_PATH"_s, qEnvironmentVariable("KIVI_SOCKET_PATH"));
+        env.insert(u"KIVI_FAKE_READY"_s, ready);
+        env.insert(u"KIVI_FAKE_STATE"_s, stateFile);
+        env.insert(u"KIVI_FAKE_SAW_HELLO"_s, sawHello);
+        env.insert(u"KIVI_FAKE_TERM_COUNT"_s, termCount);
         if (countTerm)
-            env.insert(QStringLiteral("KIVI_FAKE_COUNT_TERM"), QStringLiteral("1"));
+            env.insert(u"KIVI_FAKE_COUNT_TERM"_s, u"1"_s);
         process.setProcessEnvironment(env);
         process.start(exe, {});
-        return process.waitForStarted(2000)
-               && QTest::qWaitFor([&] { return QFileInfo(ready).size() > 0; }, 3000);
+        QSignalSpy startedSpy(&process, &QProcess::started);
+        if (!startedSpy.wait(2000) && process.state() == QProcess::NotRunning)
+            return false;
+        QElapsedTimer readyTimer;
+        readyTimer.start();
+        while (QFileInfo(ready).size() == 0) {
+            if (readyTimer.elapsed() >= 3000)
+                return false;
+            QTimer tick;
+            tick.setSingleShot(true);
+            QSignalSpy waited(&tick, &QTimer::timeout);
+            tick.start(20);
+            waited.wait(50);
+        }
+        return true;
     }
 
     bool setState(const QJsonObject &body) {
@@ -237,13 +301,30 @@ struct Started {
         if (process.state() == QProcess::NotRunning)
             return;
         process.kill();
-        process.waitForFinished(2000);
+        QSignalSpy finished(&process, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished));
+        finished.wait(2000);
     }
 };
+
+bool stayedUp(QProcess &process) {
+    if (process.state() == QProcess::NotRunning)
+        return false;
+    QSignalSpy finished(&process, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished));
+    return !finished.wait(kQuietMs) && process.state() != QProcess::NotRunning;
+}
 
 qint64 pidFrom(const QString &path) {
     QFile file(path);
     return file.open(QIODevice::ReadOnly) ? file.readAll().trimmed().toLongLong() : 0;
+}
+
+// An exited process nobody has reaped yet still has a /proc entry.
+bool running(qint64 pid) {
+    QFile file(u"/proc/%1/stat"_s.arg(pid));
+    if (!file.open(QIODevice::ReadOnly))
+        return false;
+    const QByteArray stat = file.readAll();
+    return !stat.mid(stat.lastIndexOf(')') + 2).startsWith('Z');
 }
 
 void stopPid(const QString &path) {
@@ -251,8 +332,7 @@ void stopPid(const QString &path) {
     if (pid <= 1)
         return;
     ::kill(static_cast<pid_t>(pid), SIGTERM);
-    for (int i = 0; i < 50 && QFile::exists(QStringLiteral("/proc/%1").arg(pid)); ++i)
-        QTest::qWait(20);
+    QTRY_VERIFY_WITH_TIMEOUT(!running(pid), 2000);
 }
 
 std::unique_ptr<kivi::ipc::Server> listening(const QString &path) {
@@ -263,18 +343,15 @@ std::unique_ptr<kivi::ipc::Server> listening(const QString &path) {
 }
 
 void registerControl(kivi::ipc::Server &server, QStringList *seen) {
-    const QStringList commands{QStringLiteral("status"),          QStringLiteral("start"),
-                               QStringLiteral("stop"),            QStringLiteral("toggle"),
-                               QStringLiteral("cancel"),          QStringLiteral("edit_start"),
-                               QStringLiteral("edit_toggle"),     QStringLiteral("edit_stop"),
-                               QStringLiteral("edit_cancel"),     QStringLiteral("clipboard_record")};
+    const QStringList commands{u"status"_s,      u"start"_s,       u"stop"_s,    u"toggle"_s,     u"cancel"_s,
+                               u"edit_start"_s, u"edit_toggle"_s, u"edit_stop"_s, u"edit_cancel"_s,
+                               u"clipboard_record"_s};
     for (const QString &command : commands) {
-        server.on(command, kivi::ipc::Access::Control,
-                  [seen, command](const QJsonObject &, Reply reply) {
-                      if (seen)
-                          seen->append(command);
-                      reply(true, QJsonObject{{QStringLiteral("phase"), QStringLiteral("idle")}}, {});
-                  });
+        server.on(command, kivi::ipc::Access::Control, [seen, command](const QJsonObject &, Reply reply) {
+            if (seen)
+                seen->append(command);
+            reply(true, QJsonObject{{u"phase"_s, u"idle"_s}}, {});
+        });
     }
 }
 
@@ -289,20 +366,18 @@ int runDaemon() {
             ::close(fd);
         }
     }
-    if (!::getenv("KIVI_DAEMON_LISTEN")) {
-        ::sleep(20);
-        return 0;
-    }
     int argc = 1;
     char name[] = "kivi";
     char *argv[] = {name, nullptr};
     QCoreApplication app(argc, argv);
-    const QString path = KiviPaths::socketPath();
-    QDir().mkpath(QFileInfo(path).path());
-    QLocalServer::removeServer(path);
     QLocalServer server;
-    if (!server.listen(path))
-        return 2;
+    if (::getenv("KIVI_DAEMON_LISTEN")) {
+        const QString path = KiviPaths::socketPath();
+        QDir().mkpath(QFileInfo(path).path());
+        QLocalServer::removeServer(path);
+        if (!server.listen(path))
+            return 2;
+    }
     QTimer::singleShot(20000, &app, &QCoreApplication::quit);
     return app.exec();
 }
@@ -353,8 +428,7 @@ int runFakeOldService(int argc, char **argv) {
     QList<QPointer<QLocalSocket>> clients;
     QByteArray lastState;
     const auto broadcast = [&](const QByteArray &body) {
-        const QJsonObject event{{QStringLiteral("event"), QStringLiteral("state")},
-                                {QStringLiteral("state"), QJsonDocument::fromJson(body).object()}};
+        const QJsonObject event{{u"event"_s, u"state"_s}, {u"state"_s, QJsonDocument::fromJson(body).object()}};
         for (const QPointer<QLocalSocket> &socket : clients) {
             if (socket)
                 kivi::ipc::writeLine(*socket, event);
@@ -363,8 +437,8 @@ int runFakeOldService(int argc, char **argv) {
     const auto pushCurrent = [&](QLocalSocket *socket) {
         if (lastState.isEmpty())
             return;
-        kivi::ipc::writeLine(*socket, QJsonObject{{QStringLiteral("event"), QStringLiteral("state")},
-                                                   {QStringLiteral("state"), QJsonDocument::fromJson(lastState).object()}});
+        kivi::ipc::writeLine(*socket, QJsonObject{{u"event"_s, u"state"_s},
+                                                  {u"state"_s, QJsonDocument::fromJson(lastState).object()}});
     };
     QObject::connect(&server, &QLocalServer::newConnection, &server, [&] {
         while (QLocalSocket *socket = server.nextPendingConnection()) {
@@ -375,14 +449,14 @@ int runFakeOldService(int argc, char **argv) {
                 buffer.append(socket->readAll());
                 const QList<QJsonObject> lines = kivi::ipc::takeLines(buffer);
                 for (const QJsonObject &request : lines) {
-                    const QString command = request.value(QStringLiteral("command")).toString();
-                    QJsonObject reply{{QStringLiteral("id"), request.value(QStringLiteral("id"))},
-                                      {QStringLiteral("ok"), true},
-                                      {QStringLiteral("result"), QJsonObject{}}};
-                    if (command == QLatin1String("hello")) {
-                        reply.insert(QStringLiteral("ok"), false);
-                        reply.remove(QStringLiteral("result"));
-                        reply.insert(QStringLiteral("error"), QStringLiteral("Unknown command: hello"));
+                    const QString command = request.value(u"command"_s).toString();
+                    QJsonObject reply{{u"id"_s, request.value(u"id"_s)},
+                                      {u"ok"_s, true},
+                                      {u"result"_s, QJsonObject{}}};
+                    if (command == u"hello"_s) {
+                        reply.insert(u"ok"_s, false);
+                        reply.remove(u"result"_s);
+                        reply.insert(u"error"_s, u"Unknown command: hello"_s);
                         write(qEnvironmentVariable("KIVI_FAKE_SAW_HELLO"), "seen");
                     }
                     kivi::ipc::writeLine(*socket, reply);
@@ -414,6 +488,13 @@ int runFakeOldService(int argc, char **argv) {
     return app.exec();
 }
 
+void expectSignalled(QProcess &process) {
+    QSignalSpy finished(&process, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished));
+    QVERIFY(finished.wait(2000) || process.state() == QProcess::NotRunning);
+    QCOMPARE(process.exitStatus(), QProcess::CrashExit);
+    QCOMPARE(process.exitCode(), int(SIGTERM));
+}
+
 } // namespace
 
 class IpcLinkTests : public QObject {
@@ -421,47 +502,43 @@ class IpcLinkTests : public QObject {
 
 private slots:
     void shownErrorUsesSourceAndArgs() {
-        QCOMPARE(kivi::ipc::shownError(QJsonObject{{QStringLiteral("error"), QStringLiteral("plain")}}),
-                 QStringLiteral("plain"));
-        const QJsonObject translated{{QStringLiteral("error"), QStringLiteral("ENGLISH")},
-                                     {QStringLiteral("errorSource"), QStringLiteral("Saved %1 and %2.")},
-                                     {QStringLiteral("errorArgs"), QJsonArray{QStringLiteral("a"), QStringLiteral("b")}}};
-        QCOMPARE(kivi::ipc::shownError(translated), QStringLiteral("Saved a and b."));
+        QCOMPARE(kivi::ipc::shownError(QJsonObject{{u"error"_s, u"plain"_s}}), u"plain"_s);
+        const QJsonObject translated{{u"error"_s, u"ENGLISH"_s},
+                                     {u"errorSource"_s, u"Saved %1 and %2."_s},
+                                     {u"errorArgs"_s, QJsonArray{u"a"_s, u"b"_s}}};
+        QCOMPARE(kivi::ipc::shownError(translated), u"Saved a and b."_s);
         QCOMPARE(kivi::ipc::updatedMessage().english(), kUpdated);
     }
 
     void insertErrorKeepsEnglishBesideSource() {
         QJsonObject object;
-        kivi::ipc::insertError(object,
-                               Message{QT_TRANSLATE_NOOP("Kivi", "Could not hear %1."), {QStringLiteral("room")}, {}},
-                               true);
-        QCOMPARE(object.value(QStringLiteral("error")).toString(), QStringLiteral("Could not hear room."));
-        QCOMPARE(object.value(QStringLiteral("errorSource")).toString(), QStringLiteral("Could not hear %1."));
-        QCOMPARE(object.value(QStringLiteral("errorArgs")).toArray().first().toString(), QStringLiteral("room"));
+        kivi::ipc::insertError(object, Message{QT_TRANSLATE_NOOP("Kivi", "Could not hear %1."), {u"room"_s}, {}}, true);
+        QCOMPARE(object.value(u"error"_s).toString(), u"Could not hear room."_s);
+        QCOMPARE(object.value(u"errorSource"_s).toString(), u"Could not hear %1."_s);
+        QCOMPARE(object.value(u"errorArgs"_s).toArray().first().toString(), u"room"_s);
 
         QJsonObject raw;
-        kivi::ipc::insertError(raw, Message::text(QStringLiteral("server said no")), true);
-        QCOMPARE(raw.value(QStringLiteral("error")).toString(), QStringLiteral("server said no"));
-        QVERIFY(!raw.contains(QStringLiteral("errorSource")));
+        kivi::ipc::insertError(raw, Message::text(u"server said no"_s), true);
+        QCOMPARE(raw.value(u"error"_s).toString(), u"server said no"_s);
+        QVERIFY(!raw.contains(u"errorSource"_s));
 
         QJsonObject hidden;
-        kivi::ipc::insertError(hidden,
-                               Message{QT_TRANSLATE_NOOP("Kivi", "Could not hear %1."), {QStringLiteral("room")}, {}},
+        kivi::ipc::insertError(hidden, Message{QT_TRANSLATE_NOOP("Kivi", "Could not hear %1."), {u"room"_s}, {}},
                                false);
-        QVERIFY(!hidden.contains(QStringLiteral("errorSource")));
-        QCOMPARE(hidden.value(QStringLiteral("error")).toString(), QStringLiteral("Could not hear room."));
+        QVERIFY(!hidden.contains(u"errorSource"_s));
+        QCOMPARE(hidden.value(u"error"_s).toString(), u"Could not hear room."_s);
     }
 
     void linesAreOneObjectEach() {
         QByteArray buffer = "not json\n{\"a\":1}\n{\"b\":";
         QList<QJsonObject> lines = kivi::ipc::takeLines(buffer);
         QCOMPARE(lines.size(), 1);
-        QCOMPARE(lines.at(0).value(QStringLiteral("a")).toInt(), 1);
+        QCOMPARE(lines.at(0).value(u"a"_s).toInt(), 1);
         QCOMPARE(buffer, QByteArray("{\"b\":"));
         buffer += "2}\n\n";
         lines = kivi::ipc::takeLines(buffer);
         QCOMPARE(lines.size(), 1);
-        QCOMPARE(lines.at(0).value(QStringLiteral("b")).toInt(), 2);
+        QCOMPARE(lines.at(0).value(u"b"_s).toInt(), 2);
         QVERIFY(buffer.isEmpty());
     }
 
@@ -470,7 +547,7 @@ private slots:
         QVERIFY(home.ok());
         auto first = std::make_unique<kivi::ipc::Server>();
         QVERIFY(first->listen(home.path));
-        QVERIFY(QFile::exists(home.path + QStringLiteral(".lock")));
+        QVERIFY(QFile::exists(home.path + u".lock"_s));
         const QFileDevice::Permissions mode = QFile::permissions(home.path);
         QVERIFY((mode & (QFile::ReadGroup | QFile::WriteGroup | QFile::ReadOther | QFile::WriteOther)) == 0);
         QVERIFY(mode & QFile::ReadOwner);
@@ -489,10 +566,11 @@ private slots:
         QVERIFY(home.ok());
         QProcess holder;
         QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-        env.insert(QStringLiteral("KIVI_LOCK_PATH"), home.path + QStringLiteral(".lock"));
+        env.insert(u"KIVI_LOCK_PATH"_s, home.path + u".lock"_s);
         holder.setProcessEnvironment(env);
-        holder.start(QCoreApplication::applicationFilePath(), {QStringLiteral("--hold-lock")});
-        QVERIFY(holder.waitForStarted(2000));
+        holder.start(QCoreApplication::applicationFilePath(), {u"--hold-lock"_s});
+        QSignalSpy started(&holder, &QProcess::started);
+        QVERIFY(started.wait(2000) || holder.state() != QProcess::NotRunning);
         QTRY_VERIFY_WITH_TIMEOUT(holder.state() == QProcess::NotRunning, 2000);
         kivi::ipc::Server server;
         QVERIFY(server.listen(home.path));
@@ -510,7 +588,8 @@ private slots:
         QVERIFY(QFile::exists(home.path));
         QLocalSocket probe;
         probe.connectToServer(home.path);
-        QVERIFY(probe.waitForConnected(500));
+        QSignalSpy connected(&probe, &QLocalSocket::connected);
+        QVERIFY(probe.state() == QLocalSocket::ConnectedState || connected.wait(500));
     }
 
     void staleSocketIsReplaced() {
@@ -531,100 +610,177 @@ private slots:
         kivi::ipc::Server server;
         QStringList seen;
         registerControl(server, &seen);
-        server.command(QStringLiteral("memory_get"), [](const QJsonObject &, Reply reply) {
-            reply(true, {}, {});
-        });
         QVERIFY(server.listen(home.path));
 
         Pipe pipe;
         QVERIFY(pipe.open(home.path));
-        for (const QString &command : {QStringLiteral("status"), QStringLiteral("start"), QStringLiteral("stop"),
-                                       QStringLiteral("toggle"), QStringLiteral("cancel"), QStringLiteral("edit_start"),
-                                       QStringLiteral("edit_toggle"), QStringLiteral("edit_stop"),
-                                       QStringLiteral("edit_cancel"), QStringLiteral("clipboard_record")}) {
-            pipe.send(QJsonObject{{QStringLiteral("id"), 7}, {QStringLiteral("command"), command}});
-        }
-        QVERIFY(pipe.wait(10));
+        const QStringList commands{u"status"_s,     u"start"_s,      u"stop"_s,           u"toggle"_s,
+                                   u"cancel"_s,     u"edit_start"_s, u"edit_toggle"_s,    u"edit_stop"_s,
+                                   u"edit_cancel"_s, u"clipboard_record"_s};
+        for (const QString &command : commands)
+            pipe.send(QJsonObject{{u"id"_s, 7}, {u"command"_s, command}});
+        QVERIFY(pipe.waitFor(10));
         for (int i = 0; i < 10; ++i) {
-            QCOMPARE(pipe.lines.at(i).value(QStringLiteral("id")).toInt(), 7);
-            QVERIFY(pipe.lines.at(i).value(QStringLiteral("ok")).toBool());
-            QVERIFY(!pipe.lines.at(i).contains(QStringLiteral("errorSource")));
-            QVERIFY(!pipe.lines.at(i).contains(QStringLiteral("event")));
+            QCOMPARE(pipe.lines.at(i).value(u"id"_s).toInt(), 7);
+            QVERIFY(pipe.lines.at(i).value(u"ok"_s).toBool());
+            QVERIFY(!pipe.lines.at(i).contains(u"errorSource"_s));
+            QVERIFY(!pipe.lines.at(i).contains(u"event"_s));
         }
         QCOMPARE(seen.size(), 10);
+    }
 
-        pipe.send(QJsonObject{{QStringLiteral("id"), 8}, {QStringLiteral("command"), QStringLiteral("memory_get")}});
-        QVERIFY(pipe.wait(11));
-        QVERIFY(!pipe.lines.at(10).value(QStringLiteral("ok")).toBool());
-        QCOMPARE(pipe.lines.at(10).value(QStringLiteral("error")).toString(), kUpdated);
-        QCOMPARE(pipe.lines.at(10).value(QStringLiteral("id")).toInt(), 8);
+    void appCommandNeedsHello() {
+        Home home;
+        QVERIFY(home.ok());
+        kivi::ipc::Server server;
+        server.command(u"memory_get"_s, [](const QJsonObject &, Reply reply) { reply(true, {}, {}); });
+        QVERIFY(server.listen(home.path));
+        Pipe pipe;
+        QVERIFY(pipe.open(home.path));
+        pipe.send(QJsonObject{{u"id"_s, 8}, {u"command"_s, u"memory_get"_s}});
+        QVERIFY(pipe.waitFor(1));
+        QVERIFY(!pipe.lines.at(0).value(u"ok"_s).toBool());
+        QCOMPARE(pipe.lines.at(0).value(u"error"_s).toString(), kUpdated);
+        QCOMPARE(pipe.lines.at(0).value(u"id"_s).toInt(), 8);
+    }
+
+    void ungreetedConnectionGetsNothing() {
+        Home home;
+        QVERIFY(home.ok());
+        kivi::ipc::Server server;
+        server.topic(u"state"_s, [] { return QJsonObject{{u"n"_s, 1}}; });
+        QVERIFY(server.listen(home.path));
+        Pipe quiet;
+        QVERIFY(quiet.open(home.path));
+        QVERIFY(stayedQuiet(quiet));
+        QCOMPARE(quiet.lines.size(), 0);
     }
 
     void helloThenSnapshotsInOrder() {
         Home home;
         QVERIFY(home.ok());
         kivi::ipc::Server server;
-        int generation = 1;
-        const QStringList scrambled{QStringLiteral("usage"),  QStringLiteral("level"),   QStringLiteral("state"),
-                                    QStringLiteral("history"), QStringLiteral("desktop"), QStringLiteral("shortcuts"),
-                                    QStringLiteral("clipboard"), QStringLiteral("memory"), QStringLiteral("privacy"),
-                                    QStringLiteral("styles")};
-        for (const QString &topic : scrambled) {
-            server.topic(topic, [&generation, topic] {
-                return QJsonObject{{QStringLiteral("topic"), topic}, {QStringLiteral("n"), generation}};
-            });
-        }
+        const QStringList scrambled{u"usage"_s,  u"level"_s,    u"state"_s,   u"history"_s, u"desktop"_s,
+                                    u"shortcuts"_s, u"clipboard"_s, u"memory"_s, u"privacy"_s, u"styles"_s};
+        for (const QString &topic : scrambled)
+            server.topic(topic, [topic] { return QJsonObject{{u"topic"_s, topic}}; });
+        QVERIFY(server.listen(home.path));
+
+        Pipe pipe;
+        QVERIFY(pipe.open(home.path));
+        pipe.send(QJsonObject{{u"id"_s, 1},
+                              {u"command"_s, u"hello"_s},
+                              {u"protocol"_s, 1},
+                              {u"version"_s, u"0.1.0"_s},
+                              {u"role"_s, u"window"_s}});
+        QVERIFY(pipe.waitFor(11));
+        QCOMPARE(pipe.lines.at(0).value(u"id"_s).toInt(), 1);
+        QVERIFY(pipe.lines.at(0).value(u"ok"_s).toBool());
+        QCOMPARE(pipe.lines.at(0).value(u"result"_s).toObject().value(u"protocol"_s).toInt(), kivi::ipc::kProtocol);
+        QCOMPARE(pipe.lines.at(0).value(u"result"_s).toObject().value(u"version"_s).toString(),
+                 QCoreApplication::applicationVersion());
+        const QStringList order{u"state"_s,  u"history"_s, u"shortcuts"_s, u"clipboard"_s, u"memory"_s,
+                                u"privacy"_s, u"styles"_s,  u"usage"_s,     u"level"_s,     u"desktop"_s};
+        for (int i = 0; i < order.size(); ++i)
+            QCOMPARE(pipe.lines.at(i + 1).value(u"event"_s).toString(), order.at(i));
+    }
+
+    void outdatedHelloRefusesAnAppCommand() {
+        Home home;
+        QVERIFY(home.ok());
+        kivi::ipc::Server server;
         bool appCommand = false;
-        server.command(QStringLiteral("memory_delete"), [&](const QJsonObject &, Reply reply) {
+        server.command(u"memory_delete"_s, [&](const QJsonObject &, Reply reply) {
             appCommand = true;
             reply(true, {}, {});
         });
         QVERIFY(server.listen(home.path));
-
-        Pipe quiet;
-        QVERIFY(quiet.open(home.path));
-        QTest::qWait(80);
-        quiet.buffer.append(quiet.socket.readAll());
-        QVERIFY(kivi::ipc::takeLines(quiet.buffer).isEmpty());
-
         Pipe pipe;
         QVERIFY(pipe.open(home.path));
-        pipe.send(QJsonObject{{QStringLiteral("id"), 1},
-                              {QStringLiteral("command"), QStringLiteral("hello")},
-                              {QStringLiteral("protocol"), 1},
-                              {QStringLiteral("version"), QStringLiteral("0.1.0")},
-                              {QStringLiteral("role"), QStringLiteral("window")}});
-        QVERIFY(pipe.wait(11));
-        QCOMPARE(pipe.lines.at(0).value(QStringLiteral("id")).toInt(), 1);
-        QVERIFY(pipe.lines.at(0).value(QStringLiteral("ok")).toBool());
-        QCOMPARE(pipe.lines.at(0).value(QStringLiteral("result")).toObject().value(QStringLiteral("protocol")).toInt(),
-                 kivi::ipc::kProtocol);
-        QCOMPARE(pipe.lines.at(0).value(QStringLiteral("result")).toObject().value(QStringLiteral("version")).toString(),
-                 QCoreApplication::applicationVersion());
-        const QStringList order{QStringLiteral("state"),    QStringLiteral("history"), QStringLiteral("shortcuts"),
-                                QStringLiteral("clipboard"), QStringLiteral("memory"),  QStringLiteral("privacy"),
-                                QStringLiteral("styles"),    QStringLiteral("usage"),   QStringLiteral("level"),
-                                QStringLiteral("desktop")};
-        for (int i = 0; i < order.size(); ++i)
-            QCOMPARE(pipe.lines.at(i + 1).value(QStringLiteral("event")).toString(), order.at(i));
-
-        pipe.send(QJsonObject{{QStringLiteral("id"), 2},
-                              {QStringLiteral("command"), QStringLiteral("memory_delete")},
-                              {QStringLiteral("itemId"), QStringLiteral("m_1")}});
-        QVERIFY(pipe.wait(12));
-        QVERIFY(!pipe.lines.at(11).value(QStringLiteral("ok")).toBool());
-        QCOMPARE(pipe.lines.at(11).value(QStringLiteral("error")).toString(), kUpdated);
-        QCOMPARE(pipe.lines.at(11).value(QStringLiteral("errorSource")).toString(), kUpdated);
+        pipe.send(QJsonObject{{u"id"_s, 1},
+                              {u"command"_s, u"hello"_s},
+                              {u"protocol"_s, 1},
+                              {u"version"_s, u"0.1.0"_s},
+                              {u"role"_s, u"window"_s}});
+        QVERIFY(pipe.waitFor(1));
+        pipe.send(QJsonObject{{u"id"_s, 2}, {u"command"_s, u"memory_delete"_s}, {u"itemId"_s, u"m_1"_s}});
+        QVERIFY(pipe.waitFor(2));
+        QVERIFY(!pipe.lines.at(1).value(u"ok"_s).toBool());
+        QCOMPARE(pipe.lines.at(1).value(u"error"_s).toString(), kUpdated);
+        QCOMPARE(pipe.lines.at(1).value(u"errorSource"_s).toString(), kUpdated);
         QVERIFY(!appCommand);
+    }
 
+    void publishReachesOnlyGreetedClients() {
+        Home home;
+        QVERIFY(home.ok());
+        kivi::ipc::Server server;
+        int generation = 1;
+        server.topic(u"state"_s, [&generation] { return QJsonObject{{u"n"_s, generation}}; });
+        QVERIFY(server.listen(home.path));
+        Pipe quiet;
+        QVERIFY(quiet.open(home.path));
+        Pipe pipe;
+        QVERIFY(pipe.open(home.path));
+        pipe.send(QJsonObject{{u"id"_s, 1},
+                              {u"command"_s, u"hello"_s},
+                              {u"protocol"_s, kivi::ipc::kProtocol},
+                              {u"version"_s, QCoreApplication::applicationVersion()},
+                              {u"role"_s, u"window"_s}});
+        // Hello already sends the current snapshot. Wait that out, then publish.
+        QVERIFY(pipe.waitFor(2));
+        QVERIFY(stayedQuiet(pipe));
+        const int before = pipe.lines.size();
         generation = 2;
-        server.publish(QStringLiteral("state"));
-        QVERIFY(pipe.wait(13));
-        QCOMPARE(pipe.lines.at(12).value(QStringLiteral("event")).toString(), QStringLiteral("state"));
-        QCOMPARE(pipe.lines.at(12).value(QStringLiteral("n")).toInt(), 2);
-        QTest::qWait(50);
-        quiet.buffer.append(quiet.socket.readAll());
-        QVERIFY(kivi::ipc::takeLines(quiet.buffer).isEmpty());
+        server.publish(u"state"_s);
+        QVERIFY(pipe.waitFor(before + 1));
+        QCOMPARE(pipe.lines.at(before).value(u"event"_s).toString(), u"state"_s);
+        QCOMPARE(pipe.lines.at(before).value(u"n"_s).toInt(), 2);
+        QVERIFY(stayedQuiet(quiet));
+        QCOMPARE(quiet.lines.size(), 0);
+    }
+
+    void clientThatLeftIsNotGreetedBack() {
+        Home home;
+        QVERIFY(home.ok());
+        kivi::ipc::Server server;
+        server.topic(u"state"_s, [] { return QJsonObject{}; });
+        int answered = 0;
+        server.on(u"status"_s, kivi::ipc::Access::Control, [&answered](const QJsonObject &, const Reply &reply) {
+            ++answered;
+            reply(true, {}, {});
+        });
+        QVERIFY(server.listen(home.path));
+
+        // Both lines and the hang-up reach the server before it reads either.
+        QLocalSocket client;
+        client.connectToServer(home.path);
+        QCOMPARE(client.state(), QLocalSocket::ConnectedState);
+        client.write("{\"id\":1,\"command\":\"status\"}\n{\"id\":2,\"command\":\"hello\",\"protocol\":2}\n");
+        QVERIFY(client.waitForBytesWritten(1000));
+        client.close();
+
+        QTRY_COMPARE(answered, 1);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        server.publish(u"state"_s);
+        server.publish(u"state"_s);
+    }
+
+    void controlErrorOmitsSource() {
+        Home home;
+        QVERIFY(home.ok());
+        kivi::ipc::Server server;
+        server.on(u"start"_s, kivi::ipc::Access::Control, [](const QJsonObject &, Reply reply) {
+            reply(false, {}, Message{QT_TRANSLATE_NOOP("Kivi", "Sign in with your Sarvam account first."), {}, {}});
+        });
+        QVERIFY(server.listen(home.path));
+        Pipe pipe;
+        QVERIFY(pipe.open(home.path));
+        pipe.send(QJsonObject{{u"id"_s, 3}, {u"command"_s, u"start"_s}});
+        QVERIFY(pipe.waitFor(1));
+        QCOMPARE(pipe.lines.at(0).value(u"error"_s).toString(), u"Sign in with your Sarvam account first."_s);
+        QVERIFY(!pipe.lines.at(0).contains(u"errorSource"_s));
+        QVERIFY(!pipe.lines.at(0).contains(u"errorArgs"_s));
     }
 
     void appErrorCarriesSourceAndRequestId() {
@@ -632,50 +788,33 @@ private slots:
         QVERIFY(home.ok());
         kivi::ipc::Server server;
         QJsonObject seen;
-        server.on(QStringLiteral("memory_delete"), kivi::ipc::Access::App,
-                  [&](const QJsonObject &request, Reply reply) {
-                      seen = request;
-                      reply(false, {},
-                            Message{QT_TRANSLATE_NOOP("Kivi", "Missing %1."), {QStringLiteral("m_1")}, {}});
-                  });
-        server.on(QStringLiteral("start"), kivi::ipc::Access::Control,
-                  [](const QJsonObject &, Reply reply) {
-                      reply(false, {},
-                            Message{QT_TRANSLATE_NOOP("Kivi", "Sign in with your Sarvam account first."), {}, {}});
-                  });
+        server.on(u"memory_delete"_s, kivi::ipc::Access::App, [&](const QJsonObject &request, Reply reply) {
+            seen = request;
+            reply(false, {}, Message{QT_TRANSLATE_NOOP("Kivi", "Missing %1."), {u"m_1"_s}, {}});
+        });
         QVERIFY(server.listen(home.path));
-
         Pipe pipe;
         QVERIFY(pipe.open(home.path));
-        pipe.send(QJsonObject{{QStringLiteral("id"), 3}, {QStringLiteral("command"), QStringLiteral("start")}});
-        QVERIFY(pipe.wait(1));
-        QCOMPARE(pipe.lines.at(0).value(QStringLiteral("error")).toString(),
-                 QStringLiteral("Sign in with your Sarvam account first."));
-        QVERIFY(!pipe.lines.at(0).contains(QStringLiteral("errorSource")));
-        QVERIFY(!pipe.lines.at(0).contains(QStringLiteral("errorArgs")));
-
-        pipe.send(QJsonObject{{QStringLiteral("id"), 4},
-                              {QStringLiteral("command"), QStringLiteral("hello")},
-                              {QStringLiteral("protocol"), kivi::ipc::kProtocol},
-                              {QStringLiteral("version"), QCoreApplication::applicationVersion()},
-                              {QStringLiteral("role"), QStringLiteral("window")}});
-        QVERIFY(pipe.wait(2));
-        pipe.send(QJsonObject{{QStringLiteral("id"), 7},
-                              {QStringLiteral("command"), QStringLiteral("memory_delete")},
-                              {QStringLiteral("itemId"), QStringLiteral("m_1")}});
-        QVERIFY(pipe.wait(3));
-        const QJsonObject reply = pipe.lines.at(2);
-        QCOMPARE(reply.value(QStringLiteral("id")).toInt(), 7);
-        QVERIFY(!reply.value(QStringLiteral("ok")).toBool());
-        QCOMPARE(reply.value(QStringLiteral("error")).toString(), QStringLiteral("Missing m_1."));
-        QCOMPARE(reply.value(QStringLiteral("errorSource")).toString(), QStringLiteral("Missing %1."));
-        QCOMPARE(reply.value(QStringLiteral("errorArgs")).toArray().first().toString(), QStringLiteral("m_1"));
-        QCOMPARE(seen.value(QStringLiteral("id")).toInt(), 7);
-        QCOMPARE(seen.value(QStringLiteral("itemId")).toString(), QStringLiteral("m_1"));
-        QVERIFY(seen.value(QStringLiteral("id")).toString() != QStringLiteral("m_1"));
+        pipe.send(QJsonObject{{u"id"_s, 4},
+                              {u"command"_s, u"hello"_s},
+                              {u"protocol"_s, kivi::ipc::kProtocol},
+                              {u"version"_s, QCoreApplication::applicationVersion()},
+                              {u"role"_s, u"window"_s}});
+        QVERIFY(pipe.waitFor(1));
+        pipe.send(QJsonObject{{u"id"_s, 7}, {u"command"_s, u"memory_delete"_s}, {u"itemId"_s, u"m_1"_s}});
+        QVERIFY(pipe.waitFor(2));
+        const QJsonObject reply = pipe.lines.at(1);
+        QCOMPARE(reply.value(u"id"_s).toInt(), 7);
+        QVERIFY(!reply.value(u"ok"_s).toBool());
+        QCOMPARE(reply.value(u"error"_s).toString(), u"Missing m_1."_s);
+        QCOMPARE(reply.value(u"errorSource"_s).toString(), u"Missing %1."_s);
+        QCOMPARE(reply.value(u"errorArgs"_s).toArray().first().toString(), u"m_1"_s);
+        QCOMPARE(seen.value(u"id"_s).toInt(), 7);
+        QCOMPARE(seen.value(u"itemId"_s).toString(), u"m_1"_s);
+        QVERIFY(seen.value(u"id"_s).toString() != u"m_1"_s);
     }
 
-    void partialLineAndUnknownCommand() {
+    void partialLineGetsNoReply() {
         Home home;
         QVERIFY(home.ok());
         kivi::ipc::Server server;
@@ -684,13 +823,22 @@ private slots:
         QVERIFY(pipe.open(home.path));
         pipe.socket.write("{\"id\":1,\"command\":\"nope\"}");
         pipe.socket.flush();
-        QTest::qWait(40);
-        QVERIFY(pipe.lines.isEmpty());
-        pipe.socket.write("\nnot-an-object\n");
+        QVERIFY(stayedQuiet(pipe));
+        QCOMPARE(pipe.lines.size(), 0);
+    }
+
+    void unknownCommandNamesItself() {
+        Home home;
+        QVERIFY(home.ok());
+        kivi::ipc::Server server;
+        QVERIFY(server.listen(home.path));
+        Pipe pipe;
+        QVERIFY(pipe.open(home.path));
+        pipe.socket.write("not-an-object\n{\"id\":1,\"command\":\"nope\"}\n");
         pipe.socket.flush();
-        QVERIFY(pipe.wait(1));
-        QCOMPARE(pipe.lines.at(0).value(QStringLiteral("id")).toInt(), 1);
-        QCOMPARE(pipe.lines.at(0).value(QStringLiteral("error")).toString(), QStringLiteral("Unknown command: nope"));
+        QVERIFY(pipe.waitFor(1));
+        QCOMPARE(pipe.lines.at(0).value(u"id"_s).toInt(), 1);
+        QCOMPARE(pipe.lines.at(0).value(u"error"_s).toString(), u"Unknown command: nope"_s);
     }
 
     void shutdownIsAControlCommand() {
@@ -701,10 +849,10 @@ private slots:
         QVERIFY(server.listen(home.path));
         Pipe pipe;
         QVERIFY(pipe.open(home.path));
-        pipe.send(QJsonObject{{QStringLiteral("id"), 1}, {QStringLiteral("command"), QStringLiteral("shutdown")}});
-        QVERIFY(pipe.wait(1));
-        QVERIFY(pipe.lines.at(0).value(QStringLiteral("ok")).toBool());
-        QCOMPARE(pipe.lines.at(0).value(QStringLiteral("id")).toInt(), 1);
+        pipe.send(QJsonObject{{u"id"_s, 1}, {u"command"_s, u"shutdown"_s}});
+        QVERIFY(pipe.waitFor(1));
+        QVERIFY(pipe.lines.at(0).value(u"ok"_s).toBool());
+        QCOMPARE(pipe.lines.at(0).value(u"id"_s).toInt(), 1);
         QCOMPARE(shutdowns.count(), 1);
     }
 
@@ -712,14 +860,11 @@ private slots:
         Home home;
         QVERIFY(home.ok());
         kivi::ipc::Server server;
-        server.on(QStringLiteral("status"), kivi::ipc::Access::Control,
-                  [](const QJsonObject &, Reply reply) {
-                      reply(true, QJsonObject{{QStringLiteral("phase"), QStringLiteral("idle")},
-                                              {QStringLiteral("signedIn"), false}},
-                            {});
-                  });
-        QCOMPARE(server.status().value(QStringLiteral("phase")).toString(), QStringLiteral("idle"));
-        QVERIFY(!server.status().value(QStringLiteral("signedIn")).toBool());
+        server.on(u"status"_s, kivi::ipc::Access::Control, [](const QJsonObject &, Reply reply) {
+            reply(true, QJsonObject{{u"phase"_s, u"idle"_s}, {u"signedIn"_s, false}}, {});
+        });
+        QCOMPARE(server.status().value(u"phase"_s).toString(), u"idle"_s);
+        QVERIFY(!server.status().value(u"signedIn"_s).toBool());
     }
 
     void everyRequestGetsOneReply() {
@@ -727,37 +872,38 @@ private slots:
         QVERIFY(home.ok());
         kivi::ipc::Server server;
         QList<Reply> held;
-        server.on(QStringLiteral("memory_get"), kivi::ipc::Access::App,
-                  [&](const QJsonObject &request, Reply reply) {
-                      held.append([reply, token = request.value(QStringLiteral("token")).toString()](
-                                      bool, const QJsonObject &, const Message &) {
-                          reply(true, QJsonObject{{QStringLiteral("token"), token}}, {});
-                      });
-                  });
+        server.on(u"memory_get"_s, kivi::ipc::Access::App, [&](const QJsonObject &request, Reply reply) {
+            const QString token = request.value(u"token"_s).toString();
+            held.append([reply, token](bool, const QJsonObject &, const Message &) {
+                reply(true, QJsonObject{{u"token"_s, token}}, {});
+            });
+        });
         QVERIFY(server.listen(home.path));
         kivi::ipc::Client client;
-        QSignalSpy connected(&client, &kivi::ipc::Client::connectedChanged);
         client.connectToService();
         QTRY_VERIFY_WITH_TIMEOUT(client.connected(), 2000);
-        Q_UNUSED(connected)
 
         QStringList tokens;
-        client.request(QStringLiteral("memory_get"), {{QStringLiteral("token"), QStringLiteral("first")}}, nullptr,
+        client.request(u"memory_get"_s, {{u"token"_s, u"first"_s}}, nullptr,
                        [&](bool ok, const QJsonObject &result, const Message &) {
                            QVERIFY(ok);
-                           tokens.append(result.value(QStringLiteral("token")).toString());
+                           tokens.append(result.value(u"token"_s).toString());
                        });
-        client.request(QStringLiteral("memory_get"), {{QStringLiteral("token"), QStringLiteral("second")}}, nullptr,
+        client.request(u"memory_get"_s, {{u"token"_s, u"second"_s}}, nullptr,
                        [&](bool ok, const QJsonObject &result, const Message &) {
                            QVERIFY(ok);
-                           tokens.append(result.value(QStringLiteral("token")).toString());
+                           tokens.append(result.value(u"token"_s).toString());
                        });
         QTRY_COMPARE_WITH_TIMEOUT(held.size(), 2, 1000);
         held.at(1)(true, {}, {});
         held.at(0)(true, {}, {});
         QTRY_COMPARE_WITH_TIMEOUT(tokens.size(), 2, 1000);
-        QCOMPARE(tokens, QStringList({QStringLiteral("second"), QStringLiteral("first")}));
-        QTest::qWait(40);
+        QCOMPARE(tokens, QStringList({u"second"_s, u"first"_s}));
+        QTimer quiet;
+        quiet.setSingleShot(true);
+        QSignalSpy waited(&quiet, &QTimer::timeout);
+        quiet.start(kQuietMs);
+        QVERIFY(waited.wait(kQuietMs + 50));
         QCOMPARE(tokens.size(), 2);
     }
 
@@ -766,73 +912,67 @@ private slots:
         QVERIFY(home.ok());
         kivi::ipc::Server server;
         QJsonObject seen;
-        server.on(QStringLiteral("settings_set"), kivi::ipc::Access::App,
-                  [&](const QJsonObject &request, Reply reply) {
-                      seen = request;
-                      reply(true, {}, {});
-                  });
+        server.on(u"settings_set"_s, kivi::ipc::Access::App, [&](const QJsonObject &request, Reply reply) {
+            seen = request;
+            reply(true, {}, {});
+        });
         QVERIFY(server.listen(home.path));
         kivi::ipc::Client client;
         client.connectToService();
         QTRY_VERIFY_WITH_TIMEOUT(client.connected(), 2000);
         bool answered = false;
-        client.request(QStringLiteral("settings_set"), {{QStringLiteral("incognito"), true}}, nullptr,
+        client.request(u"settings_set"_s, {{u"incognito"_s, true}}, nullptr,
                        [&](bool ok, const QJsonObject &, const Message &) { answered = ok; });
         QTRY_VERIFY_WITH_TIMEOUT(answered, 1000);
-        QCOMPARE(keysOf(seen), QStringList({QStringLiteral("command"), QStringLiteral("id"), QStringLiteral("incognito")}));
-        QVERIFY(seen.value(QStringLiteral("incognito")).toBool());
-        QVERIFY(seen.value(QStringLiteral("id")).isDouble());
+        QCOMPARE(keysOf(seen), QStringList({u"command"_s, u"id"_s, u"incognito"_s}));
+        QVERIFY(seen.value(u"incognito"_s).toBool());
+        QVERIFY(seen.value(u"id"_s).isDouble());
     }
 
     void clientShowsTranslatedReplyAndState() {
         Home home;
         QVERIFY(home.ok());
         kivi::ipc::Server server;
-        server.topic(QStringLiteral("state"), [] {
+        server.topic(u"state"_s, [] {
             QJsonObject inner;
-            kivi::ipc::insertError(inner,
-                                   Message{QT_TRANSLATE_NOOP("Kivi", "Could not hear %1."), {QStringLiteral("room")}, {}},
+            kivi::ipc::insertError(inner, Message{QT_TRANSLATE_NOOP("Kivi", "Could not hear %1."), {u"room"_s}, {}},
                                    true);
-            inner.insert(QStringLiteral("phase"), QStringLiteral("idle"));
-            return QJsonObject{{QStringLiteral("state"), inner}};
+            inner.insert(u"phase"_s, u"idle"_s);
+            return QJsonObject{{u"state"_s, inner}};
         });
-        server.on(QStringLiteral("memory_get"), kivi::ipc::Access::App,
-                  [](const QJsonObject &, Reply reply) {
-                      reply(false, {},
-                            Message{QT_TRANSLATE_NOOP("Kivi", "Missing %1."), {QStringLiteral("note")}, {}});
-                  });
+        server.on(u"memory_get"_s, kivi::ipc::Access::App, [](const QJsonObject &, Reply reply) {
+            reply(false, {}, Message{QT_TRANSLATE_NOOP("Kivi", "Missing %1."), {u"note"_s}, {}});
+        });
         QVERIFY(server.listen(home.path));
-        kivi::ipc::Client client(QStringLiteral("window"));
+        kivi::ipc::Client client(u"window"_s);
         QSignalSpy events(&client, &kivi::ipc::Client::event);
         client.connectToService();
         QTRY_VERIFY_WITH_TIMEOUT(client.connected(), 2000);
         QTRY_VERIFY_WITH_TIMEOUT(events.count() >= 1, 1000);
-        QCOMPARE(events.first().at(0).toString(), QStringLiteral("state"));
+        QCOMPARE(events.first().at(0).toString(), u"state"_s);
         const QJsonObject payload = events.first().at(1).toJsonObject();
-        const QJsonObject inner = payload.value(QStringLiteral("state")).toObject();
-        QCOMPARE(inner.value(QStringLiteral("errorSource")).toString(), QStringLiteral("Could not hear %1."));
-        QCOMPARE(kivi::ipc::shownError(inner), QStringLiteral("Could not hear room."));
+        const QJsonObject inner = payload.value(u"state"_s).toObject();
+        QCOMPARE(inner.value(u"errorSource"_s).toString(), u"Could not hear %1."_s);
+        QCOMPARE(kivi::ipc::shownError(inner), u"Could not hear room."_s);
 
         Message error;
-        client.request(QStringLiteral("memory_get"), {}, nullptr,
-                       [&](bool ok, const QJsonObject &, const Message &got) {
-                           QVERIFY(!ok);
-                           error = got;
-                       });
+        client.request(u"memory_get"_s, {}, nullptr, [&](bool ok, const QJsonObject &, const Message &got) {
+            QVERIFY(!ok);
+            error = got;
+        });
         QTRY_VERIFY_WITH_TIMEOUT(!error.isEmpty(), 1000);
-        QCOMPARE(error.english(), QStringLiteral("Missing note."));
+        QCOMPARE(error.english(), u"Missing note."_s);
     }
 
     void notRunningAnswersAtOnce() {
         kivi::ipc::Client client;
         int calls = 0;
         Message error;
-        client.request(QStringLiteral("memory_get"), {}, nullptr,
-                       [&](bool ok, const QJsonObject &, const Message &got) {
-                           ++calls;
-                           QVERIFY(!ok);
-                           error = got;
-                       });
+        client.request(u"memory_get"_s, {}, nullptr, [&](bool ok, const QJsonObject &, const Message &got) {
+            ++calls;
+            QVERIFY(!ok);
+            error = got;
+        });
         QCOMPARE(calls, 1);
         QCOMPARE(error.english(), kNotRunning);
         QVERIFY(!client.connected());
@@ -844,30 +984,31 @@ private slots:
         Home home;
         QVERIFY(home.ok());
         kivi::ipc::Server server;
-        server.on(QStringLiteral("memory_get"), kivi::ipc::Access::App,
-                  [](const QJsonObject &, Reply reply) {
-                      QTimer::singleShot(80, [reply] { reply(true, QJsonObject{{QStringLiteral("n"), 1}}, {}); });
-                  });
-        server.on(QStringLiteral("memory_delete"), kivi::ipc::Access::App,
-                  [](const QJsonObject &, Reply reply) {
-                      QTimer::singleShot(80, [reply] { reply(true, QJsonObject{{QStringLiteral("n"), 2}}, {}); });
-                  });
+        server.on(u"memory_get"_s, kivi::ipc::Access::App, [&server](const QJsonObject &, Reply reply) {
+            QTimer::singleShot(80, &server, [reply] { reply(true, QJsonObject{{u"n"_s, 1}}, {}); });
+        });
+        server.on(u"memory_delete"_s, kivi::ipc::Access::App, [&server](const QJsonObject &, Reply reply) {
+            QTimer::singleShot(80, &server, [reply] { reply(true, QJsonObject{{u"n"_s, 2}}, {}); });
+        });
         QVERIFY(server.listen(home.path));
         kivi::ipc::Client client;
         client.connectToService();
         QTRY_VERIFY_WITH_TIMEOUT(client.connected(), 2000);
 
-        auto *context = new QObject;
+        auto context = std::make_unique<QObject>();
         int bound = 0;
         int unbound = 0;
-        client.request(QStringLiteral("memory_get"), {}, context,
+        client.request(u"memory_get"_s, {}, context.get(),
                        [&](bool, const QJsonObject &, const Message &) { ++bound; });
-        client.request(QStringLiteral("memory_delete"), {}, nullptr,
+        client.request(u"memory_delete"_s, {}, nullptr,
                        [&](bool, const QJsonObject &, const Message &) { ++unbound; });
-        delete context;
+        context.reset();
         QTRY_COMPARE_WITH_TIMEOUT(unbound, 1, 1000);
-        QCOMPARE(bound, 0);
-        QTest::qWait(40);
+        QTimer quiet;
+        quiet.setSingleShot(true);
+        QSignalSpy waited(&quiet, &QTimer::timeout);
+        quiet.start(kQuietMs);
+        QVERIFY(waited.wait(kQuietMs + 50));
         QCOMPARE(bound, 0);
     }
 
@@ -876,21 +1017,25 @@ private slots:
         QVERIFY(home.ok());
         kivi::ipc::Server server;
         Reply held;
-        server.on(QStringLiteral("memory_get"), kivi::ipc::Access::App,
+        server.on(u"memory_get"_s, kivi::ipc::Access::App,
                   [&](const QJsonObject &, Reply reply) { held = std::move(reply); });
         QVERIFY(server.listen(home.path));
-        auto *flag = new int(0);
-        auto *client = new kivi::ipc::Client;
-        client->connectToService();
-        QTRY_VERIFY_WITH_TIMEOUT(client->connected(), 2000);
-        client->request(QStringLiteral("memory_get"), {}, nullptr,
-                        [flag](bool, const QJsonObject &, const Message &) { *flag = 1; });
-        QTRY_VERIFY_WITH_TIMEOUT(static_cast<bool>(held), 1000);
-        delete client;
+        int flag = 0;
+        {
+            auto client = std::make_unique<kivi::ipc::Client>();
+            client->connectToService();
+            QTRY_VERIFY_WITH_TIMEOUT(client->connected(), 2000);
+            client->request(u"memory_get"_s, {}, nullptr,
+                            [&flag](bool, const QJsonObject &, const Message &) { flag = 1; });
+            QTRY_VERIFY_WITH_TIMEOUT(static_cast<bool>(held), 1000);
+        }
         held(true, {}, {});
-        QCOMPARE(*flag, 0);
-        delete flag;
-        QCoreApplication::processEvents();
+        QTimer quiet;
+        quiet.setSingleShot(true);
+        QSignalSpy waited(&quiet, &QTimer::timeout);
+        quiet.start(0);
+        QVERIFY(waited.wait(kQuietMs));
+        QCOMPARE(flag, 0);
     }
 
     void disconnectAnswersPendingUnlessContextIsGone() {
@@ -898,24 +1043,22 @@ private slots:
         QVERIFY(home.ok());
         auto server = listening(home.path);
         QVERIFY(server);
-        server->on(QStringLiteral("memory_get"), kivi::ipc::Access::App,
-                   [](const QJsonObject &, Reply) {});
+        server->on(u"memory_get"_s, kivi::ipc::Access::App, [](const QJsonObject &, Reply) {});
         kivi::ipc::Client client;
         client.connectToService();
         QTRY_VERIFY_WITH_TIMEOUT(client.connected(), 2000);
-        auto *context = new QObject;
+        auto context = std::make_unique<QObject>();
         int bound = 0;
         int unbound = 0;
         Message error;
-        client.request(QStringLiteral("memory_get"), {}, context,
+        client.request(u"memory_get"_s, {}, context.get(),
                        [&](bool, const QJsonObject &, const Message &) { ++bound; });
-        client.request(QStringLiteral("memory_get"), {}, nullptr,
-                       [&](bool ok, const QJsonObject &, const Message &got) {
-                           ++unbound;
-                           QVERIFY(!ok);
-                           error = got;
-                       });
-        delete context;
+        client.request(u"memory_get"_s, {}, nullptr, [&](bool ok, const QJsonObject &, const Message &got) {
+            ++unbound;
+            QVERIFY(!ok);
+            error = got;
+        });
+        context.reset();
         server.reset();
         QTRY_COMPARE_WITH_TIMEOUT(unbound, 1, 2000);
         QCOMPARE(error.english(), kNotRunning);
@@ -928,7 +1071,8 @@ private slots:
         QVERIFY(home.ok());
         kivi::ipc::Client client;
         client.connectToService();
-        QTest::qWait(200);
+        QSignalSpy changed(&client, &kivi::ipc::Client::connectedChanged);
+        QVERIFY(!changed.wait(kQuietMs));
         QVERIFY(!client.serviceFailed());
         QVERIFY(!client.connected());
         auto server = listening(home.path);
@@ -948,7 +1092,7 @@ private slots:
                 server = std::make_unique<kivi::ipc::Server>();
                 return server->listen(home.path);
             },
-            100);
+            kRetryMs);
         client.connectToService();
         QTRY_VERIFY_WITH_TIMEOUT(client.connected(), 2000);
         QCOMPARE(starts, 1);
@@ -974,33 +1118,41 @@ private slots:
                 server = std::make_unique<kivi::ipc::Server>();
                 return server->listen(home.path);
             },
-            100);
+            kRetryMs);
         client.connectToService();
-        const auto crash = [&] {
-            if (!QTest::qWaitFor([&] { return client.connected(); }, 4000))
-                return false;
+        for (int i = 0; i < 4; ++i) {
+            QTRY_VERIFY_WITH_TIMEOUT(client.connected(), 4000);
             server.reset();
-            return QTest::qWaitFor([&] { return !client.connected(); }, 2000);
-        };
-        for (int i = 0; i < 4; ++i)
-            QVERIFY(crash());
+            QTRY_VERIFY_WITH_TIMEOUT(!client.connected(), 2000);
+        }
         QCOMPARE(starts.size(), 4);
-        QVERIFY2(starts.at(2) - starts.at(1) >= 180, qPrintable(QString::number(starts.at(2) - starts.at(1))));
-        QVERIFY2(starts.at(3) - starts.at(2) >= 380, qPrintable(QString::number(starts.at(3) - starts.at(2))));
+        QVERIFY2(starts.at(2) - starts.at(1) >= (kRetryMs << 1) * 9 / 10,
+                 qPrintable(QString::number(starts.at(2) - starts.at(1))));
+        QVERIFY2(starts.at(3) - starts.at(2) >= (kRetryMs << 2) * 19 / 20,
+                 qPrintable(QString::number(starts.at(3) - starts.at(2))));
 
         QTRY_VERIFY_WITH_TIMEOUT(client.connected(), 4000);
-        QTest::qWait(1700);
-        QVERIFY(crash());
-        QVERIFY(crash());
+        const int cap = kRetryMs * Kivi::kTimings.ipc.serviceRestartLongestFactor;
+        QTimer held;
+        held.setSingleShot(true);
+        QSignalSpy elapsed(&held, &QTimer::timeout);
+        held.start(cap + cap / 5);
+        QVERIFY(elapsed.wait(cap + cap / 2));
+        QTRY_VERIFY_WITH_TIMEOUT(client.connected(), 1000);
+        server.reset();
+        QTRY_VERIFY_WITH_TIMEOUT(!client.connected(), 2000);
+        QTRY_VERIFY_WITH_TIMEOUT(client.connected(), 4000);
+        server.reset();
+        QTRY_VERIFY_WITH_TIMEOUT(!client.connected(), 2000);
         QTRY_COMPARE_WITH_TIMEOUT(starts.size(), 7, 4000);
-        QVERIFY2(starts.at(6) - starts.at(5) < 1200, qPrintable(QString::number(starts.at(6) - starts.at(5))));
+        QVERIFY2(starts.at(6) - starts.at(5) < kRetryMs * 4, qPrintable(QString::number(starts.at(6) - starts.at(5))));
     }
 
     void refusedStartIsFailed() {
         Home home;
         QVERIFY(home.ok());
         kivi::ipc::Client client;
-        client.keepServiceRunning([] { return false; }, 50);
+        client.keepServiceRunning([] { return false; }, kRetryMs);
         client.connectToService();
         QTRY_VERIFY_WITH_TIMEOUT(client.serviceFailed(), 2000);
         QVERIFY(!client.connected());
@@ -1016,16 +1168,13 @@ private slots:
                 server = std::make_unique<kivi::ipc::Server>();
                 return server->listen(home.path);
             },
-            100);
+            20);
         client.connectToService();
-        const auto crash = [&] {
-            if (!QTest::qWaitFor([&] { return client.connected(); }, 4000))
-                return false;
+        for (int i = 0; i < 4; ++i) {
+            QTRY_VERIFY_WITH_TIMEOUT(client.connected(), 4000);
             server.reset();
-            return QTest::qWaitFor([&] { return !client.connected(); }, 2000);
-        };
-        for (int i = 0; i < 4; ++i)
-            QVERIFY(crash());
+            QTRY_VERIFY_WITH_TIMEOUT(!client.connected(), 2000);
+        }
         QVERIFY2(client.serviceFailed(), "a service that starts and then dies is not running");
     }
 
@@ -1037,54 +1186,59 @@ private slots:
             QVERIFY(current.listen(home.path));
             current.setState(stateBody("idle"));
             bool ok = false;
-            const QJsonObject reply = kivi::ipc::requestSync(QStringLiteral("stop"), {}, &ok, 1000);
+            const QJsonObject reply = kivi::ipc::requestSync(u"stop"_s, {}, &ok, 1000);
             QVERIFY(ok);
-            QCOMPARE(reply.value(QStringLiteral("id")).toInt(), 1);
-            QCOMPARE(current.count(QStringLiteral("hello")), 0);
-            QCOMPARE(current.count(QStringLiteral("shutdown")), 0);
-            QCOMPARE(current.count(QStringLiteral("stop")), 1);
+            QCOMPARE(reply.value(u"id"_s).toInt(), 1);
+            QCOMPARE(current.count(u"hello"_s), 0);
+            QCOMPARE(current.count(u"shutdown"_s), 0);
+            QCOMPARE(current.count(u"stop"_s), 1);
         }
 
         Started old;
-        QVERIFY2(old.start(QStringLiteral("kivi"), stateBody("idle"), false), qPrintable(old.process.errorString()));
+        QVERIFY2(old.start(u"kivi"_s, stateBody("idle"), false), qPrintable(old.process.errorString()));
         bool ok = false;
-        const QJsonObject stopped = kivi::ipc::requestSync(QStringLiteral("stop"), {}, &ok, 1000);
+        const QJsonObject stopped = kivi::ipc::requestSync(u"stop"_s, {}, &ok, 1000);
         QVERIFY(ok);
-        QCOMPARE(stopped.value(QStringLiteral("id")).toInt(), 1);
-        QTest::qWait(300);
-        QVERIFY(old.alive());
+        QCOMPARE(stopped.value(u"id"_s).toInt(), 1);
+        QVERIFY(stayedUp(old.process));
         old.stop();
     }
 
-    void requestSyncSkipsEventsAndReportsSilence() {
+    void requestSyncReportsAMissingService() {
         Home home;
         QVERIFY(home.ok());
         bool ok = true;
-        QJsonObject missing = kivi::ipc::requestSync(QStringLiteral("status"), {}, &ok, 200);
+        const QJsonObject missing = kivi::ipc::requestSync(u"status"_s, {}, &ok, 200);
         QVERIFY(!ok);
-        QCOMPARE(missing.value(QStringLiteral("error")).toString(), kNotRunning);
+        QCOMPARE(missing.value(u"error"_s).toString(), kNotRunning);
+    }
 
-        {
-            QLocalServer mute;
-            QVERIFY(mute.listen(home.path));
-            QObject::connect(&mute, &QLocalServer::newConnection, &mute, [&mute] {
-                while (mute.nextPendingConnection()) {
-                }
-            });
-            ok = true;
-            missing = kivi::ipc::requestSync(QStringLiteral("status"), {}, &ok, 200);
-            QVERIFY(!ok);
-            QCOMPARE(missing.value(QStringLiteral("error")).toString(), QStringLiteral("Kivi did not answer."));
-        }
+    void requestSyncReportsSilence() {
+        Home home;
+        QVERIFY(home.ok());
+        QLocalServer mute;
+        QVERIFY(mute.listen(home.path));
+        QObject::connect(&mute, &QLocalServer::newConnection, &mute, [&mute] {
+            while (mute.nextPendingConnection()) {
+            }
+        });
+        bool ok = true;
+        const QJsonObject missing = kivi::ipc::requestSync(u"status"_s, {}, &ok, 200);
+        QVERIFY(!ok);
+        QCOMPARE(missing.value(u"error"_s).toString(), u"Kivi did not answer."_s);
+    }
 
+    void requestSyncSkipsEvents() {
+        Home home;
+        QVERIFY(home.ok());
         Scripted talking;
         QVERIFY(talking.listen(home.path));
         talking.setState(stateBody("listening"));
-        ok = false;
-        const QJsonObject reply = kivi::ipc::requestSync(QStringLiteral("status"), {}, &ok, 1000);
+        bool ok = false;
+        const QJsonObject reply = kivi::ipc::requestSync(u"status"_s, {}, &ok, 1000);
         QVERIFY(ok);
-        QCOMPARE(reply.value(QStringLiteral("id")).toInt(), 1);
-        QVERIFY(!reply.contains(QStringLiteral("event")));
+        QCOMPARE(reply.value(u"id"_s).toInt(), 1);
+        QVERIFY(!reply.contains(u"event"_s));
     }
 
     void ensureServiceUsesARunningService() {
@@ -1092,7 +1246,7 @@ private slots:
         QVERIFY(home.ok());
         auto server = listening(home.path);
         QVERIFY(server);
-        const QString pidFile = home.dir.path() + QStringLiteral("/daemon.pid");
+        const QString pidFile = home.dir.path() + u"/daemon.pid"_s;
         ScopedEnv pidEnv("KIVI_DAEMON_PIDFILE", pidFile.toUtf8());
         QString error;
         QVERIFY2(kivi::ipc::ensureService(&error), qPrintable(error));
@@ -1103,14 +1257,14 @@ private slots:
     void ensureServiceStartsAMissingService() {
         Home home;
         QVERIFY(home.ok());
-        const QString pidFile = home.dir.path() + QStringLiteral("/daemon.pid");
+        const QString pidFile = home.dir.path() + u"/daemon.pid"_s;
         ScopedEnv pidEnv("KIVI_DAEMON_PIDFILE", pidFile.toUtf8());
         ScopedEnv listenEnv("KIVI_DAEMON_LISTEN", "1");
         QString error;
         QVERIFY2(kivi::ipc::ensureService(&error), qPrintable(error));
         const qint64 first = pidFrom(pidFile);
         QVERIFY(first > 1);
-        error = QStringLiteral("unset");
+        error = u"unset"_s;
         QVERIFY(kivi::ipc::ensureService(&error));
         QCOMPARE(pidFrom(pidFile), first);
         stopPid(pidFile);
@@ -1119,7 +1273,7 @@ private slots:
     void startedServiceDropsTheCallersOutput() {
         Home home;
         QVERIFY(home.ok());
-        const QString pidFile = home.dir.path() + QStringLiteral("/daemon.pid");
+        const QString pidFile = home.dir.path() + u"/daemon.pid"_s;
         ScopedEnv pidEnv("KIVI_DAEMON_PIDFILE", pidFile.toUtf8());
         int fds[2] = {-1, -1};
         QVERIFY(::pipe(fds) == 0);
@@ -1140,17 +1294,19 @@ private slots:
         ::close(fds[1]);
         QVERIFY2(spawned == 0, qPrintable(QString::fromLocal8Bit(::strerror(spawned))));
 
+        // QProcess reaps every child from the Qt event loop, so a notifier would
+        // lose this one before waitpid. Stay on poll until the child is reaped.
         QByteArray got;
         bool eof = false;
         QElapsedTimer clock;
         clock.start();
-        while (clock.elapsed() < 1500) {
+        while (!eof && clock.elapsed() < 1500) {
             pollfd pfd {};
             pfd.fd = fds[0];
             pfd.events = POLLIN;
-            const int ready = ::poll(&pfd, 1, 50);
-            if (ready <= 0)
-                continue;
+            const int left = 1500 - int(clock.elapsed());
+            if (left <= 0 || ::poll(&pfd, 1, left) <= 0)
+                break;
             char buf[256];
             const ssize_t n = ::read(fds[0], buf, sizeof(buf));
             if (n > 0)
@@ -1162,17 +1318,17 @@ private slots:
         }
         ::close(fds[0]);
         int status = 0;
-        ::waitpid(child, &status, 0);
+        QCOMPARE(::waitpid(child, &status, 0), child);
         QVERIFY2(eof, qPrintable(QString::fromUtf8(got)));
         QCOMPARE(got, QByteArray("started\n"));
         QTRY_VERIFY_WITH_TIMEOUT(pidFrom(pidFile) > 1, 2000);
         const qint64 pid = pidFrom(pidFile);
         const auto fdTarget = [pid](int fd) {
-            return QFileInfo(QStringLiteral("/proc/%1/fd/%2").arg(pid).arg(fd)).symLinkTarget();
+            return QFileInfo(u"/proc/%1/fd/%2"_s.arg(pid).arg(fd)).symLinkTarget();
         };
-        QTRY_COMPARE_WITH_TIMEOUT(fdTarget(0), QStringLiteral("/dev/null"), 2000);
-        QCOMPARE(fdTarget(1), QStringLiteral("/dev/null"));
-        QCOMPARE(fdTarget(2), QStringLiteral("/dev/null"));
+        QTRY_COMPARE_WITH_TIMEOUT(fdTarget(0), u"/dev/null"_s, 2000);
+        QCOMPARE(fdTarget(1), u"/dev/null"_s);
+        QCOMPARE(fdTarget(2), u"/dev/null"_s);
         stopPid(pidFile);
     }
 
@@ -1181,7 +1337,7 @@ private slots:
         QVERIFY(home.ok());
         Scripted older;
         older.protocol = 1;
-        older.version = QStringLiteral("0.1.0");
+        older.version = u"0.1.0"_s;
         older.closeOnShutdown = true;
         QVERIFY(older.listen(home.path));
         older.setState(stateBody("idle", false, false, false, true));
@@ -1194,23 +1350,22 @@ private slots:
             [&] {
                 ++starts;
                 replacement = std::make_unique<kivi::ipc::Server>();
-                replacement->on(QStringLiteral("settings_set"), kivi::ipc::Access::App,
+                replacement->on(u"settings_set"_s, kivi::ipc::Access::App,
                                 [&](const QJsonObject &request, Reply reply) {
-                                    settings = request;
-                                    reply(true, {}, {});
-                                });
+                    settings = request;
+                    reply(true, {}, {});
+                });
                 return replacement->listen(home.path);
             },
-            40, 100);
+            kRetryMs, kSettleMs);
         client.connectToService();
-        QTRY_VERIFY_WITH_TIMEOUT(older.count(QStringLiteral("shutdown")) == 1, 2000);
-        QCOMPARE(older.count(QStringLiteral("settings_set")), 0);
+        QTRY_VERIFY_WITH_TIMEOUT(older.count(u"shutdown"_s) == 1, 2000);
+        QCOMPARE(older.count(u"settings_set"_s), 0);
         QTRY_VERIFY_WITH_TIMEOUT(client.connected(), 2000);
         QVERIFY(starts >= 1);
         QTRY_VERIFY_WITH_TIMEOUT(!settings.isEmpty(), 1000);
-        QCOMPARE(keysOf(settings),
-                 QStringList({QStringLiteral("command"), QStringLiteral("id"), QStringLiteral("settings")}));
-        QCOMPARE(settings.value(QStringLiteral("settings")).toObject(), (QJsonObject{{QStringLiteral("incognito"), true}}));
+        QCOMPARE(keysOf(settings), QStringList({u"command"_s, u"id"_s, u"settings"_s}));
+        QCOMPARE(settings.value(u"settings"_s).toObject(), (QJsonObject{{u"incognito"_s, true}}));
         QVERIFY(!client.outdated());
     }
 
@@ -1219,25 +1374,122 @@ private slots:
         QVERIFY(home.ok());
         Scripted older;
         older.protocol = kivi::ipc::kProtocol;
-        older.version = QStringLiteral("0.1.0");
+        older.version = u"0.1.0"_s;
         older.closeOnShutdown = true;
         QVERIFY(older.listen(home.path));
         older.setState(stateBody("idle"));
-        int starts = 0;
         kivi::ipc::Client client;
         client.keepServiceRunning(
             [&] {
-                ++starts;
                 older.server.close();
                 return false;
             },
-            40, 100);
+            kRetryMs, kSettleMs);
         client.connectToService();
-        QTRY_COMPARE_WITH_TIMEOUT(older.count(QStringLiteral("shutdown")), 1, 2000);
-        QVERIFY(older.count(QStringLiteral("hello")) >= 1);
+        QTRY_COMPARE_WITH_TIMEOUT(older.count(u"shutdown"_s), 1, 2000);
+        QVERIFY(older.count(u"hello"_s) >= 1);
     }
 
-    void newerWindowWaitsWhileTheOlderServiceIsBusy() {
+    void newerWindowShowsTheOlderStateWhileBusy() {
+        Home home;
+        QVERIFY(home.ok());
+        Scripted older;
+        older.protocol = 1;
+        QVERIFY(older.listen(home.path));
+        older.setState(stateBody("listening"));
+        kivi::ipc::Client client;
+        QSignalSpy events(&client, &kivi::ipc::Client::event);
+        client.keepServiceRunning([] { return false; }, kRetryMs, kSettleMs);
+        client.connectToService();
+        QTRY_VERIFY_WITH_TIMEOUT(events.count() >= 1, 2000);
+        QCOMPARE(events.first().at(0).toString(), u"state"_s);
+        QCOMPARE(events.first().at(1).toJsonObject().value(u"state"_s).toObject().value(u"phase"_s).toString(),
+                 u"listening"_s);
+    }
+
+    void newerWindowDoesNotReplaceWhileListening() {
+        Home home;
+        QVERIFY(home.ok());
+        Scripted older;
+        older.protocol = 1;
+        older.closeOnShutdown = true;
+        QVERIFY(older.listen(home.path));
+        older.setState(stateBody("listening"));
+        int starts = 0;
+        kivi::ipc::Client client;
+        client.keepServiceRunning([&] { ++starts; return false; }, kRetryMs, kSettleMs);
+        client.connectToService();
+        QTRY_VERIFY_WITH_TIMEOUT(older.count(u"hello"_s) >= 1, 2000);
+        QVERIFY(stayedWithoutShutdown(older));
+        QCOMPARE(starts, 0);
+    }
+
+    void newerWindowRefusesAnAppCommandWhileOlder() {
+        Home home;
+        QVERIFY(home.ok());
+        Scripted older;
+        older.protocol = 1;
+        QVERIFY(older.listen(home.path));
+        older.setState(stateBody("listening"));
+        kivi::ipc::Client client;
+        client.keepServiceRunning([] { return false; }, kRetryMs, kSettleMs);
+        client.connectToService();
+        QTRY_VERIFY_WITH_TIMEOUT(older.count(u"hello"_s) >= 1, 2000);
+        int refused = 0;
+        client.request(u"memory_get"_s, {}, nullptr, [&](bool ok, const QJsonObject &, const Message &) {
+            if (!ok)
+                ++refused;
+        });
+        QCOMPARE(refused, 1);
+        QCOMPARE(older.count(u"memory_get"_s), 0);
+    }
+
+    void newerWindowDoesNotReplaceWhileRetrying() {
+        Home home;
+        QVERIFY(home.ok());
+        Scripted older;
+        older.protocol = 1;
+        older.closeOnShutdown = true;
+        QVERIFY(older.listen(home.path));
+        older.setState(stateBody("idle", true));
+        kivi::ipc::Client client;
+        client.keepServiceRunning([] { return false; }, kRetryMs, kSettleMs);
+        client.connectToService();
+        QTRY_VERIFY_WITH_TIMEOUT(older.count(u"hello"_s) >= 1, 2000);
+        QVERIFY(stayedWithoutShutdown(older));
+    }
+
+    void newerWindowDoesNotReplaceWhileBusy() {
+        Home home;
+        QVERIFY(home.ok());
+        Scripted older;
+        older.protocol = 1;
+        older.closeOnShutdown = true;
+        QVERIFY(older.listen(home.path));
+        older.setState(stateBody("idle", false, true));
+        kivi::ipc::Client client;
+        client.keepServiceRunning([] { return false; }, kRetryMs, kSettleMs);
+        client.connectToService();
+        QTRY_VERIFY_WITH_TIMEOUT(older.count(u"hello"_s) >= 1, 2000);
+        QVERIFY(stayedWithoutShutdown(older));
+    }
+
+    void newerWindowDoesNotReplaceWhileOauthPending() {
+        Home home;
+        QVERIFY(home.ok());
+        Scripted older;
+        older.protocol = 1;
+        older.closeOnShutdown = true;
+        QVERIFY(older.listen(home.path));
+        older.setState(stateBody("idle", false, false, true));
+        kivi::ipc::Client client;
+        client.keepServiceRunning([] { return false; }, kRetryMs, kSettleMs);
+        client.connectToService();
+        QTRY_VERIFY_WITH_TIMEOUT(older.count(u"hello"_s) >= 1, 2000);
+        QVERIFY(stayedWithoutShutdown(older));
+    }
+
+    void newerWindowReplacesOnceTheOlderServiceIsIdle() {
         Home home;
         QVERIFY(home.ok());
         Scripted older;
@@ -1246,39 +1498,11 @@ private slots:
         QVERIFY(older.listen(home.path));
         older.setState(stateBody("listening"));
         kivi::ipc::Client client;
-        QSignalSpy events(&client, &kivi::ipc::Client::event);
-        int starts = 0;
-        client.keepServiceRunning([&] { ++starts; return false; }, 40, 100);
+        client.keepServiceRunning([] { return false; }, kRetryMs, kSettleMs);
         client.connectToService();
-        QTRY_VERIFY_WITH_TIMEOUT(events.count() >= 1, 2000);
-        QCOMPARE(events.first().at(0).toString(), QStringLiteral("state"));
-        QCOMPARE(events.first().at(1).toJsonObject().value(QStringLiteral("state")).toObject()
-                     .value(QStringLiteral("phase")).toString(),
-                 QStringLiteral("listening"));
-        QTest::qWait(200);
-        QCOMPARE(older.count(QStringLiteral("shutdown")), 0);
-        QCOMPARE(starts, 0);
-
-        int refused = 0;
-        client.request(QStringLiteral("memory_get"), {}, nullptr,
-                       [&](bool ok, const QJsonObject &, const Message &) {
-                           if (!ok)
-                               ++refused;
-                       });
-        QCOMPARE(refused, 1);
-        QCOMPARE(older.count(QStringLiteral("memory_get")), 0);
-
-        older.setState(stateBody("idle", true));
-        QTest::qWait(200);
-        QCOMPARE(older.count(QStringLiteral("shutdown")), 0);
-        older.setState(stateBody("idle", false, true));
-        QTest::qWait(200);
-        QCOMPARE(older.count(QStringLiteral("shutdown")), 0);
-        older.setState(stateBody("idle", false, false, true));
-        QTest::qWait(200);
-        QCOMPARE(older.count(QStringLiteral("shutdown")), 0);
+        QTRY_VERIFY_WITH_TIMEOUT(older.count(u"hello"_s) >= 1, 2000);
         older.setState(stateBody("idle"));
-        QTRY_COMPARE_WITH_TIMEOUT(older.count(QStringLiteral("shutdown")), 1, 2000);
+        QTRY_COMPARE_WITH_TIMEOUT(older.count(u"shutdown"_s), 1, 2000);
     }
 
     void olderWindowSendsNoAppCommands() {
@@ -1286,32 +1510,30 @@ private slots:
         QVERIFY(home.ok());
         Scripted newer;
         newer.protocol = 3;
-        newer.version = QStringLiteral("9.0.0");
+        newer.version = u"9.0.0"_s;
         QVERIFY(newer.listen(home.path));
         newer.setState(stateBody("idle"));
         kivi::ipc::Client client;
         QSignalSpy newerSignal(&client, &kivi::ipc::Client::serviceIsNewer);
         int starts = 0;
-        client.keepServiceRunning([&] { ++starts; return false; }, 40, 100);
+        client.keepServiceRunning([&] { ++starts; return false; }, kRetryMs, kSettleMs);
         client.connectToService();
         QTRY_VERIFY_WITH_TIMEOUT(client.outdated(), 2000);
         QCOMPARE(newerSignal.count(), 1);
         QVERIFY(!client.connected());
         Message error;
         int calls = 0;
-        client.request(QStringLiteral("memory_get"), {}, nullptr,
-                       [&](bool ok, const QJsonObject &, const Message &got) {
-                           ++calls;
-                           QVERIFY(!ok);
-                           error = got;
-                       });
+        client.request(u"memory_get"_s, {}, nullptr, [&](bool ok, const QJsonObject &, const Message &got) {
+            ++calls;
+            QVERIFY(!ok);
+            error = got;
+        });
         QCOMPARE(calls, 1);
         QCOMPARE(error.english(), kUpdated);
-        QCOMPARE(newer.count(QStringLiteral("memory_get")), 0);
-        QCOMPARE(newer.count(QStringLiteral("shutdown")), 0);
+        QCOMPARE(newer.count(u"memory_get"_s), 0);
+        QCOMPARE(newer.count(u"shutdown"_s), 0);
         QCOMPARE(starts, 0);
-        QTest::qWait(150);
-        QCOMPARE(newer.count(QStringLiteral("shutdown")), 0);
+        QVERIFY(stayedWithoutShutdown(newer));
         QCOMPARE(starts, 0);
     }
 
@@ -1324,12 +1546,11 @@ private slots:
         QVERIFY(older.listen(home.path));
         older.setState(stateBody("idle", false, false, false, true));
         int starts = 0;
-        kivi::ipc::Client pill(QStringLiteral("pill"));
-        pill.keepServiceRunning([&] { ++starts; return false; }, 40, 100);
+        kivi::ipc::Client pill(u"pill"_s);
+        pill.keepServiceRunning([&] { ++starts; return false; }, kRetryMs, kSettleMs);
         pill.connectToService();
-        QTRY_VERIFY_WITH_TIMEOUT(older.count(QStringLiteral("hello")) >= 1, 2000);
-        QTest::qWait(250);
-        QCOMPARE(older.count(QStringLiteral("shutdown")), 0);
+        QTRY_VERIFY_WITH_TIMEOUT(older.count(u"hello"_s) >= 1, 2000);
+        QVERIFY(stayedWithoutShutdown(older));
         QCOMPARE(starts, 0);
         QVERIFY(!pill.connected());
         QVERIFY(!pill.outdated());
@@ -1339,61 +1560,50 @@ private slots:
         Home home;
         QVERIFY(home.ok());
         Started peer;
-        QVERIFY2(peer.start(QStringLiteral("kivi"), stateBody("listening"), false),
-                 qPrintable(peer.process.errorString()));
+        QVERIFY2(peer.start(u"kivi"_s, stateBody("listening"), false), qPrintable(peer.process.errorString()));
         int starts = 0;
         kivi::ipc::Client client;
-        client.keepServiceRunning([&] { ++starts; return false; }, 40, 100);
+        client.keepServiceRunning([&] { ++starts; return false; }, kRetryMs, kSettleMs);
         client.connectToService();
         QTRY_VERIFY_WITH_TIMEOUT(QFileInfo(peer.sawHello).size() > 0, 2000);
-        QTest::qWait(250);
-        QVERIFY(peer.alive());
+        QVERIFY(stayedUp(peer.process));
         QCOMPARE(starts, 0);
 
         QVERIFY(peer.setState(stateBody("idle", true)));
-        QTest::qWait(200);
-        QVERIFY(peer.alive());
+        QVERIFY(stayedUp(peer.process));
         QVERIFY(peer.setState(stateBody("idle", false, true)));
-        QTest::qWait(200);
-        QVERIFY(peer.alive());
+        QVERIFY(stayedUp(peer.process));
         QVERIFY(peer.setState(stateBody("idle", false, false, true)));
-        QTest::qWait(200);
-        QVERIFY(peer.alive());
+        QVERIFY(stayedUp(peer.process));
         QVERIFY(peer.setState(stateBody("idle")));
-        QTRY_VERIFY_WITH_TIMEOUT(peer.process.state() == QProcess::NotRunning, 2000);
-        QCOMPARE(peer.process.exitStatus(), QProcess::CrashExit);
-        QCOMPARE(peer.process.exitCode(), int(SIGTERM));
+        expectSignalled(peer.process);
     }
 
     void deletedKiviIsStillTheSameProgram() {
         Home home;
         QVERIFY(home.ok());
         Started peer;
-        QVERIFY(peer.start(QStringLiteral("kivi"), stateBody("listening"), false));
+        QVERIFY(peer.start(u"kivi"_s, stateBody("listening"), false));
         kivi::ipc::Client client;
-        client.keepServiceRunning([] { return false; }, 40, 100);
+        client.keepServiceRunning([] { return false; }, kRetryMs, kSettleMs);
         client.connectToService();
         QTRY_VERIFY_WITH_TIMEOUT(QFileInfo(peer.sawHello).size() > 0, 2000);
         QVERIFY(QFile::remove(peer.exe));
         QVERIFY(peer.setState(stateBody("idle")));
-        QTRY_VERIFY_WITH_TIMEOUT(peer.process.state() == QProcess::NotRunning, 2000);
-        QCOMPARE(peer.process.exitStatus(), QProcess::CrashExit);
-        QCOMPARE(peer.process.exitCode(), int(SIGTERM));
+        expectSignalled(peer.process);
     }
 
     void oldServiceNotNamedKiviIsLeftRunning() {
         Home home;
         QVERIFY(home.ok());
         Started peer;
-        QVERIFY2(peer.start(QStringLiteral("old-service"), stateBody("idle"), false),
-                 qPrintable(peer.process.errorString()));
+        QVERIFY2(peer.start(u"old-service"_s, stateBody("idle"), false), qPrintable(peer.process.errorString()));
         kivi::ipc::Client client;
         int starts = 0;
-        client.keepServiceRunning([&] { ++starts; return false; }, 40, 100);
+        client.keepServiceRunning([&] { ++starts; return false; }, kRetryMs, kSettleMs);
         client.connectToService();
         QTRY_VERIFY_WITH_TIMEOUT(QFileInfo(peer.sawHello).size() > 0, 2000);
-        QTest::qWait(400);
-        QVERIFY(peer.alive());
+        QVERIFY(stayedUp(peer.process));
         QCOMPARE(starts, 0);
         peer.stop();
     }
@@ -1402,13 +1612,13 @@ private slots:
         Home home;
         QVERIFY(home.ok());
         Started peer;
-        QVERIFY(peer.start(QStringLiteral("kivi"), stateBody("idle"), true));
+        QVERIFY(peer.start(u"kivi"_s, stateBody("idle"), true));
         kivi::ipc::Client client;
-        client.keepServiceRunning([] { return false; }, 40, 100);
+        client.keepServiceRunning([] { return false; }, kRetryMs, kSettleMs);
         client.connectToService();
         QTRY_VERIFY_WITH_TIMEOUT(peer.terms() >= 1, 2000);
         QVERIFY(peer.setState(stateBody("idle")));
-        QTest::qWait(400);
+        QVERIFY(stayedUp(peer.process));
         QCOMPARE(peer.terms(), 1);
         QVERIFY(peer.alive());
         peer.stop();
@@ -1423,9 +1633,8 @@ private slots:
         older.setState(stateBody("idle"));
         kivi::ipc::Client client;
         client.connectToService();
-        QTRY_VERIFY_WITH_TIMEOUT(older.count(QStringLiteral("hello")) >= 1, 2000);
-        QTest::qWait(200);
-        QCOMPARE(older.count(QStringLiteral("shutdown")), 0);
+        QTRY_VERIFY_WITH_TIMEOUT(older.count(u"hello"_s) >= 1, 2000);
+        QVERIFY(stayedWithoutShutdown(older));
         QVERIFY(!client.connected());
     }
 };
@@ -1440,7 +1649,7 @@ int main(int argc, char **argv) {
     if (qEnvironmentVariableIsSet("KIVI_FAKE_OLD_SERVICE"))
         return runFakeOldService(argc, argv);
     QCoreApplication app(argc, argv);
-    app.setApplicationVersion(QStringLiteral("0.2.0"));
+    app.setApplicationVersion(u"0.2.0"_s);
     IpcLinkTests tests;
     return QTest::qExec(&tests, argc, argv);
 }
