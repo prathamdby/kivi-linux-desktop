@@ -22,7 +22,7 @@ private slots:
             {"ipc", {"core"}},
             {"service", {"core", "store", "audio", "desktop", "take", "account", "ipc"}},
             {"ui", {"core", "ipc", "desktop", "audio"}},
-            {"app", {"core", "ipc", "desktop", "service", "ui"}},
+            {"app", {"core", "account", "take", "ipc", "desktop", "service", "ui"}},
         };
         const QString src = QStringLiteral(KIVI_TEST_DATA_DIR "/../src");
         QCOMPARE(QDir(src).entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name), mayUse.keys());
