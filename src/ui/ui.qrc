@@ -5,6 +5,7 @@
         <file alias="PrimaryButton.qml">qml/PrimaryButton.qml</file>
         <file alias="RecordWave.qml">qml/RecordWave.qml</file>
         <file alias="components/ConfirmDialog.qml">qml/components/ConfirmDialog.qml</file>
+        <file alias="components/FieldBackground.qml">qml/components/FieldBackground.qml</file>
         <file alias="components/ShortcutHelp.qml">qml/components/ShortcutHelp.qml</file>
         <file alias="components/Sidebar.qml">qml/components/Sidebar.qml</file>
         <file alias="pages/ClipboardPage.qml">qml/pages/ClipboardPage.qml</file>
