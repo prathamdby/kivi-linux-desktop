@@ -38,9 +38,22 @@ void Take::start() {
         return;
     }
     const auto onWindow = [this](const std::optional<FocusedWindow> &window) {
-        m_hasWindow = true;
         m_window = window;
-        onAuthorized();
+        m_windowIsKivi = window && m_services.desktop.isKivi(*window);
+        if (m_spec.kind == Kind::Dictation)
+            prepareVoiceSend();
+        if (!m_voiceSend.needsFocusCheck()) {
+            m_hasWindow = true;
+            onAuthorized();
+            return;
+        }
+        m_services.desktop.sensitivity(m_window, m_services.timings.desktop.sensitiveFocus, m_waiting.get(),
+                                       [this](Kivi::SensitiveFocus focus) {
+                                           m_voiceSend.focusChecked(focus == Kivi::SensitiveFocus::Sensitive,
+                                                                    focus == Kivi::SensitiveFocus::Unknown);
+                                           m_hasWindow = true;
+                                           onAuthorized();
+                                       });
     };
     if (m_spec.kind == Kind::Edit)
         onWindow(m_spec.editTarget);
@@ -72,9 +85,6 @@ void Take::onAuthorized() {
     const TakeRecord &original = m_spec.retry.original;
     m_appName = firstOf(original.appName, nameOf(m_window));
     m_appClass = firstOf(original.appClass, m_window ? m_window->appId : QString());
-    m_windowIsKivi = m_window && m_services.desktop.isKivi(*m_window);
-    if (m_spec.kind == Kind::Dictation)
-        prepareVoiceSend();
     openSession();
 }
 
@@ -91,12 +101,6 @@ void Take::prepareVoiceSend() {
         target.terminal = m_services.desktop.isTerminal(*m_window);
     }
     m_voiceSend = VoiceSend(m_spec.settings, target);
-    if (m_voiceSend.needsFocusCheck())
-        m_services.desktop.sensitivity(m_window, m_services.timings.desktop.sensitiveFocus, m_waiting.get(),
-                                       [this](Kivi::SensitiveFocus focus) {
-                                           m_voiceSend.focusChecked(focus == Kivi::SensitiveFocus::Sensitive,
-                                                                    focus == Kivi::SensitiveFocus::Unknown);
-                                       });
 }
 
 SessionConfig Take::sessionConfig() const {

@@ -389,6 +389,7 @@ void Controller::signedOut() {
     m_retryQueue.clear();
     leaveSlot(u"sign_out"_s);
     m_last = {};
+    clearNotices();
     publish();
     for (const PendingCommand &pending : std::as_const(unanswered))
         pending.reply(false, {}, kSignInFirst);

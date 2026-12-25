@@ -498,6 +498,25 @@ private slots:
         QCOMPARE(kivi.row(id).isEmpty(), text.isEmpty());
     }
 
+    void theFieldIsCheckedBeforeListening() {
+        TakeHarness app;
+        app.edit([](Settings &all) {
+            all.autoPaste = true;
+            all.voiceSendEnabled = true;
+        });
+        app.desktop.focuses.hold = true;
+        QVERIFY(app.call(TakeCommand::Start));
+        QTRY_COMPARE(app.desktop.focuses.waiting(), 1);
+        QTest::qWait(10);
+        QCOMPARE(app.sessionCount(), 0);
+        QCOMPARE(app.phase(), "connecting");
+        app.desktop.focuses.release();
+        QCOMPARE(app.sessionCount(), 1);
+        emit app.session()->listening();
+        emit app.session()->partial("send");
+        QCOMPARE(app.phase(), "finishing");
+    }
+
     void voiceSendWaitsForAFieldItKnowsIsSafe() {
         TakeHarness app;
         app.edit([](Settings &all) {
@@ -994,6 +1013,43 @@ private slots:
         QCOMPARE(app.controller->retryableTakes(), (QSet{waiting, id}));
     }
 
+    // Windows updates the failed row whatever Incognito says now: the take was not private.
+    void incognitoDoesNotHideARetriedTake_data() { addRetryStages(); }
+
+    void incognitoDoesNotHideARetriedTake() {
+        QFETCH(Stage, stage);
+        TakeHarness app;
+        const QString id = unfinishedTake(app, stage != Stage::Requesting);
+        app.edit([](Settings &all) { all.incognito = true; });
+        QVERIFY(retryUntil(app, id, stage));
+        finishRetry(app, stage, "Polished");
+        QCOMPARE(app.row(id).value("status").toString(), "complete");
+        QCOMPARE(app.row(id).value("formatted_text").toString(), "Polished");
+    }
+
+    void aRecordingWithoutDetailsIsRetriedFromItsRow() {
+        TakeHarness app;
+        const QString id = unfinishedTake(app, true);
+        QVERIFY(QFile::remove(app.recordings.directory() + '/' + id + ".json"));
+        QVERIFY(app.controller->retryableTakes().contains(id));
+        QVERIFY(app.call(TakeCommand::Retry, id));
+        QVERIFY(app.untilConnecting());
+        QCOMPARE(app.session()->config.replay->pcm, QByteArray(640, 'a'));
+        QCOMPARE(app.session()->config.appName, "firefox");
+        app.session()->answer("Polished");
+        QCOMPARE(app.row(id).value("status").toString(), "complete");
+    }
+
+    void anotherAccountsRecordingIsRefused() {
+        TakeHarness app;
+        const QString id = unfinishedTake(app, true);
+        app.useScope({"user-2", "org-1", "workspace-1"});
+        QVERIFY(app.controller->retryableTakes().isEmpty());
+        QVERIFY(!app.call(TakeCommand::Retry, id));
+        QVERIFY(QFile::remove(app.recordings.directory() + '/' + id + ".json"));
+        QVERIFY(!app.call(TakeCommand::Retry, id));
+    }
+
     void takesFromBeforeWorkspacesCanStillBeRetried() {
         TakeHarness app;
         TakeRecord old;
@@ -1155,9 +1211,11 @@ private slots:
         QVERIFY(app.call(TakeCommand::Retry, id));
         QVERIFY(app.untilConnecting());
         const int running = app.sessionCount() - 1;
+        app.notices.shown = "Could not paste the text.";
         app.account.current.reset();
         app.controller->signedOut();
         QCOMPARE(app.cancelReason(running), "sign_out");
+        QCOMPARE(app.notices.shown, "");
         const TakeSnapshot state = app.state();
         QCOMPARE(state.phase, "idle");
         QCOMPARE(state.lastText, "");

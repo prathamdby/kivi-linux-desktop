@@ -88,7 +88,7 @@ QStringList RetrySources::all() const {
             continue;
         const std::optional<TakeRecord> record = m_history.find(id);
         if (record && inWorkspace(*scope, record->orgId, record->workspaceId)
-            && (recorded.contains(id) || !record->rawText.trimmed().isEmpty()))
+            && (!record->rawText.trimmed().isEmpty() || m_recordings.contains(id)))
             takes.append(id);
     }
     for (const QString &id : std::as_const(recorded))
@@ -103,6 +103,9 @@ std::optional<RetrySource> RetrySources::load(const QString &takeId, Message *wh
         *whyNot = {QT_TRANSLATE_NOOP("Kivi", "Sign in to retry a failed dictation.")};
         return std::nullopt;
     }
+    std::optional<TakeRecord> record = m_history.find(takeId);
+    if (record && !inWorkspace(*scope, record->orgId, record->workspaceId))
+        record.reset();
     RetrySource source;
     if (m_recordings.contains(takeId)) {
         QJsonObject meta;
@@ -110,14 +113,16 @@ std::optional<RetrySource> RetrySources::load(const QString &takeId, Message *wh
             *whyNot = {QT_TRANSLATE_NOOP("Kivi", "This recording could not be loaded for retry.")};
             return std::nullopt;
         }
-        if (!belongsTo(*scope, meta)) {
+        // A recording that has lost its details, or was made signed out, names no
+        // owner; its history row does.
+        const bool unowned = meta.value("ownerId"_L1).toString().isEmpty();
+        if (unowned ? !record : !belongsTo(*scope, meta)) {
             *whyNot = {QT_TRANSLATE_NOOP("Kivi", "This failed dictation is no longer available to retry.")};
             return std::nullopt;
         }
-        source.original = recordFrom(takeId, meta);
+        source.original = unowned ? *record : recordFrom(takeId, meta);
     } else {
-        const std::optional<TakeRecord> record = m_history.find(takeId);
-        if (!record || !inWorkspace(*scope, record->orgId, record->workspaceId)) {
+        if (!record) {
             *whyNot = {QT_TRANSLATE_NOOP("Kivi", "This failed dictation is no longer available to retry.")};
             return std::nullopt;
         }

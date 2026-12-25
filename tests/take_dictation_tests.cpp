@@ -649,6 +649,39 @@ private slots:
             QCOMPARE(take.rest.requests.size(), requests);
     }
 
+    void anAnswerAskedForInTimeStillCounts() {
+        Dictation take;
+        take.timings.dictation.lateFinalWindow = 600;
+        QTcpServer slow;
+        QVERIFY(slow.listen(QHostAddress::LocalHost, 0));
+        take.timings.dictation.lateFinalPollMax = 300;
+        int asked = 0;
+        connect(&slow, &QTcpServer::newConnection, this, [&] {
+            QTcpSocket *socket = slow.nextPendingConnection();
+            const bool last = ++asked == 2;
+            const QByteArray body = last ? completedText().body : R"({"state":"in_progress","retry_after_ms":300})";
+            connect(socket, &QTcpSocket::readyRead, socket, [=] {
+                QTimer::singleShot(last ? 400 : 0, socket, [socket, body] {
+                    socket->write("HTTP/1.1 200 OK\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\n\r\n" + body);
+                    socket->disconnectFromHost();
+                });
+            });
+        });
+        take.endpoints.rest = QString("http://127.0.0.1:%1/").arg(slow.serverPort());
+        take.service.onMessage = [](DictationService::Link &link, const QJsonObject &message) {
+            if (!isType(message, "end_of_speech"))
+                return false;
+            link.socket->close();
+            return true;
+        };
+        QVERIFY(take.listen());
+        take.finish();
+        QVERIFY(take.ended());
+        QCOMPARE(asked, 2);
+        QCOMPARE(take.failure, "");
+        QCOMPARE(take.text.formatted, "Recovered");
+    }
+
     void formattingMayTakeAsLongAsTheServiceSays() {
         Dictation take;
         auto &wait = take.timings.dictation;
