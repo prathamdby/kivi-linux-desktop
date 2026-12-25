@@ -23,7 +23,7 @@ struct Waits {
     int request = 20000;
     int undoLinger = 5000;
     QList<int> readBack{120, 100, 200, 300};
-    QList<int> readBackUndo{80, 80, 120, 200, 320};
+    QList<int> readBackUndo{80, 160, 280, 480, 800};
 };
 
 class Controller : public QObject {
@@ -51,6 +51,7 @@ public:
 
     void restore();
     void forget();
+    void dictationStarted();
     void dictationHeard();
     void dictationDelivered(const FocusedWindow &window, const QString &raw, const QString &pasted);
 

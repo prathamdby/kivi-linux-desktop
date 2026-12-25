@@ -410,6 +410,93 @@ private slots:
         QCOMPARE(rig.account.bodies.constFirst().value("text").toString(), "hidden selection");
     }
 
+    void aSensitiveWindowIsNeverReadCopiedOrTypedInto() {
+        Rig rig;
+        rig.desktop.focus("org.keepassxc.KeePassXC");
+        rig.desktop.field.set("hunter2");
+        rig.desktop.field.select("hunter2");
+        rig.account.envelope = authorEnvelope("new", "A passphrase", "insert_at_caret");
+        rig.say("write a passphrase");
+        QVERIFY(rig.settled());
+        QCOMPARE(rig.account.bodies.constFirst().value("text").toString(), "");
+        QCOMPARE(rig.desktop.probes, 0);
+        QVERIFY(rig.desktop.delivered.isEmpty());
+        QCOMPARE(rig.text("receipt"), "Not pasted");
+    }
+
+    void anUnconfirmedPasteOpensTheBoxAndDoesNotSayUpdated() {
+        Rig rig;
+        rig.desktop.swallowPaste = true;
+        rig.rewriteSelection();
+        QVERIFY(rig.settled());
+        QTRY_VERIFY(rig.open());
+        QCOMPARE(rig.text("receipt"), "Not pasted");
+        QVERIFY(rig.kivi.hint() != "updated");
+    }
+
+    void undoNeedsTheOriginalBackInTheSameField() {
+        Rig rig;
+        rig.rewriteSelection();
+        QVERIFY(rig.settled());
+        QTRY_COMPARE(rig.text("button"), "Undo");
+        rig.desktop.pastedInto = "another-field";
+        rig.kivi.undo();
+        QTRY_COMPARE(rig.text("button"), "Copy original");
+    }
+
+    void cancellingDuringAnUndoOffersTheOriginal() {
+        Rig rig;
+        rig.rewriteSelection();
+        QVERIFY(rig.settled());
+        QTRY_COMPARE(rig.text("button"), "Undo");
+        rig.kivi.undo();
+        rig.kivi.cancel();
+        QCOMPARE(rig.text("button"), "Copy original");
+    }
+
+    void aSpokenAnswerThatFailsKeepsTheQuestion() {
+        Rig rig;
+        rig.account.envelope = clarifyEnvelope("new", "Who is it to?");
+        rig.say("write an invite");
+        QVERIFY(rig.settled());
+        rig.account.status = 500;
+        rig.say("Sam");
+        QVERIFY(rig.settled());
+        QCOMPARE(rig.text("error"), "Couldn’t send your answer. The question is still here.");
+    }
+
+    void aSelectionWhoseFieldIsNoLongerNamedIsNotTypedOver() {
+        Rig rig;
+        rig.desktop.field.set("Hello big world");
+        rig.desktop.copyable = "big";
+        rig.account.envelope = authorEnvelope("new", "small", "insert_at_caret");
+        rig.say("another word");
+        QTRY_COMPARE(rig.account.bodies.size(), 1);
+        rig.desktop.field.id.clear();
+        QVERIFY(rig.settled());
+        QTest::qWait(20);
+        QVERIFY(rig.desktop.delivered.isEmpty());
+    }
+
+    void anUndoOfferGoesWhenADictationStarts() {
+        Rig rig;
+        rig.rewriteSelection();
+        QVERIFY(rig.settled());
+        QTRY_COMPARE(rig.text("button"), "Undo");
+        rig.kivi.dictationStarted();
+        QVERIFY(rig.text("button").isEmpty());
+    }
+
+    void aSlowBoxEditSaysTheEditFailed() {
+        Rig rig;
+        rig.kivi.showKeptText("Hello there", {});
+        rig.account.silent = true;
+        rig.kivi.askToEdit("shorter");
+        QVERIFY(rig.settled());
+        QCOMPARE(rig.kivi.box().value("banner").toString(), "edit failed — try again");
+        QVERIFY(rig.text("error").isEmpty());
+    }
+
     void holdingSendsOnReleaseAndATapWaitsForASecondTap() {
         Rig rig;
         QSignalSpy finished(&rig.kivi, &Controller::listenFinished);

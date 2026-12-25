@@ -40,7 +40,7 @@ public:
                      std::function<void(Kivi::SensitiveFocus)>) override {}
     bool wroteToClipboard(const QString &) const override { return false; }
     void watchClipboard(bool, QObject *, std::function<void(QString, Message)>) override {}
-    bool isSensitive(const FocusedWindow &) const override { return false; }
+    bool isSensitive(const FocusedWindow &shown) const override { return shown.appId == "org.keepassxc.KeePassXC"; }
     bool isKivi(const FocusedWindow &shown) const override { return shown.appId == "kivi"; }
     void focusedWindow(QObject *context, std::function<void(std::optional<FocusedWindow>)> done) override {
         QTimer::singleShot(0, context, [this, done] { done(window); });
@@ -107,6 +107,10 @@ public:
                     field.caret += int(delivery.text.size());
                 }
                 field.selectionLength = 0;
+                if (!pastedInto.isEmpty())
+                    field.id = pastedInto;
+                if (swallowPaste)
+                    field.value = delivery.text.isEmpty() ? field.value : QString();
             }
             done(result);
         });
@@ -127,6 +131,8 @@ public:
     QStringList delivered, copied;
     int probes = 0;
     int silentReads = 0, unknownCopies = 0;
+    bool swallowPaste = false;
+    QString pastedInto;
     QString copyable;
 };
 

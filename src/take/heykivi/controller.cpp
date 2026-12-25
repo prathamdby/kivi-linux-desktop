@@ -26,9 +26,10 @@ bool sameWindow(const std::optional<FocusedWindow> &a, const std::optional<Focus
 QString appName(const std::optional<FocusedWindow> &window) {
     if (!window || window->appId.isEmpty())
         return QString();
-    QString name = window->appId.section('.', -1);
-    name[0] = name.at(0).toUpper();
-    return name;
+    QStringList words = window->appId.section('.', -1).split('-', Qt::SkipEmptyParts);
+    for (QString &word : words)
+        word[0] = word.at(0).toUpper();
+    return words.join(' ');
 }
 
 bool caretKnown(const FieldState &field) {
@@ -43,7 +44,13 @@ Controller::Controller(DesktopPort &desktop, AccountPort &account, const QString
     m_requestTimeout.setSingleShot(true);
     connect(&m_requestTimeout, &QTimer::timeout, this, [this] {
         ++m_generation;
-        fail(tr("Kivi took too long. Try again."));
+        if (m_requestInput != QLatin1String("box")) {
+            fail(tr("Kivi took too long. Try again."));
+            return;
+        }
+        m_phase = Phase::Idle;
+        m_banner = tr("edit failed — try again");
+        emit changed();
     });
     m_undoLinger.setSingleShot(true);
     connect(&m_undoLinger, &QTimer::timeout, this, [this] {
@@ -153,6 +160,11 @@ void Controller::resolveTarget(bool answering, std::function<void(Target)> done)
             return;
         }
         target.window = window;
+        if (m_desktop.isSensitive(*window)) {
+            target.secure = true;
+            finishTarget(target, {}, done);
+            return;
+        }
         inspectField(target, *window, done);
     });
 }
@@ -404,6 +416,10 @@ void Controller::cancel() {
     m_requestTimeout.stop();
     m_phase = Phase::Idle;
     m_writing = false;
+    if (m_undo.state == UndoOffer::Working) {
+        m_undo.state = UndoOffer::LeftAlone;
+        m_undo.reason = tr("Kivi couldn’t confirm your text went back into %1.").arg(m_undo.appName);
+    }
     m_waiting.clear();
     setHint({});
     emit changed();
@@ -447,7 +463,7 @@ void Controller::send(const QString &instruction, const QString &input) {
 }
 
 void Controller::readScreen(const QString &instruction) {
-    if (!m_screenContext || !m_target.window) {
+    if (!m_screenContext || !m_target.window || m_target.secure) {
         post(instruction);
         return;
     }
@@ -513,7 +529,8 @@ void Controller::fail(const QString &message) {
     m_requestTimeout.stop();
     m_phase = Phase::Idle;
     releaseSelection();
-    const bool question = m_requestInput == QLatin1String("typed") && m_conversation.pendingTurn();
+    const bool question = m_conversation.pendingTurn() && !m_closed
+                          && message != tr("This conversation is full. Start a new one.");
     m_error = question ? tr("Couldn’t send your answer. The question is still here.") : message;
     m_open = true;
     setHint({});
@@ -592,6 +609,10 @@ void Controller::replaceTarget(const Applied &applied) {
             keep(applied.turnId, Keep::SwitchedApp);
             return;
         }
+        if (m_desktop.isSensitive(*window)) {
+            keep(applied.turnId, Keep::Password);
+            return;
+        }
         m_desktop.focusedField(window, this, [this, applied, window, generation](const FieldState &field) {
             if (generation != m_generation)
                 return;
@@ -634,6 +655,10 @@ void Controller::writeNew(const Applied &applied) {
             keep(applied.turnId, Keep::Nowhere);
             return;
         }
+        if (m_desktop.isSensitive(*window)) {
+            keep(applied.turnId, Keep::Password);
+            return;
+        }
         if (m_desktop.isTerminal(*window)) {
             keep(applied.turnId, Keep::CouldNotPut, noTextBox);
             return;
@@ -643,8 +668,10 @@ void Controller::writeNew(const Applied &applied) {
                 return;
             const Surface surface = surfaceOf(window->appId, window->title);
             const bool code = surface == Surface::CodeEditor;
+            const bool otherField = field.answered && !field.id.isEmpty() && !m_target.fieldId.isEmpty()
+                                    && field.id != m_target.fieldId;
             const bool hadSelection = m_target.kind == QLatin1String("active_host_selection")
-                                      && sameWindow(window, m_target.window) && field.id == m_target.fieldId;
+                                      && sameWindow(window, m_target.window) && !otherField;
             const bool emptyField = field.answered && field.editable && field.value && field.value->isEmpty();
             const auto write = [&] {
                 if (code && (!isMonacoEditor(window->appId, window->title) || !isPlainText(applied.text)))
@@ -693,6 +720,7 @@ void Controller::deliver(const QString &turnId, const FocusedWindow &window, con
             self->m_dictations.forget(window.appId);
             if (!verified) {
                 self->placed(turnId, Keep::Unconfirmed);
+                self->m_open = true;
             } else {
                 self->m_conversation.placed(turnId, QStringLiteral("verified"), {}, {});
                 const bool undoable = replacing && surfaceOf(window.appId, window.title) != Surface::CodeEditor
@@ -703,7 +731,7 @@ void Controller::deliver(const QString &turnId, const FocusedWindow &window, con
                 }
             }
             self->persist();
-            self->setHint(tr("updated"));
+            self->setHint(verified ? tr("updated") : tr("kept in kivi"));
             emit self->changed();
         };
         if (!before) {
@@ -804,7 +832,9 @@ void Controller::undo() {
                     self->readBack(
                         self->m_waits.readBackUndo,
                         *window,
-                        [before = change.before](const FieldState &field) { return field.value == before; },
+                        [before = change.before, id = change.fieldId](const FieldState &field) {
+                            return field.id == id && field.value == before;
+                        },
                         [self, notConfirmed](bool restored, const FieldState &) {
                             if (restored)
                                 self->finishUndo(UndoOffer::PutBack);
@@ -864,6 +894,15 @@ void Controller::forget() {
     closeBox();
 }
 
+void Controller::dictationStarted() {
+    if (m_undo.state == UndoOffer::None || m_undo.state == UndoOffer::Working)
+        return;
+    m_change.reset();
+    m_undo = {};
+    m_undoLinger.stop();
+    emit changed();
+}
+
 void Controller::dictationHeard() {
     if (m_phase != Phase::Idle)
         return;
@@ -885,7 +924,7 @@ void Controller::dictationHeard() {
 void Controller::dictationDelivered(const FocusedWindow &window, const QString &raw, const QString &pasted) {
     m_change.reset();
     m_undo = {};
-    if (pasted.isEmpty() || m_desktop.isKivi(window) || m_desktop.isTerminal(window))
+    if (pasted.isEmpty() || m_desktop.isKivi(window) || m_desktop.isTerminal(window) || m_desktop.isSensitive(window))
         return;
     m_desktop.focusedField(window, this, [this, window, raw, pasted, signOuts = m_signOuts](const FieldState &field) {
         if (signOuts != m_signOuts || field.secure || field.terminal)
