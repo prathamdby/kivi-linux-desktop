@@ -273,6 +273,12 @@ private slots:
         QCOMPARE(kivi::desktop::axRole(QStringLiteral("text"), {}), QStringLiteral("AXTextArea"));
     }
 
+    void endOfSpeechOmitsAnEmptyManifest() {
+        const QJsonObject eos = kivi::take::endOfSpeechMessage(QStringLiteral("trace"), QString(), QString(),
+                                                               QJsonObject(), Kivi::ScreenContext());
+        QVERIFY(!eos.contains(QStringLiteral("audio_manifest")));
+    }
+
     void audioLevelCuesAndPillGeometry() {
         QCOMPARE(KiviPill::windowSize(1.3), QSize(90, 39));
         QCOMPARE(KiviPill::layerMargins(1.3, true, 1920), QMargins(915, 21, 0, 0));
