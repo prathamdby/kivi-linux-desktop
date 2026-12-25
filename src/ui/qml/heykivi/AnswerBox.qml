@@ -263,11 +263,22 @@ Rectangle {
 
     Menu {
         id: selectionMenu
+        objectName: "selectionMenu"
         property string selected: ""
+        padding: 4
+        verticalPadding: 4
+        Material.roundedScale: Corners.menu
         MenuItem {
+            id: copySelection
             objectName: "copySelection"
             text: qsTr("Copy selection")
             onTriggered: root.copyRequested(selectionMenu.selected)
+            background: Rectangle {
+                implicitWidth: 200
+                implicitHeight: copySelection.Material.menuItemHeight
+                radius: Corners.menuRow
+                color: copySelection.highlighted ? copySelection.Material.listHighlightColor : "transparent"
+            }
         }
     }
 

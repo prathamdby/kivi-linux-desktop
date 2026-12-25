@@ -575,6 +575,12 @@ private slots:
         QTRY_VERIFY(box.anywhere("copySelection"));
         QSignalSpy copied(box.view.rootObject(), SIGNAL(copyRequested(QString)));
         QVERIFY(box.anywhere("copySelection")->isVisible());
+        QObject *menu = box.view.rootObject()->findChild<QObject *>("selectionMenu");
+        QVERIFY(menu);
+        QCOMPARE(menu->property("background").value<QQuickItem *>()->property("radius").toDouble(), 14.0);
+        QQuickItem *fill = box.anywhere("copySelection")->property("background").value<QQuickItem *>();
+        QVERIFY(fill);
+        QCOMPARE(fill->property("radius").toDouble(), 10.0);
         const QPoint centre = box.anywhere("copySelection")
                                   ->mapToScene({box.anywhere("copySelection")->width() / 2,
                                                 box.anywhere("copySelection")->height() / 2})
