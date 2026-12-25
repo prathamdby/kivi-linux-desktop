@@ -2,6 +2,7 @@
 
 #include <QChar>
 #include <QLocale>
+#include <QStringList>
 #include <QStringView>
 #include <QTextBoundaryFinder>
 
