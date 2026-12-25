@@ -45,5 +45,7 @@
         <file alias="history/HistoryPager.qml">qml/history/HistoryPager.qml</file>
         <file alias="history/HistoryRow.qml">qml/history/HistoryRow.qml</file>
         <file alias="history/HistoryUndoToast.qml">qml/history/HistoryUndoToast.qml</file>
+        <file alias="styles/StylesAppPickerRow.qml">qml/styles/StylesAppPickerRow.qml</file>
+        <file alias="styles/StylesAppsPanel.qml">qml/styles/StylesAppsPanel.qml</file>
     </qresource>
 </RCC>
