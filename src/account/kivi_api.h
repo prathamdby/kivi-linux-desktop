@@ -30,6 +30,8 @@ private:
         QByteArray body;
         QObject *context;
         Callback callback;
+        // What came with a 401, for when no new token follows it.
+        QJsonDocument rejected;
     };
 
     void start(const Call &call, const Tokens &tokens, bool mayRefresh);

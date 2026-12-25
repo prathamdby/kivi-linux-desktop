@@ -83,8 +83,10 @@ void GoogleSignIn::openBrowser(const LoginFlow &flow) {
                  return;
              }
              // Already signed in: no browser needed.
-             if (response.ok)
+             if (response.ok) {
                  m_listener.close();
+                 m_patience.stop();
+             }
              signInFrom(response, {});
          });
 }
@@ -118,6 +120,8 @@ void GoogleSignIn::cameBack(const QUrl &url) {
             fail({QT_TRANSLATE_NOOP("Kivi", "Your browser is already signed in to a Sarvam account, so Kivi couldn't tell which Google account you picked. Sign out at platform.sarvam.ai and try again, or use email and password below."), {}, {}});
             return;
         }
+        // The browser is done; what is left has its own time limits.
+        m_patience.stop();
         signInFrom(response, {});
     });
 }
