@@ -7,20 +7,24 @@
 #include "ui/pill.h"
 #include "ui/pill_window.h"
 
+#include <QColor>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QGuiApplication>
+#include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLockFile>
+#include <QPainter>
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QRasterWindow>
 #include <QSaveFile>
 #include <QScreen>
 #include <QStandardPaths>
+#include <QSurfaceFormat>
 #include <QTemporaryDir>
 #include <QThread>
 #include <QTimer>
@@ -94,11 +98,65 @@ private:
     QByteArray platform, desktop, session, wayland, display, runtime;
 };
 
+const QColor kCoverColor(0xD6, 0xE4, 0xF5);
+const QColor kPillColor(0x0C, 0x0E, 0x0D);
+
+void paintCover(QPainter &painter, const QRect &area) {
+    painter.fillRect(area, kCoverColor);
+    painter.setPen(QColor(0x1C, 0x24, 0x30));
+    QFont font = painter.font();
+    font.setPixelSize(32);
+    painter.setFont(font);
+    painter.drawText(QPoint(72, 180), QStringLiteral("Meadow notes"));
+    font.setPixelSize(20);
+    painter.setFont(font);
+    painter.setPen(QColor(0x3A, 0x46, 0x54));
+    const QRect text(72, 210, 920, 80);
+    painter.drawText(text, Qt::TextWordWrap,
+                     QStringLiteral("The north field was dry by noon. Two gates left open."));
+}
+
+void paintPillMark(QPainter &painter, const QRect &area) {
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(QPen(QColor(0x2B, 0x2E, 0x28), 1));
+    painter.setBrush(kPillColor);
+    const QRectF body(area.x() + (area.width() - 51) / 2.0, area.y() + (area.height() - 20) / 2.0, 51, 20);
+    painter.drawRoundedRect(body, 10, 10);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(QColor(0xF6, 0xF3, 0xEA));
+    const qreal cx = area.x() + area.width() / 2.0;
+    const qreal cy = area.y() + area.height() / 2.0;
+    painter.drawRoundedRect(QRectF(cx - 12, cy - 3.5, 2.5, 7), 1.2, 1.2);
+    painter.drawRoundedRect(QRectF(cx + 9.5, cy - 3.5, 2.5, 7), 1.2, 1.2);
+}
+
+class MarkWindow : public QRasterWindow {
+public:
+    MarkWindow() {
+        QSurfaceFormat format = this->format();
+        format.setAlphaBufferSize(8);
+        setFormat(format);
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override {
+        QPainter painter(this);
+        painter.setCompositionMode(QPainter::CompositionMode_Source);
+        painter.fillRect(QRect(0, 0, width(), height()), Qt::transparent);
+        painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
+        paintPillMark(painter, QRect(0, 0, width(), height()));
+    }
+};
+
 class ClickWindow : public QRasterWindow {
 public:
     explicit ClickWindow(const QString &path) : m_path(path) {}
 
 protected:
+    void paintEvent(QPaintEvent *) override {
+        QPainter painter(this);
+        paintCover(painter, QRect(0, 0, width(), height()));
+    }
     void mousePressEvent(QMouseEvent *event) override {
         ++m_clicks;
         save();
@@ -138,7 +196,7 @@ int runX11Pill(int argc, char **argv) {
     const QString path = QString::fromLocal8Bit(argv[2]);
     const bool top = argc < 4 || qstrcmp(argv[3], "bottom") != 0;
     auto surface = kivi::desktop::makePillSurface();
-    QWindow window;
+    MarkWindow window;
     window.setTitle(QStringLiteral("kivi-pill"));
     QScreen *screen = QGuiApplication::primaryScreen();
     if (!surface || !screen || !surface->attach(&window)) {
@@ -170,6 +228,55 @@ int runWaylandTarget(int argc, char **argv) {
     QTimer::singleShot(100, &app, [&] {
         writeFile(QString::fromLocal8Bit(argv[2]),
                   QJsonDocument(QJsonObject{{QStringLiteral("title"), window.title()}}).toJson());
+    });
+    return app.exec();
+}
+
+class CoverWindow : public QRasterWindow {
+protected:
+    void paintEvent(QPaintEvent *) override {
+        QPainter painter(this);
+        paintCover(painter, QRect(0, 0, width(), height()));
+    }
+};
+
+int runWaylandCover(int argc, char **argv) {
+    QGuiApplication app(argc, argv);
+    CoverWindow window;
+    window.setTitle(QStringLiteral("kivi-target"));
+    window.showFullScreen();
+    QTimer::singleShot(100, &app, [&] {
+        writeFile(QString::fromLocal8Bit(argv[2]),
+                  QJsonDocument(QJsonObject{{QStringLiteral("title"), window.title()}}).toJson());
+    });
+    return app.exec();
+}
+
+int runWaylandMark(int argc, char **argv) {
+    QGuiApplication app(argc, argv);
+    const QString path = QString::fromLocal8Bit(argv[2]);
+    auto surface = kivi::desktop::makePillSurface();
+    MarkWindow window;
+    window.setTitle(QStringLiteral("kivi-pill"));
+    QScreen *screen = QGuiApplication::primaryScreen();
+    if (!surface || !screen || !surface->attach(&window)) {
+        writeFile(path, QJsonDocument(QJsonObject{{QStringLiteral("error"), QStringLiteral("no surface")},
+                                                   {QStringLiteral("platform"), app.platformName()}})
+                                .toJson());
+        return 2;
+    }
+    const QSize size = KiviPill::windowSize(1.3);
+    surface->place(screen, true, size, KiviPill::layerMargins(1.3, true, screen->geometry().width()));
+    QTimer::singleShot(200, &app, [&] {
+        writeFile(path, QJsonDocument(QJsonObject{{QStringLiteral("platform"), app.platformName()},
+                                                   {QStringLiteral("title"), window.title()},
+                                                   {QStringLiteral("screen"), screen->name()},
+                                                   {QStringLiteral("screenWidth"), screen->geometry().width()},
+                                                   {QStringLiteral("screenHeight"), screen->geometry().height()},
+                                                   {QStringLiteral("dpr"), screen->devicePixelRatio()},
+                                                   {QStringLiteral("w"), window.width()},
+                                                   {QStringLiteral("h"), window.height()}})
+                                .toJson());
     });
     return app.exec();
 }
@@ -361,7 +468,7 @@ struct SwaySession {
     QString socket;
     QString error;
 
-    bool start() {
+    bool start(int outputs = 2) {
         if (!dir.isValid()) {
             error = QStringLiteral("temp dir");
             return false;
@@ -373,8 +480,11 @@ struct SwaySession {
         env.insert(QStringLiteral("WLR_BACKENDS"), QStringLiteral("headless"));
         env.insert(QStringLiteral("WLR_RENDERER"), QStringLiteral("pixman"));
         env.insert(QStringLiteral("WLR_LIBINPUT_NO_DEVICES"), QStringLiteral("1"));
-        env.insert(QStringLiteral("WLR_HEADLESS_OUTPUTS"), QStringLiteral("2"));
-        if (!writeFile(dir.filePath(QStringLiteral("sway.conf")), "default_border none\n")) {
+        env.insert(QStringLiteral("WLR_HEADLESS_OUTPUTS"), QByteArray::number(outputs));
+        QByteArray config = "default_border none\n";
+        if (outputs == 1)
+            config += "output * mode 1920x1080\n";
+        if (!writeFile(dir.filePath(QStringLiteral("sway.conf")), config)) {
             error = QStringLiteral("sway.conf");
             return false;
         }
@@ -509,6 +619,88 @@ bool focusedNameIs(const SwaySession &session, const QString &name, QString *fou
         }
     }
     return false;
+}
+
+QJsonObject namedNode(const SwaySession &session, const QString &name) {
+    QProcess process;
+    process.setProcessEnvironment(session.helperEnv());
+    process.start(QStringLiteral("swaymsg"), {QStringLiteral("-t"), QStringLiteral("get_tree")});
+    if (!process.waitForFinished(3000) || process.exitCode() != 0)
+        return {};
+    QList<QJsonObject> nodes{QJsonDocument::fromJson(process.readAllStandardOutput()).object()};
+    while (!nodes.isEmpty()) {
+        const QJsonObject node = nodes.takeLast();
+        if (node.value(QStringLiteral("name")).toString() == name)
+            return node;
+        for (const char *key : {"nodes", "floating_nodes"}) {
+            for (const QJsonValue &child : node.value(QLatin1String(key)).toArray())
+                nodes.append(child.toObject());
+        }
+    }
+    return {};
+}
+
+bool swayCommand(const SwaySession &session, const QStringList &args, QString *error) {
+    QProcess process;
+    process.setProcessEnvironment(session.helperEnv());
+    process.start(QStringLiteral("swaymsg"), args);
+    if (!process.waitForFinished(3000)) {
+        if (error)
+            *error = QStringLiteral("swaymsg timed out");
+        return false;
+    }
+    if (process.exitCode() != 0 && error)
+        *error = QString::fromUtf8(process.readAllStandardError() + process.readAllStandardOutput());
+    return process.exitCode() == 0;
+}
+
+bool grabSway(const SwaySession &session, const QString &path, QString *error) {
+    QProcess process;
+    process.setProcessEnvironment(session.helperEnv());
+    process.start(QStringLiteral("grim"), {path});
+    if (!process.waitForFinished(4000) || process.exitCode() != 0) {
+        if (error)
+            *error = QString::fromUtf8(process.readAllStandardError());
+        return false;
+    }
+    return QFile::exists(path);
+}
+
+bool nearColor(const QColor &pixel, const QColor &expected) {
+    return qAbs(pixel.red() - expected.red()) <= 12 && qAbs(pixel.green() - expected.green()) <= 12
+           && qAbs(pixel.blue() - expected.blue()) <= 12;
+}
+
+int countNear(const QImage &image, const QColor &color, const QRect &area) {
+    const QRect bounds = area.intersected(image.rect());
+    int count = 0;
+    for (int y = bounds.top(); y <= bounds.bottom(); ++y) {
+        for (int x = bounds.left(); x <= bounds.right(); ++x) {
+            if (nearColor(image.pixelColor(x, y), color))
+                ++count;
+        }
+    }
+    return count;
+}
+
+QString coverageDetail(const QImage &image) {
+    if (image.isNull())
+        return QStringLiteral("no image");
+    const QList<QPoint> points{{8, 8},
+                               {image.width() - 9, 8},
+                               {8, image.height() - 9},
+                               {image.width() - 9, image.height() - 9}};
+    QStringList misses;
+    for (const QPoint &point : points) {
+        if (!image.rect().contains(point)) {
+            misses << QStringLiteral("outside");
+            continue;
+        }
+        const QColor color = image.pixelColor(point);
+        if (!nearColor(color, kCoverColor))
+            misses << QStringLiteral("%1,%2=%3").arg(point.x()).arg(point.y()).arg(color.name());
+    }
+    return misses.join(QLatin1Char(' '));
 }
 
 } // namespace
@@ -695,6 +887,89 @@ private slots:
         QVERIFY2(focusedNameIs(session, QStringLiteral("kivi-target"), &focused), qPrintable(focused));
     }
 
+    void swayPillStaysVisibleOverFullscreen() {
+        requireTool(missingTool({QStringLiteral("sway"), QStringLiteral("swaymsg"), QStringLiteral("grim")}));
+        SwaySession session;
+        QVERIFY2(session.start(1), qPrintable(session.error));
+
+        const QString targetFile = session.dir.filePath(QStringLiteral("cover.json"));
+        HeldProcess target;
+        target.process().setProcessEnvironment(session.helperEnv());
+        target.process().setProcessChannelMode(QProcess::ForwardedErrorChannel);
+        target.process().start(QCoreApplication::applicationFilePath(),
+                               {QStringLiteral("--wayland-cover"), targetFile});
+        QTRY_VERIFY_WITH_TIMEOUT(readJson(targetFile).value(QStringLiteral("title")).toString()
+                                     == QLatin1String("kivi-target"),
+                                 8000);
+        QString commandError;
+        QVERIFY2(swayCommand(session,
+                             {QStringLiteral("[title=\"kivi-target\"]"), QStringLiteral("fullscreen"),
+                              QStringLiteral("enable")},
+                             &commandError),
+                 qPrintable(commandError));
+        QString focused;
+        QTRY_VERIFY_WITH_TIMEOUT(focusedNameIs(session, QStringLiteral("kivi-target"), &focused)
+                                     && namedNode(session, QStringLiteral("kivi-target"))
+                                                .value(QStringLiteral("fullscreen_mode"))
+                                                .toInt()
+                                            >= 1,
+                                 8000);
+
+        const QString pillFile = session.dir.filePath(QStringLiteral("pill.json"));
+        const QString pillLog = session.dir.filePath(QStringLiteral("pill.err"));
+        HeldProcess pill;
+        pill.process().setProcessEnvironment(session.helperEnv());
+        pill.process().setStandardErrorFile(pillLog);
+        pill.process().start(QCoreApplication::applicationFilePath(),
+                             {QStringLiteral("--wayland-mark"), pillFile});
+        QTRY_VERIFY_WITH_TIMEOUT(readJson(pillFile).contains(QStringLiteral("platform")), 8000);
+        const QJsonObject placed = readJson(pillFile);
+        QVERIFY2(!placed.contains(QStringLiteral("error")),
+                 qPrintable(placed.value(QStringLiteral("error")).toString()
+                            + QString::fromUtf8(readFile(pillLog).right(1500))));
+        QCOMPARE(placed.value(QStringLiteral("platform")).toString(), QStringLiteral("wayland"));
+        QCOMPARE(placed.value(QStringLiteral("w")).toInt(), 90);
+        QCOMPARE(placed.value(QStringLiteral("h")).toInt(), 39);
+        QVERIFY2(focusedNameIs(session, QStringLiteral("kivi-target"), &focused), qPrintable(focused));
+        const QJsonObject stillFull = namedNode(session, QStringLiteral("kivi-target"));
+        QVERIFY2(stillFull.value(QStringLiteral("fullscreen_mode")).toInt() >= 1,
+                 qPrintable(QString::fromUtf8(QJsonDocument(stillFull).toJson(QJsonDocument::Compact))));
+
+        const int screenWidth = placed.value(QStringLiteral("screenWidth")).toInt();
+        const int screenHeight = placed.value(QStringLiteral("screenHeight")).toInt();
+        const QSize size = KiviPill::windowSize(1.3);
+        const QMargins margins = KiviPill::layerMargins(1.3, true, screenWidth);
+        const QRect pillRect(margins.left(), margins.top(), size.width(), size.height());
+        const QString shot = session.dir.filePath(QStringLiteral("shot.png"));
+        QString detail;
+        auto shown = [&] {
+            QString error;
+            if (!grabSway(session, shot, &error)) {
+                detail = error;
+                return false;
+            }
+            const QImage image(shot);
+            const QString covered = coverageDetail(image);
+            const double scaleX = screenWidth > 0 ? double(image.width()) / screenWidth : 1.0;
+            const double scaleY = screenHeight > 0 ? double(image.height()) / screenHeight : 1.0;
+            const QRect scaled(qRound(pillRect.x() * scaleX), qRound(pillRect.y() * scaleY),
+                               qRound(pillRect.width() * scaleX), qRound(pillRect.height() * scaleY));
+            const QRect center(scaled.x() + scaled.width() / 2 - 8, scaled.y() + scaled.height() / 2 - 4, 16, 8);
+            const int pillCount = countNear(image, kPillColor, center);
+            detail = QStringLiteral("pill %1 in %2,%3 %4x%5 image %6x%7 cover %8")
+                         .arg(pillCount)
+                         .arg(center.x())
+                         .arg(center.y())
+                         .arg(center.width())
+                         .arg(center.height())
+                         .arg(image.width())
+                         .arg(image.height())
+                         .arg(covered.isEmpty() ? QStringLiteral("ok") : covered);
+            return covered.isEmpty() && pillCount > center.width() * center.height() / 2;
+        };
+        QTRY_VERIFY2_WITH_TIMEOUT(shown(), qPrintable(detail), 8000);
+    }
+
     void pillFollowsTheFocusedOutput() {
         requireTool(missingTool({QStringLiteral("sway"), QStringLiteral("swaymsg")}));
         SwaySession session;
@@ -814,6 +1089,10 @@ int main(int argc, char **argv) {
         return runWaylandTarget(argc, argv);
     if (argc >= 3 && qstrcmp(argv[1], "--wayland-pill") == 0)
         return runWaylandPill(argc, argv);
+    if (argc >= 3 && qstrcmp(argv[1], "--wayland-cover") == 0)
+        return runWaylandCover(argc, argv);
+    if (argc >= 3 && qstrcmp(argv[1], "--wayland-mark") == 0)
+        return runWaylandMark(argc, argv);
     if (argc >= 3 && qstrcmp(argv[1], "--follow") == 0)
         return runFollow(argc, argv);
     QApplication app(argc, argv);

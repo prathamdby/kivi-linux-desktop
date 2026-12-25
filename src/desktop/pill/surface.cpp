@@ -153,7 +153,7 @@ public:
         m_layer = LayerShellQt::Window::get(window);
         if (!m_layer)
             return false;
-        m_layer->setLayer(LayerShellQt::Window::LayerTop);
+        m_layer->setLayer(LayerShellQt::Window::LayerOverlay);
         m_layer->setScope(QStringLiteral("kivi-pill"));
         m_layer->setExclusiveZone(0);
         m_layer->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityNone);
