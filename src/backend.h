@@ -245,7 +245,7 @@ public:
     Q_INVOKABLE void deleteShortcut(const QString &id);
     Q_INVOKABLE void refreshMemory();
     Q_INVOKABLE void createDictionaryTerm(const QString &word, const QString &description,
-                                          const QString &category);
+                                          const QString &category, const QString &heardForm = QString());
     Q_INVOKABLE void updateDictionaryTerm(const QString &id, const QString &word, const QString &description,
                                           const QString &category);
     Q_INVOKABLE void deleteDictionaryTerm(const QString &id);

@@ -2091,7 +2091,8 @@ void KiviDaemon::handleRequest(QLocalSocket *socket, const QJsonObject &request)
         const QJsonObject body = Kivi::buildCreateMemoryRequest(
             QUuid::createUuid().toString(QUuid::WithoutBraces), word,
             request.value(QStringLiteral("description")).toString().trimmed(),
-            request.value(QStringLiteral("category")).toString(), scopeId);
+            request.value(QStringLiteral("category")).toString(), scopeId,
+            request.value(QStringLiteral("heardForm")).toString().trimmed());
         runMemoryMutation("POST", QStringLiteral("v1/memory-forest?dictionary_metadata=1"), body, socket, id);
     } else if (command == QLatin1String("memory_update")) {
         if (!m_auth->signedIn()) {

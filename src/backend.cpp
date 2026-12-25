@@ -825,13 +825,15 @@ bool Backend::prepareMemoryMutation() {
     return true;
 }
 
-void Backend::createDictionaryTerm(const QString &word, const QString &description, const QString &category) {
+void Backend::createDictionaryTerm(const QString &word, const QString &description, const QString &category,
+                                   const QString &heardForm) {
     if (!prepareMemoryMutation())
         return;
     m_memoryRequestIds.insert(sendCommand(QStringLiteral("memory_create"), {
         {QStringLiteral("canonicalWords"), word},
         {QStringLiteral("description"), description},
         {QStringLiteral("category"), category},
+        {QStringLiteral("heardForm"), heardForm},
     }));
 }
 

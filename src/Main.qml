@@ -3488,7 +3488,7 @@ ApplicationWindow {
                         if (editingId !== "")
                             backend.updateDictionaryTerm(editingId, word, note, category);
                         else
-                            backend.createDictionaryTerm(word, note, category);
+                            backend.createDictionaryTerm(word, note, category, dictionaryAliasField.text.trim());
                     }
 
                     function addAlias() {
@@ -3716,7 +3716,6 @@ ApplicationWindow {
                                         }
 
                                         ColumnLayout {
-                                            visible: dictionaryPage.editingId !== ""
                                             Layout.fillWidth: true
                                             spacing: 8
 
@@ -3732,7 +3731,8 @@ ApplicationWindow {
                                                 font.pixelSize: 12
                                             }
                                             Label {
-                                                visible: dictionaryPage.editingAliases.length === 0
+                                                visible: dictionaryPage.editingId !== ""
+                                                         && dictionaryPage.editingAliases.length === 0
                                                 text: qsTr("No wrong forms taught yet.")
                                                 color: win.muted
                                                 font.pixelSize: 12
@@ -3769,10 +3769,13 @@ ApplicationWindow {
                                                     enabled: !backend.memoryLoading
                                                     Accessible.name: qsTr("A misheard form")
                                                     Material.roundedScale: theme.radius
-                                                    onAccepted: dictionaryPage.addAlias()
+                                                    onAccepted: dictionaryPage.editingId !== ""
+                                                                ? dictionaryPage.addAlias()
+                                                                : dictionaryPage.submitForm()
                                                 }
                                                 Button {
                                                     objectName: "dictionaryAddAliasButton"
+                                                    visible: dictionaryPage.editingId !== ""
                                                     text: qsTr("Add wrong form")
                                                     enabled: !backend.memoryLoading
                                                     flat: true
