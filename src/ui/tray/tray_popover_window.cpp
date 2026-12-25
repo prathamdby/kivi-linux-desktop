@@ -9,6 +9,8 @@
 
 #include <LayerShellQt/Window>
 
+#include <algorithm>
+
 namespace Kivi::Tray {
 
 namespace {
@@ -25,6 +27,20 @@ Qt::Edges popoverEdges(const QPoint &pointer, const QRect &screen) {
     Qt::Edges edges = pointer.y() > screen.center().y() ? Qt::BottomEdge : Qt::TopEdge;
     edges |= pointer.x() < screen.center().x() ? Qt::LeftEdge : Qt::RightEdge;
     return edges;
+}
+
+QPoint popoverPosition(const QPoint &pointer, const QRect &workArea, int width, int height) {
+    constexpr int inset = 4;
+    constexpr int gap = 8;
+    // QRect::right() and bottom() stop one pixel inside the area. The clamp
+    // uses the exclusive edge, x + width and y + height.
+    const int left = workArea.x();
+    const int top = workArea.y();
+    const int right = left + workArea.width();
+    const int bottom = top + workArea.height();
+    const int x = std::max(left + inset, std::min(pointer.x() - width, right - width - inset));
+    const int y = std::max(top + inset, std::min(pointer.y() - height - gap, bottom - height - inset));
+    return {x, y};
 }
 
 TrayPopoverWindow::TrayPopoverWindow(QQmlEngine *engine, TrayPopoverModel *model, QObject *parent)
@@ -96,12 +112,12 @@ void TrayPopoverWindow::place(const QPoint &pointer) {
     QScreen *screen = m_view.screen();
     if (!screen)
         return;
-    const Qt::Edges edges = popoverEdges(pointer, screen->geometry());
 
-    // A Wayland client cannot choose coordinates; a layer surface anchors to
-    // screen edges instead.
+    // A layer surface cannot choose coordinates, so it anchors to screen
+    // edges. Without one, place by the pointer like every other platform.
     if (QGuiApplication::platformName().startsWith(QLatin1String("wayland"))) {
         if (LayerShellQt::Window *layer = LayerShellQt::Window::get(&m_view)) {
+            const Qt::Edges edges = popoverEdges(pointer, screen->geometry());
             LayerShellQt::Window::Anchors anchors;
             anchors.setFlag(edges.testFlag(Qt::TopEdge) ? LayerShellQt::Window::AnchorTop
                                                         : LayerShellQt::Window::AnchorBottom);
@@ -109,14 +125,20 @@ void TrayPopoverWindow::place(const QPoint &pointer) {
                                                          : LayerShellQt::Window::AnchorRight);
             layer->setAnchors(anchors);
             layer->setMargins(QMargins(Gap, Gap, Gap, Gap));
+            return;
         }
-        return;
     }
 
     const QRect area = screen->availableGeometry();
-    const int x = edges.testFlag(Qt::LeftEdge) ? area.left() + Gap : area.right() - Gap - m_view.width() + 1;
-    const int y = edges.testFlag(Qt::TopEdge) ? area.top() + Gap : area.bottom() - Gap - m_view.height() + 1;
-    m_view.setPosition(x, y);
+    // (0, 0) means the host did not report the click.
+    if (pointer.isNull()) {
+        const Qt::Edges edges = popoverEdges(pointer, screen->geometry());
+        const int x = edges.testFlag(Qt::LeftEdge) ? area.left() + Gap : area.right() - Gap - m_view.width() + 1;
+        const int y = edges.testFlag(Qt::TopEdge) ? area.top() + Gap : area.bottom() - Gap - m_view.height() + 1;
+        m_view.setPosition(x, y);
+        return;
+    }
+    m_view.setPosition(popoverPosition(pointer, area, m_view.width(), m_view.height()));
 }
 
 } // namespace Kivi::Tray
