@@ -3,6 +3,8 @@
 // The take module between fake neighbours: a desktop and an account that answer
 // when the test says so, and sessions the test plays by hand.
 
+#include "files.h"
+
 #include "core/timings.h"
 #include "store/clipboard.h"
 #include "store/history.h"
@@ -212,7 +214,7 @@ public:
     TakeHarness()
         : history(dir.path() + "/history.sqlite"), recordings(dir.path() + "/retained-audio"),
           clipboard(dir.path() + "/clipboard-history.json") {
-        settings.edit([](Settings &all) {
+        edit([](Settings &all) {
             all.sounds = false;
             all.autoPaste = false;
         });
@@ -230,6 +232,12 @@ public:
     }
 
     virtual ~TakeHarness() { controller.reset(); }
+
+    void edit(const std::function<void(Settings &)> &change) {
+        Settings all = settings.current();
+        change(all);
+        settings.apply(all.toJson());
+    }
 
     void useScope(const AccountScope &scope) {
         account.current = scope;
@@ -306,6 +314,7 @@ public:
     }
 
     QTemporaryDir dir;
+    ScopedEnv config{"KIVI_CONFIG_DIR", (dir.path() + "/config").toUtf8()};
     Kivi::Timings timings;
     SettingsStore settings;
     HistoryStore history;

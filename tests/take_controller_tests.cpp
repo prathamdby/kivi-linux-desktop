@@ -38,9 +38,9 @@ bool askForEdit(TakeHarness &app, const QString &instruction = "Make it shorter"
 
 // A saved take that can be retried from its recording, or from its raw text only.
 QString unfinishedTake(TakeHarness &app, bool recording, const QString &text = "Try again") {
-    app.settings.edit([&](Settings &all) { all.retainFailedTakeAudio = recording; });
+    app.edit([&](Settings &all) { all.retainFailedTakeAudio = recording; });
     const QString id = app.dictate(text, true);
-    app.settings.edit([](Settings &all) { all.retainFailedTakeAudio = true; });
+    app.edit([](Settings &all) { all.retainFailedTakeAudio = true; });
     return id;
 }
 
@@ -92,7 +92,7 @@ private slots:
 
     void dictationFromStartToPaste() {
         TakeHarness app;
-        app.settings.edit([](Settings &all) {
+        app.edit([](Settings &all) {
             all.autoPaste = true;
             all.languageHint = "hi-IN";
             all.stylePreset = "casual";
@@ -182,7 +182,7 @@ private slots:
         QFETCH(QString, app);
         QFETCH(bool, sent);
         TakeHarness kivi;
-        kivi.settings.edit([&](Settings &all) {
+        kivi.edit([&](Settings &all) {
             all.screenContext = enabled;
             all.incognito = incognito;
         });
@@ -325,7 +325,7 @@ private slots:
     void failedDictationKeepsItsRecording() {
         QFETCH(bool, retained);
         TakeHarness app;
-        app.settings.edit([&](Settings &all) { all.retainFailedTakeAudio = retained; });
+        app.edit([&](Settings &all) { all.retainFailedTakeAudio = retained; });
         QVERIFY(app.call(TakeCommand::Start));
         QVERIFY(app.untilListening());
         const QString id = app.session()->id;
@@ -395,11 +395,11 @@ private slots:
         QFETCH(bool, atStart);
         QFETCH(bool, fails);
         TakeHarness app;
-        app.settings.edit([&](Settings &all) { all.incognito = atStart; });
+        app.edit([&](Settings &all) { all.incognito = atStart; });
         QVERIFY(app.call(TakeCommand::Start));
         QVERIFY(app.untilListening());
         QCOMPARE(app.session()->config.incognito, atStart);
-        app.settings.edit([&](Settings &all) { all.incognito = !atStart; });
+        app.edit([&](Settings &all) { all.incognito = !atStart; });
         const QString id = app.session()->id;
         if (fails)
             app.session()->fail("ERROR", "No");
@@ -475,7 +475,7 @@ private slots:
         QFETCH(QString, warning);
         TakeHarness kivi;
         kivi.desktop.window->appId = app;
-        kivi.settings.edit([&](Settings &all) {
+        kivi.edit([&](Settings &all) {
             all.autoPaste = true;
             all.voiceSendEnabled = true;
             all.voiceSendAllowTerminals = terminals;
@@ -500,7 +500,7 @@ private slots:
 
     void voiceSendWaitsForAFieldItKnowsIsSafe() {
         TakeHarness app;
-        app.settings.edit([](Settings &all) {
+        app.edit([](Settings &all) {
             all.autoPaste = true;
             all.voiceSendEnabled = true;
         });
@@ -518,7 +518,7 @@ private slots:
 
     void voiceSendWithoutAutoStopWaitsForStop() {
         TakeHarness app;
-        app.settings.edit([](Settings &all) {
+        app.edit([](Settings &all) {
             all.autoPaste = true;
             all.voiceSendEnabled = true;
             all.voiceSendAutoStop = false;
@@ -536,7 +536,7 @@ private slots:
 
     void onlyTheWordWithoutEnterDeliversNothing() {
         TakeHarness app;
-        app.settings.edit([](Settings &all) {
+        app.edit([](Settings &all) {
             all.autoPaste = true;
             all.voiceSendEnabled = true;
             all.voiceSendPressEnter = false;
@@ -909,7 +909,7 @@ private slots:
         QFETCH(QString, settingAtRetry);
         QFETCH(QString, expected);
         TakeHarness app;
-        app.settings.edit([&](Settings &all) {
+        app.edit([&](Settings &all) {
             all.stylePreset = settingAtTake;
             all.retainFailedTakeAudio = recording;
         });
@@ -917,7 +917,7 @@ private slots:
         QVERIFY(app.untilListening());
         const QString id = app.session()->id;
         app.session()->answer("Hello", true, resolved);
-        app.settings.edit([&](Settings &all) { all.stylePreset = settingAtRetry; });
+        app.edit([&](Settings &all) { all.stylePreset = settingAtRetry; });
         app.account.answers["v1/format-preview"].json = cleanFormat("Hello");
         QVERIFY(app.call(TakeCommand::Retry, id));
         if (recording) {
@@ -939,7 +939,7 @@ private slots:
         TakeHarness app;
         const QString id = unfinishedTake(app, stage != Stage::Requesting);
         QVERIFY(retryUntil(app, id, stage));
-        app.settings.edit([](Settings &all) { all.retainFailedTakeAudio = false; });
+        app.edit([](Settings &all) { all.retainFailedTakeAudio = false; });
         app.recordings.clearAll();
         app.controller->recordingsDiscarded();
         QVERIFY(!app.state().retrying);
@@ -958,7 +958,7 @@ private slots:
         TakeHarness app;
         QVERIFY(app.call(TakeCommand::Start));
         QVERIFY(app.untilListening());
-        app.settings.edit([](Settings &all) { all.retainFailedTakeAudio = false; });
+        app.edit([](Settings &all) { all.retainFailedTakeAudio = false; });
         app.controller->recordingsDiscarded();
         QCOMPARE(app.phase(), "listening");
         const QString id = app.session()->id;
@@ -1110,7 +1110,7 @@ private slots:
     void completedDeletionKeepsNewerDictation() {
         QFETCH(bool, incognito);
         TakeHarness app;
-        app.settings.edit([&](Settings &all) { all.incognito = incognito; });
+        app.edit([&](Settings &all) { all.incognito = incognito; });
         const QString id = app.dictate("Newer words");
         app.purge({"user-1", "receipt-7", inMinutes(-1), {}, {}, true});
         QCOMPARE(app.state().lastText, "Newer words");
