@@ -246,6 +246,7 @@ Item {
 
         TextLink {
             objectName: "stageBack"
+            Accessible.name: "Onboarding.Back"
             visible: flow.links.back && flow.screen !== "keys" && flow.screen !== "done"
             enabled: flow.navigable
             x: 0
@@ -256,6 +257,7 @@ Item {
         }
         TextLink {
             objectName: "stageSkip"
+            Accessible.name: "Onboarding.Skip"
             visible: flow.screen === "permissions" ? !!(loader.item && loader.item.skipVisible)
                      : flow.links.skip && flow.screen !== "keys" && flow.screen !== "done"
             enabled: flow.navigable
@@ -332,6 +334,9 @@ Item {
         id: rolePage
         RoleScene {
             selection: Progress.roles(flow.settings, flow.userId)
+            navigable: flow.navigable
+            onBackRequested: flow.back()
+            onSkipRequested: flow.skip()
             onNext: chosen => {
                 flow.store(Progress.saveRoles(flow.settings, flow.userId, chosen));
                 flow.forward(false);
@@ -345,6 +350,9 @@ Item {
             groups: flow.styleGroups
             loading: flow.stylesLoading
             firstName: flow.firstName
+            navigable: flow.navigable
+            onBackRequested: flow.back()
+            onSkipRequested: flow.skip()
             onSavingChanged: flow.stylesSaving = saving
             onNext: flow.forward(false)
             onSaveRequested: choices => {

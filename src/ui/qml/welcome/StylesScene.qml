@@ -15,6 +15,7 @@ Item {
     property bool ruled: false
     property bool saving: false
     property bool notSaved: false
+    property bool navigable: true
 
     readonly property var group: Data.GROUPS[tab]
     readonly property bool present: groups[group.name] !== undefined
@@ -25,6 +26,8 @@ Item {
 
     signal next()
     signal saveRequested(var choices)
+    signal backRequested()
+    signal skipRequested()
 
     width: 1180
     height: 760
@@ -241,5 +244,28 @@ Item {
         text: scene.saving ? "Saving…" : scene.notSaved || Object.keys(scene.choices).length === 0
               ? "Continue" : "Use these styles"
         onClicked: scene.proceed()
+    }
+
+    TextLink {
+        objectName: "stageBack"
+        Accessible.name: "← Back"
+        x: 0
+        y: 700
+        width: 100
+        height: 36
+        enabled: scene.navigable
+        text: "← Back"
+        onClicked: scene.backRequested()
+    }
+    TextLink {
+        objectName: "stageSkip"
+        Accessible.name: "Skip for now"
+        x: 1020
+        y: 700
+        width: 140
+        height: 36
+        enabled: scene.navigable
+        text: "Skip for now"
+        onClicked: scene.skipRequested()
     }
 }

@@ -77,7 +77,7 @@ export function completedTake(scene, take) {
 // its own Skip once its check has had time to finish.
 export function links(scene) {
     return {
-        back: !["SignedIn", "Language", "Permissions", "Meet"].includes(scene),
-        skip: canSkip(scene),
+        back: !["SignedIn", "Language", "Permissions", "Meet", "Role", "Styles"].includes(scene),
+        skip: canSkip(scene) && scene !== "Role" && scene !== "Styles",
     };
 }
