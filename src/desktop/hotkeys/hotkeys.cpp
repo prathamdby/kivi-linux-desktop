@@ -428,4 +428,4 @@ std::unique_ptr<Hotkeys> makeHotkeys(X11Connection *x11) {
 
 Q_DECLARE_METATYPE(kivi::desktop::ShortcutSpec)
 
-#include "hotkeys.moc"
+#include "desktop/hotkeys/hotkeys.moc"

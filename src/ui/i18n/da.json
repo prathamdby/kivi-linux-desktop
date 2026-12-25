@@ -455,5 +455,17 @@
   "Kivi can save the clipboard and tell when an app reads it.": "Kivi kan gemme udklipsholderen og se, hvornår en app læser den.",
   "Kivi can see the focused window, but not its process, so it will not press Enter.": "Kivi kan se det aktive vindue, men ikke dets proces, så den trykker ikke Enter.",
   "Kivi can see the focused window.": "Kivi kan se det aktive vindue.",
-  "Kivi can't see which app is focused.": "Kivi kan ikke se, hvilken app der er aktiv."
+  "Kivi can't see which app is focused.": "Kivi kan ikke se, hvilken app der er aktiv.",
+  "Paste these lines into the Hyprland config.": "Indsæt disse linjer i Hyprland-konfigurationen.",
+  "Paste these lines into the sway config.": "Indsæt disse linjer i sway-konfigurationen.",
+  "Kivi can't grab keys on this desktop. Bind Alt+Space to kivi --dictation toggle, Right Alt's press to kivi --dictation start and its release to kivi --dictation stop, and Super+Alt+E to kivi --edit toggle.": "Kivi kan ikke opfange taster på dette skrivebord. Bind Alt+Space til kivi --dictation toggle, tryk på højre Alt til kivi --dictation start og slip til kivi --dictation stop, og Super+Alt+E til kivi --edit toggle.",
+  "This desktop has no global shortcut portal. Bind a shortcut that runs kivi --dictation toggle.": "Dette skrivebord har ingen portal til globale genveje. Bind en genvej, der kører kivi --dictation toggle.",
+  "Kivi could not register its shortcut.": "Kivi kunne ikke registrere sin genvej.",
+  "Hold to dictate": "Hold nede for at diktere",
+  "Allow the dictation shortcut, or ask again.": "Tillad diktatgenvejen, eller spørg igen.",
+  "Hold to dictate: %1.": "Hold nede for at diktere: %1.",
+  "This keyboard has no Right Alt key.": "Dette tastatur har ingen højre Alt-tast.",
+  "Right Alt is already used by another program.": "Højre Alt bruges allerede af et andet program.",
+  "Kivi could not grab Right Alt.": "Kivi kunne ikke opfange højre Alt.",
+  "Hold Right Alt to dictate. Bind Alt+Space to kivi --dictation toggle and Super+Alt+E to kivi --edit toggle.": "Hold højre Alt nede for at diktere. Bind Alt+Space til kivi --dictation toggle og Super+Alt+E til kivi --edit toggle."
 }
