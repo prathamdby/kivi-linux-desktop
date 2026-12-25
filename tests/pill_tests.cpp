@@ -21,6 +21,7 @@
 #include "ui/theme.h"
 
 using namespace kivi::ui::pill;
+using kivi::ui::Theme;
 
 namespace {
 
@@ -340,7 +341,7 @@ private slots:
 
     void pillOrbLooksFollowSettings() {
         QTemporaryDir dir;
-        Theme theme(dir.path() + "/theme");
+        Theme theme(dir.path() + "/theme", nullptr);
         QmlView qml(theme);
         QVERIFY2(qml.load(QUrl(QStringLiteral("qrc:/pill/PillOrb.qml"))), qPrintable(qml.warnings.join('\n')));
         QQuickItem *orb = qml.root();
@@ -390,7 +391,7 @@ private slots:
 
     void pillOrbPaintsRestAndTalking() {
         QTemporaryDir dir;
-        Theme theme(dir.path() + "/theme");
+        Theme theme(dir.path() + "/theme", nullptr);
         theme.setAppearance(QStringLiteral("dark"));
         QmlView qml(theme);
         QVERIFY2(qml.load(QUrl(QStringLiteral("qrc:/pill/PillOrb.qml"))), qPrintable(qml.warnings.join('\n')));
@@ -436,7 +437,7 @@ private slots:
 
     void pillSurfaceMatchesGeometry() {
         QTemporaryDir dir;
-        Theme theme(dir.path() + "/theme");
+        Theme theme(dir.path() + "/theme", nullptr);
         QmlView qml(theme);
         QVERIFY2(qml.load(QUrl(QStringLiteral("qrc:/pill/PillSurface.qml"))), qPrintable(qml.warnings.join('\n')));
         QQuickItem *surface = qml.root();
@@ -463,7 +464,7 @@ private slots:
 
     void placementStageSnapsBetweenTopAndBottom() {
         QTemporaryDir dir;
-        Theme theme(dir.path() + "/theme");
+        Theme theme(dir.path() + "/theme", nullptr);
         QmlView qml(theme);
         QVERIFY2(qml.load(QUrl(QStringLiteral("qrc:/pill/PillPlacementStage.qml"))),
                  qPrintable(qml.warnings.join('\n')));
@@ -510,7 +511,7 @@ private slots:
 
     void settingsControlRowsAndCaptions() {
         QTemporaryDir dir;
-        Theme theme(dir.path() + "/theme");
+        Theme theme(dir.path() + "/theme", nullptr);
         QmlView qml(theme);
         QVERIFY2(qml.load(QUrl(QStringLiteral("qrc:/pill/PillSettings.qml"))),
                  qPrintable(qml.warnings.join('\n')));
@@ -590,7 +591,7 @@ private slots:
 
     void settingsControlSignalsAndDebounce() {
         QTemporaryDir dir;
-        Theme theme(dir.path() + "/theme");
+        Theme theme(dir.path() + "/theme", nullptr);
         QmlView qml(theme);
         QVERIFY2(qml.load(QUrl(QStringLiteral("qrc:/pill/PillSettings.qml"))),
                  qPrintable(qml.warnings.join('\n')));
@@ -701,7 +702,7 @@ private slots:
 
     void settingsButtonBackgroundsFillTheirHeight() {
         QTemporaryDir dir;
-        Theme theme(dir.path() + "/theme");
+        Theme theme(dir.path() + "/theme", nullptr);
         QmlView qml(theme);
         QVERIFY2(qml.load(QUrl(QStringLiteral("qrc:/pill/PillSettings.qml"))),
                  qPrintable(qml.warnings.join('\n')));
@@ -721,7 +722,7 @@ private slots:
 
     void settingsStageDragRequestsPosition() {
         QTemporaryDir dir;
-        Theme theme(dir.path() + "/theme");
+        Theme theme(dir.path() + "/theme", nullptr);
         QmlView qml(theme);
         QVERIFY2(qml.load(QUrl(QStringLiteral("qrc:/pill/PillSettings.qml"))),
                  qPrintable(qml.warnings.join('\n')));
@@ -961,7 +962,7 @@ private slots:
 
     void speakingSweepAndWarmupAreDrawable() {
         QTemporaryDir dir;
-        Theme theme(dir.path() + "/theme");
+        Theme theme(dir.path() + "/theme", nullptr);
         theme.setAppearance(QStringLiteral("dark"));
         QmlView qml(theme);
         QVERIFY2(qml.load(QUrl(QStringLiteral("qrc:/pill/PillOrb.qml"))), qPrintable(qml.warnings.join('\n')));
@@ -1011,7 +1012,7 @@ private slots:
 
     void copyEndDrawsDividesAndSignals() {
         QTemporaryDir dir;
-        Theme theme(dir.path() + "/theme");
+        Theme theme(dir.path() + "/theme", nullptr);
         theme.setAppearance(QStringLiteral("dark"));
         QmlView qml(theme);
         QVERIFY2(qml.load(QUrl(QStringLiteral("qrc:/pill/PillOrb.qml"))), qPrintable(qml.warnings.join('\n')));
@@ -1061,7 +1062,7 @@ private slots:
 
     void signEasesAndFades() {
         QTemporaryDir dir;
-        Theme theme(dir.path() + "/theme");
+        Theme theme(dir.path() + "/theme", nullptr);
         theme.setAppearance(QStringLiteral("dark"));
         QmlView qml(theme);
         QVERIFY2(qml.load(QUrl(QStringLiteral("qrc:/pill/PillOrb.qml"))), qPrintable(qml.warnings.join('\n')));
@@ -1101,7 +1102,7 @@ private slots:
 
     void processingBarsAndHandleDotsAreDrawn() {
         QTemporaryDir dir;
-        Theme theme(dir.path() + "/theme");
+        Theme theme(dir.path() + "/theme", nullptr);
         theme.setAppearance(QStringLiteral("dark"));
         QmlView qml(theme);
         QVERIFY2(qml.load(QUrl(QStringLiteral("qrc:/pill/PillOrb.qml"))), qPrintable(qml.warnings.join('\n')));
@@ -1144,7 +1145,7 @@ private slots:
 
     void stageDragFollowsTheMouse() {
         QTemporaryDir dir;
-        Theme theme(dir.path() + "/theme");
+        Theme theme(dir.path() + "/theme", nullptr);
         QmlView qml(theme);
         QVERIFY2(qml.load(QUrl(QStringLiteral("qrc:/pill/PillPlacementStage.qml"))),
                  qPrintable(qml.warnings.join('\n')));

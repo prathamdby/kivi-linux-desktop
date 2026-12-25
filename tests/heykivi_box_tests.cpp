@@ -16,12 +16,20 @@
 #include "take/heykivi/presentation.h"
 #include "ui/theme.h"
 
-#include "support/window.h"
-
 using namespace kivi::take::heykivi;
-using support::item;
+using kivi::ui::Theme;
 
 namespace {
+
+QQuickItem *item(QQuickItem *from, const QString &name) {
+    for (auto *child : from->childItems()) {
+        if (child->objectName() == name)
+            return child;
+        if (auto *found = item(child, name))
+            return found;
+    }
+    return nullptr;
+}
 
 Conversation oneAnswer(const QString &text) {
     Turn turn;
@@ -83,7 +91,7 @@ QString accessibleText(QQuickItem *target, QAccessible::Text kind) {
 
 struct Box {
     QTemporaryDir dir;
-    Theme theme{dir.path() + "/theme"};
+    Theme theme{dir.path() + "/theme", nullptr};
     QQuickView view;
 
     bool show(const QVariantMap &box) {

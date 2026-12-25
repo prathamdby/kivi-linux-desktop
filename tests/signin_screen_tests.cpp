@@ -12,6 +12,8 @@
 
 #include "ui/theme.h"
 
+using kivi::ui::Theme;
+
 namespace {
 
 QQuickItem *item(QObject *root, const QString &name) {
@@ -53,7 +55,7 @@ private slots:
         QFETCH(QString, heading);
         QFETCH(QString, subtitle);
         QTemporaryDir dir;
-        Theme theme(dir.path());
+        Theme theme(dir.path(), nullptr);
         theme.setAppearance(QStringLiteral("light"));
         QQmlEngine engine;
         engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
@@ -70,7 +72,7 @@ private slots:
 
     void busyLabelsAndGooglePending() {
         QTemporaryDir dir;
-        Theme theme(dir.path());
+        Theme theme(dir.path(), nullptr);
         theme.setAppearance(QStringLiteral("dark"));
         QQmlEngine engine;
         engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
@@ -109,7 +111,7 @@ private slots:
 
     void signOutConfirmIsAPill() {
         QTemporaryDir dir;
-        Theme theme(dir.path());
+        Theme theme(dir.path(), nullptr);
         QQmlEngine engine;
         engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
         QQmlComponent component(&engine, QUrl(QStringLiteral("qrc:/signin/SignOutConfirm.qml")));
@@ -129,7 +131,7 @@ private slots:
 
     void signOutArmsThenConfirms() {
         QTemporaryDir dir;
-        Theme theme(dir.path());
+        Theme theme(dir.path(), nullptr);
         QQmlEngine engine;
         engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
         QQmlComponent component(&engine, QUrl(QStringLiteral("qrc:/signin/SignOutConfirm.qml")));
@@ -151,7 +153,7 @@ private slots:
 
     void requiredNoticeKeepsTheWindowsCopy() {
         QTemporaryDir dir;
-        Theme theme(dir.path());
+        Theme theme(dir.path(), nullptr);
         QQmlEngine engine;
         engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
         QQmlComponent component(&engine, QUrl(QStringLiteral("qrc:/signin/SignInRequiredNotice.qml")));
@@ -167,7 +169,7 @@ private slots:
 
     void sendCodeAndLinkSubmitShowTheirBusyWords() {
         QTemporaryDir dir;
-        Theme theme(dir.path());
+        Theme theme(dir.path(), nullptr);
         QQmlEngine engine;
         engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
         QQmlComponent component(&engine, QUrl(QStringLiteral("qrc:/signin/SignInScreen.qml")));
@@ -185,7 +187,7 @@ private slots:
 
     void clearsSecretsOnBackAndOnEachStep() {
         QTemporaryDir dir;
-        Theme theme(dir.path());
+        Theme theme(dir.path(), nullptr);
         QQmlEngine engine;
         engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
         QQmlComponent component(&engine, QUrl(QStringLiteral("qrc:/signin/SignInScreen.qml")));
@@ -233,7 +235,7 @@ private slots:
         } restore;
         QLocale::setDefault(QLocale(QLocale::Turkish, QLocale::Turkey));
         QTemporaryDir dir;
-        Theme theme(dir.path());
+        Theme theme(dir.path(), nullptr);
         QQmlEngine engine;
         engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
         QQmlComponent component(&engine, QUrl(QStringLiteral("qrc:/signin/SignInScreen.qml")));
@@ -252,7 +254,7 @@ private slots:
 
     void secondaryLinksAreInTheTabOrder() {
         QTemporaryDir dir;
-        Theme theme(dir.path());
+        Theme theme(dir.path(), nullptr);
         QQmlEngine engine;
         engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
         QQmlComponent component(&engine, QUrl(QStringLiteral("qrc:/signin/SignInScreen.qml")));
@@ -276,7 +278,7 @@ private slots:
 
     void focusesTheCodeWhenItsStepOpens() {
         QTemporaryDir dir;
-        Theme theme(dir.path());
+        Theme theme(dir.path(), nullptr);
         QQmlEngine engine;
         engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
         QQmlComponent component(&engine, QUrl(QStringLiteral("qrc:/signin/SignInScreen.qml")));
@@ -304,7 +306,7 @@ private slots:
 
     void primaryButtonsKeepTheirHeightAndRadius() {
         QTemporaryDir dir;
-        Theme theme(dir.path());
+        Theme theme(dir.path(), nullptr);
         theme.setAppearance(QStringLiteral("light"));
         QQmlEngine engine;
         engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
@@ -334,7 +336,7 @@ private slots:
 
     void signOutDisarmsBeforeConfirmAndOnAnOutsidePress() {
         QTemporaryDir dir;
-        Theme theme(dir.path());
+        Theme theme(dir.path(), nullptr);
         QQmlEngine engine;
         engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
         QQmlComponent component(&engine, QUrl(QStringLiteral("qrc:/signin/SignOutConfirm.qml")));
