@@ -94,6 +94,10 @@ function newShown(frame) {
     return frame.phase === "morph" || frame.phase === "type" || frame.phase === "done";
 }
 
+function newTextFadeDelay(shown, phase) {
+    return shown && phase !== "done" ? 130 : 0;
+}
+
 function listening(frame) {
     return frame.phase === "listen" || frame.phase === "listenSelection";
 }

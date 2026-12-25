@@ -885,6 +885,27 @@ private slots:
         ui.clickKey(sheet, Qt::Key_Escape);
         QVERIFY(QTest::qWaitFor([&] { return !sheet->property("opened").toBool(); }));
     }
+
+    void newTextFadesAfterTheOldText() {
+        HelpUi ui;
+        QVERIFY2(ui.ready(), qPrintable(ui.error));
+        QObject *howTo = ui.find(QStringLiteral("howToDialog"));
+        QVERIFY(howTo);
+        QVERIFY2(ui.openPopup(QStringLiteral("howToDialog")), qPrintable(ui.error));
+        howTo->setProperty("tabIndex", 1);
+        QVERIFY(QMetaObject::invokeMethod(howTo, "applyElapsed", Q_ARG(QVariant, QVariant(3800))));
+        QObject *pause = howTo->findChild<QObject *>(QStringLiteral("howToNewFadeDelay"));
+        QObject *motion = howTo->findChild<QObject *>(QStringLiteral("howToNewFadeMotion"));
+        QVERIFY(pause && motion);
+        QCOMPARE(pause->property("duration").toInt(), 130);
+        QCOMPARE(motion->property("duration").toInt(), 200);
+
+        QVERIFY(QMetaObject::invokeMethod(howTo, "applyElapsed", Q_ARG(QVariant, QVariant(4800))));
+        QCOMPARE(pause->property("duration").toInt(), 0);
+        howTo->setProperty("tabIndex", 0);
+        QVERIFY(QMetaObject::invokeMethod(howTo, "applyElapsed", Q_ARG(QVariant, QVariant(600))));
+        QCOMPARE(pause->property("duration").toInt(), 0);
+    }
 };
 
 QTEST_MAIN(HelpTests)

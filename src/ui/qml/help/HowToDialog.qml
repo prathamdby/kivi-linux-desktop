@@ -452,7 +452,17 @@ Popup {
                                     opacity: root.newShown ? 1 : 0
                                     Behavior on opacity {
                                         enabled: root.opened && !root.reducedMotion
-                                        NumberAnimation { duration: 200; easing.type: Easing.OutCubic }
+                                        SequentialAnimation {
+                                            PauseAnimation {
+                                                objectName: "howToNewFadeDelay"
+                                                duration: HowToTimeline.newTextFadeDelay(root.newShown, root.phase)
+                                            }
+                                            NumberAnimation {
+                                                objectName: "howToNewFadeMotion"
+                                                duration: 200
+                                                easing.type: Easing.OutCubic
+                                            }
+                                        }
                                     }
 
                                     Rectangle {
