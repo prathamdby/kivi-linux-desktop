@@ -447,7 +447,7 @@ private slots:
         QCOMPARE(accessibleText(box.find("answerField"), QAccessible::Name), "Answer Kivi's clarification");
     }
 
-    void escapeLeavesTheAnswerField() {
+    void escapeClosesAQuestionWithoutSending() {
         Box box;
         QVERIFY(box.show(boxOf(oneQuestion())));
         QVERIFY(box.click("answerField"));
@@ -455,12 +455,20 @@ private slots:
         QSignalSpy closed(box.view.rootObject(), SIGNAL(closeRequested()));
         QSignalSpy answers(box.view.rootObject(), SIGNAL(answerSubmitted(QString)));
         QTest::keyClick(&box.view, Qt::Key_Escape);
-        QCOMPARE(closed.count(), 0);
+        QCOMPARE(closed.count(), 1);
         QCOMPARE(answers.count(), 0);
         QTRY_VERIFY(!box.find("answerField")->hasActiveFocus());
+        QVERIFY(!box.view.rootObject()->property("typing").toBool());
         QCOMPARE(box.find("answerField")->property("text").toString(), "S");
+    }
+
+    void escapeClosesAQuestionNobodyIsTypingIn() {
+        Box box;
+        QVERIFY(box.show(boxOf(oneQuestion())));
+        QTRY_VERIFY(box.find("answerField"));
+        QSignalSpy closed(box.view.rootObject(), SIGNAL(closeRequested()));
         QTest::keyClick(&box.view, Qt::Key_Escape);
-        QCOMPARE(closed.count(), 0);
+        QCOMPARE(closed.count(), 1);
     }
 
     void composingDoesNotSendTheAnswer() {

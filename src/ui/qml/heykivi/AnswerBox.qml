@@ -74,13 +74,17 @@ Rectangle {
         return input !== null && input.inputMethodComposing;
     }
 
+    function closeQuestion() {
+        focusedInputId = "";
+        input.focus = false;
+        closeRequested();
+    }
+
     function handleAnswerKey(key, modifiers, composing) {
         if (composing)
             return false;
         if (key === Qt.Key_Escape) {
-            focusedInputId = "";
-            if (input)
-                input.focus = false;
+            closeQuestion();
             return true;
         }
         if ((key === Qt.Key_Return || key === Qt.Key_Enter) && !(modifiers & Qt.ShiftModifier)) {
@@ -209,13 +213,12 @@ Rectangle {
 
     Shortcut {
         sequence: "Escape"
-        enabled: root.visible && !root.answerComposing()
-                 && (root.editing || (root.input !== null && root.input.activeFocus))
+        enabled: root.visible && !root.answerComposing() && (root.editing || root.input !== null)
         onActivated: {
             if (root.editing)
                 root.discardEdit();
             else
-                root.input.focus = false;
+                root.closeQuestion();
         }
     }
 
