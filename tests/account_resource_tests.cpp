@@ -281,9 +281,9 @@ private slots:
         QCOMPARE(entitlementCalls, 1);
 
         QTRY_VERIFY_WITH_TIMEOUT(usageCalls >= 2, 2000);
-        QTRY_VERIFY(rig.topic("usage").value("error").toString().isEmpty());
-        QCOMPARE(rig.topic("usage").value("usageText").toString(),
-                 QStringLiteral("4,791 / 1,00,000 words this week"));
+        QTRY_COMPARE(rig.topic("usage").value("usageText").toString(),
+                     QStringLiteral("4,791 / 1,00,000 words this week"));
+        QVERIFY(rig.topic("usage").value("error").toString().isEmpty());
         QCOMPARE(usageCalls, 2);
         QCOMPARE(entitlementCalls, 2);
         QTest::qWait(500);
