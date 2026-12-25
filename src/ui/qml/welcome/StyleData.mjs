@@ -1,6 +1,8 @@
 // The five kinds of app on the styles page, with an example per style.
 // In the examples "# " starts a heading, ** marks bold and [[ ]] a highlight.
 
+import { escapeHtml } from "./Html.mjs";
+
 const group = (name, spoken, rule, titles, examples, ruled) => Object.freeze({
     name, spoken, rule,
     styles: ["standard", "custom", "formal"].map((id, i) => Object.freeze(
@@ -69,7 +71,7 @@ export const spokenName = (text, firstName) =>
     firstName === "there" ? text : text.replace(/Pranav/g, firstName);
 
 export function styledText(text, highlight) {
-    const paragraphs = text.replace(/&/g, "&amp;").replace(/</g, "&lt;").split("\n\n");
+    const paragraphs = escapeHtml(text).split("\n\n");
     return paragraphs.map(paragraph => {
         const heading = paragraph.startsWith("# ");
         const marked = (heading ? paragraph.slice(2) : paragraph)

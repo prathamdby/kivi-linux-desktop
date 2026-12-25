@@ -672,6 +672,10 @@ private slots:
         QVERIFY(reset->y() < note->y());
         QCOMPARE(app.warnings, QStringList());
     }
+    void markupCharactersAreEscaped() {
+        QCOMPARE(string("Html", "escapeHtml", {"a & b < c > d \"e\""}),
+                 QStringLiteral("a &amp; b &lt; c &gt; d &quot;e&quot;"));
+    }
 };
 
 QTEST_MAIN(WelcomeTests)

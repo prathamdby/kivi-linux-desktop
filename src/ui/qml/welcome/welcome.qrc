@@ -9,6 +9,7 @@
         <file alias="welcome/ExampleData.mjs">ExampleData.mjs</file>
         <file alias="welcome/ExamplesScene.qml">ExamplesScene.qml</file>
         <file alias="welcome/GreetingScene.qml">GreetingScene.qml</file>
+        <file alias="welcome/Html.mjs">Html.mjs</file>
         <file alias="welcome/Journey.mjs">Journey.mjs</file>
         <file alias="welcome/KeyPickerScene.qml">KeyPickerScene.qml</file>
         <file alias="welcome/LanguagePicker.qml">LanguagePicker.qml</file>

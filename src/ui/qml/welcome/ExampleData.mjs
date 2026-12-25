@@ -1,5 +1,7 @@
 // The eight Hey Kivi examples.
 
+import { escapeHtml } from "./Html.mjs";
+
 export const EXAMPLES = Object.freeze([
     { title: "Draft an email", destination: "New message", subject: "Design review",
       request: "Hey Kivi, email Maya for design feedback by Thursday. We start building on Monday.",
@@ -33,7 +35,7 @@ export const resultFor = (index, firstName) =>
     EXAMPLES[index].result.replace("{name}", firstName === "there" ? "You" : firstName);
 
 export function escape(text) {
-    return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/\n/g, "<br>");
+    return escapeHtml(text).replace(/\n/g, "<br>");
 }
 
 // The body of an example as styled text. The two editing examples keep the
