@@ -49,6 +49,8 @@ Item {
     width: 1180
     height: 760
 
+    onPickerVisibleChanged: if (!pickerVisible) devicesOpen = false
+
     // A check after a problem keeps the card. Any other check starts over.
     function follow() {
         running = status === "checking";

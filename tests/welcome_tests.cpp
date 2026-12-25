@@ -787,6 +787,20 @@ private slots:
             QCOMPARE(app.warnings, QStringList());
         }
     }
+    void theMicListClosesWithThePicker() {
+        Walkthrough app(QVariantMap{{"settings", QVariantMap{{"onboardingScene", "Meet"}}},
+                                    {"micStatus", "allowed"},
+                                    {"micHint", "muted"},
+                                    {"micDevices", QVariantList{QVariantMap{{"id", "usb"}, {"name", "USB"}}}}});
+        QVERIFY(app.active);
+        QVERIFY(app.click(QStringLiteral("permissionsDevices")));
+        QTRY_VERIFY(app.shown(QStringLiteral("permissionsDevicesSearch")));
+        app.flow()->setProperty("micHint", QString());
+        app.flow()->setProperty("micHint", QStringLiteral("muted"));
+        QVERIFY(app.shown(QStringLiteral("permissionsDevices")));
+        QVERIFY(!app.shown(QStringLiteral("permissionsDevicesSearch")));
+        QCOMPARE(app.warnings, QStringList());
+    }
 };
 
 QTEST_MAIN(WelcomeTests)
