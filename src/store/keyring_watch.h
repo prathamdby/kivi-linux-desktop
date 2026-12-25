@@ -19,12 +19,16 @@ public:
     void start();
     void stop();
     bool waiting() const { return m_timer.isActive(); }
+    // Asks now instead of at the next turn, if waiting.
+    void checkNow();
 
 signals:
     // The wait is over by the time this is heard.
     void opened();
 
 private:
+    void ask();
+
     QString m_key;
     QTimer m_timer;
 };

@@ -68,7 +68,8 @@ set_tests_properties(account_commands_tests account_golden_tests account_module_
   PROPERTIES RESOURCE_LOCK sign_in_port)
 
 # Each puts its own stand-in secret service on the session bus.
-set_tests_properties(account_storage_tests store_keyring_tests PROPERTIES RESOURCE_LOCK secret_service)
+set_tests_properties(store_keyring_tests PROPERTIES RESOURCE_LOCK secret_service)
+set_tests_properties(account_storage_tests PROPERTIES RESOURCE_LOCK "sign_in_port;secret_service")
 
 # `cmake --install build --prefix ~/.local` puts the app in the launcher
 # before it is packaged; a package installs the same files under /usr.

@@ -29,6 +29,8 @@ public:
     SavedSignIn load();
     // The name the sign-in has in the keyring.
     QString keyringKey() const;
+    // A change is still on its way to the keyring.
+    bool writing() const { return m_keyring.busy(); }
     // Keeps a new sign-in. `kept` is not called once `context` is gone.
     void save(const Credentials &credentials, QObject *context = nullptr, std::function<void(bool)> kept = {});
     // Keeps a new token, unless another sign-in or a sign-out has been asked for since.
