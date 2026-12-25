@@ -23,11 +23,13 @@ public:
     explicit Client(const QString &role = QStringLiteral("window"), QObject *parent = nullptr);
     ~Client() override;
 
-    // Starts the service whenever none answers, and lets a window replace an older one.
-    void keepServiceRunning(std::function<bool()> start, int retryMs = Kivi::kTimings.ipc.serviceRestart);
+    // Starts the service whenever none answers, and lets a window replace an older
+    // one that has been idle for `settleMs`.
+    void keepServiceRunning(std::function<bool()> start, int retryMs = Kivi::kTimings.ipc.serviceRestart,
+                            int settleMs = Kivi::kTimings.ipc.replaceSettle);
     void connectToService();
     bool connected() const { return m_connected; } // and past the handshake
-    bool serviceFailed() const { return !m_connected && m_startRefused; }
+    bool serviceFailed() const { return !m_connected && (m_startRefused || m_starts > 1); }
     bool outdated() const { return m_outdated; } // this process is older than the service
     // When not connected, replies at once. The reply is dropped with `context`.
     void request(const QString &command, const QJsonObject &params, QObject *context, Reply reply);
@@ -51,7 +53,8 @@ private:
     void read();
     void receive(const QJsonObject &object);
     void greeted(const QJsonObject &reply);
-    void replaceWhenIdle();
+    void watchForIdle();
+    void replace();
     void startService();
     int send(const QString &command, const QJsonObject &params);
     int longestWaitMs() const { return m_retryMs * Kivi::kTimings.ipc.serviceRestartLongestFactor; }
@@ -60,6 +63,7 @@ private:
     QLocalSocket m_socket;
     QByteArray m_buffer;
     QTimer m_reconnect;
+    QTimer m_settle;
     std::function<bool()> m_start;
     int m_retryMs = Kivi::kTimings.ipc.serviceRestart;
     int m_starts = 0;

@@ -231,10 +231,11 @@ void Service::registerHistoryCommands() {
     });
     m_server.command(QStringLiteral("history_delete"), [this](const QJsonObject &request, Reply reply) {
         const QString takeId = request.value(QStringLiteral("takeId")).toString();
-        if (!takeId.isEmpty())
+        if (!takeId.isEmpty()) {
             m_recordings->remove(takeId);
-        m_history->remove(takeId);
-        m_take->takeDeleted(takeId);
+            m_history->remove(takeId);
+            m_take->takeDeleted(takeId);
+        }
         reply(true, {}, {});
         m_server.publish(QStringLiteral("history"));
     });
