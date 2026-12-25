@@ -9,6 +9,7 @@ Button {
     property bool primary: false
 
     implicitHeight: 26
+    hoverEnabled: true
     leftInset: 0
     rightInset: 0
     topInset: 0

@@ -26,7 +26,9 @@ Rectangle {
     readonly property bool bigger: box.expanded === true
     readonly property string appName: box.appName || ""
     property bool pointerOver: false
-    readonly property bool pageByArrow: visible && pointerOver && count > 1 && !typing && !editing
+    readonly property bool overHeaderButton: copyButton.hovered || expandButton.hovered || closeButton.hovered
+    readonly property bool pageByArrow: visible && pointerOver && !overHeaderButton && count > 1
+                                        && !typing && !editing
 
     Material.theme: theme.light ? Material.Light : Material.Dark
     Material.accent: theme.accent
@@ -334,12 +336,14 @@ Rectangle {
             }
             Item { Layout.fillWidth: true }
             BoxButton {
+                id: copyButton
                 objectName: "copyButton"
                 visible: root.box.copyText ? true : false
                 text: root.copied ? qsTr("Copied") : qsTr("Copy")
                 onClicked: root.copyRequested(root.box.copyText)
             }
             BoxButton {
+                id: expandButton
                 objectName: "expandButton"
                 visible: root.box.canExpand === true
                 text: root.bigger ? "⤡" : "⤢"
@@ -347,6 +351,7 @@ Rectangle {
                 onClicked: root.expandToggled()
             }
             BoxButton {
+                id: closeButton
                 objectName: "closeButton"
                 text: "✕"
                 hint: qsTr("close")

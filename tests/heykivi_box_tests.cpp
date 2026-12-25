@@ -575,8 +575,8 @@ private slots:
         Box box;
         QVERIFY(box.show(boxOf(twoAnswers())));
         QSignalSpy pages(box.view.rootObject(), SIGNAL(eventSelected(int)));
-        QVERIFY(box.find("copyButton"));
-        QTest::mouseMove(&box.view, box.centreOf("copyButton"));
+        QVERIFY(box.find("thread"));
+        QTest::mouseMove(&box.view, box.centreOf("thread"));
         QTest::keyClick(&box.view, Qt::Key_Left);
         QCOMPARE(pages.count(), 1);
         QCOMPARE(pages.constFirst().constFirst().toInt(), 0);
@@ -584,6 +584,18 @@ private slots:
         box.view.rootObject()->setProperty("box", boxOf(oneAnswer("Paris.")));
         QTest::keyClick(&box.view, Qt::Key_Right);
         QCOMPARE(pages.count(), 0);
+    }
+
+    void arrowsDoNotPageOverAHeaderButton() {
+        Box box;
+        QVERIFY(box.show(boxOf(twoAnswers())));
+        QSignalSpy pages(box.view.rootObject(), SIGNAL(eventSelected(int)));
+        for (const char *button : {"copyButton", "closeButton"}) {
+            QVERIFY(box.find(button));
+            QTest::mouseMove(&box.view, box.centreOf(button));
+            QTest::keyClick(&box.view, Qt::Key_Left);
+            QCOMPARE(pages.count(), 0);
+        }
     }
 
     void thePagerStaysWhenExpanded() {
