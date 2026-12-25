@@ -111,6 +111,17 @@ struct Timings {
         int accessibilityCall = 1000;
         int accessibilityCallMin = 20;
     } desktop;
+    struct {
+        int holdToSubmit = 420;
+        int editHint = 500;
+        int editorWarmUp = 200;
+        int ready = 4000;
+        int request = 20000;
+        int undoLinger = 5000;
+        int readBack[4] = {120, 100, 200, 300};
+        int undoReadBack[5] = {80, 160, 280, 480, 800};
+        int selectionSpent = 1000;
+    } heyKivi;
 };
 
 inline constexpr Timings kTimings{};

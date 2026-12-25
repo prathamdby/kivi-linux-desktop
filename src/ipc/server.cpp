@@ -8,6 +8,8 @@
 
 #include "core/timings.h"
 
+using namespace Qt::StringLiterals;
+
 namespace kivi::ipc {
 namespace {
 
@@ -15,21 +17,21 @@ void sendReply(QLocalSocket *socket, const QJsonValue &id, bool ok, const QJsonO
                bool translatable) {
     if (!socket)
         return;
-    QJsonObject object{{QStringLiteral("ok"), ok}};
+    QJsonObject object{{u"ok"_s, ok}};
     if (!id.isUndefined() && !id.isNull())
-        object.insert(QStringLiteral("id"), id);
+        object.insert(u"id"_s, id);
     if (ok)
-        object.insert(QStringLiteral("result"), result);
+        object.insert(u"result"_s, result);
     else
-        insertError(object, error.isEmpty() ? Message::text(QStringLiteral("Request failed.")) : error, translatable);
+        insertError(object, error.isEmpty() ? Message::text(u"Request failed."_s) : error, translatable);
     writeLine(*socket, object);
 }
 
 // The order a window receives its first snapshots in.
 int snapshotRank(const QString &topic) {
-    static const QStringList order{QStringLiteral("state"),     QStringLiteral("history"), QStringLiteral("shortcuts"),
-                                   QStringLiteral("clipboard"), QStringLiteral("memory"),  QStringLiteral("privacy"),
-                                   QStringLiteral("styles"),    QStringLiteral("usage")};
+    static const QStringList order{u"state"_s,     u"history"_s, u"shortcuts"_s,
+                                   u"clipboard"_s, u"memory"_s,  u"privacy"_s,
+                                   u"styles"_s,    u"usage"_s};
     const int rank = order.indexOf(topic);
     return rank < 0 ? order.size() : rank;
 }
@@ -40,11 +42,16 @@ Server::Server(QObject *parent) : QObject(parent) {
     connect(&m_server, &QLocalServer::newConnection, this, &Server::accept);
 }
 
-Server::~Server() {
+Server::~Server() { close(); }
+
+void Server::close() {
     for (auto it = m_connections.cbegin(); it != m_connections.cend(); ++it) {
         it.key()->disconnect(this);
         it.key()->abort();
     }
+    m_connections.clear();
+    m_commands.clear();
+    m_topics.clear();
     if (m_server.isListening()) {
         m_server.close();
         QLocalServer::removeServer(m_path);
@@ -53,7 +60,7 @@ Server::~Server() {
 
 bool Server::listen(const QString &socketPath) {
     m_path = socketPath;
-    m_lock = std::make_unique<QLockFile>(socketPath + QStringLiteral(".lock"));
+    m_lock = std::make_unique<QLockFile>(socketPath + u".lock"_s);
     m_lock->setStaleLockTime(0);
     if (!m_lock->tryLock())
         return false;
@@ -91,7 +98,7 @@ void Server::publish(const QString &topic) {
 
 void Server::publish(const QString &topic, const QJsonObject &payload) {
     QJsonObject event = payload;
-    event.insert(QStringLiteral("event"), topic);
+    event.insert(u"event"_s, topic);
     const auto sockets = m_connections.keys();
     for (QLocalSocket *socket : sockets) {
         if (m_connections.value(socket).greeted)
@@ -101,7 +108,7 @@ void Server::publish(const QString &topic, const QJsonObject &payload) {
 
 QJsonObject Server::status() const {
     QJsonObject status;
-    if (const Handler handler = m_commands.value(QStringLiteral("status")).handler) {
+    if (const Handler handler = m_commands.value(u"status"_s).handler) {
         handler(QJsonObject(), [&status](bool, const QJsonObject &result, const Message &) { status = result; });
     }
     return status;
@@ -131,21 +138,21 @@ void Server::read(QLocalSocket *socket) {
 }
 
 void Server::handle(QLocalSocket *socket, const QJsonObject &request) {
-    const QString name = request.value(QStringLiteral("command")).toString();
-    const QJsonValue id = request.value(QStringLiteral("id"));
+    const QString name = request.value(u"command"_s).toString();
+    const QJsonValue id = request.value(u"id"_s);
     const Connection connection = m_connections.value(socket);
-    if (name == QLatin1String("hello")) {
+    if (name == "hello"_L1) {
         greet(socket, request);
         return;
     }
-    if (name == QLatin1String("shutdown")) {
+    if (name == "shutdown"_L1) {
         sendReply(socket, id, true, {}, {}, connection.greeted);
         emit shutdownRequested();
         return;
     }
     const auto command = m_commands.constFind(name);
     if (command == m_commands.constEnd()) {
-        sendReply(socket, id, false, {}, Message::text(QStringLiteral("Unknown command: %1").arg(name)), false);
+        sendReply(socket, id, false, {}, Message::text(u"Unknown command: %1"_s.arg(name)), false);
         return;
     }
     if (command->access == Access::App && !connection.current) {
@@ -161,15 +168,15 @@ void Server::handle(QLocalSocket *socket, const QJsonObject &request) {
 void Server::greet(QLocalSocket *socket, const QJsonObject &request) {
     Connection &connection = m_connections[socket];
     connection.greeted = true;
-    connection.current = request.value(QStringLiteral("protocol")).toInt() == kProtocol;
-    sendReply(socket, request.value(QStringLiteral("id")), true,
-              QJsonObject{{QStringLiteral("protocol"), kProtocol},
-                          {QStringLiteral("version"), QCoreApplication::applicationVersion()}},
+    connection.current = request.value(u"protocol"_s).toInt() == kProtocol;
+    sendReply(socket, request.value(u"id"_s), true,
+              QJsonObject{{u"protocol"_s, kProtocol},
+                          {u"version"_s, QCoreApplication::applicationVersion()}},
               {}, true);
     const auto topics = m_topics;
     for (const auto &entry : topics) {
         QJsonObject event = entry.second();
-        event.insert(QStringLiteral("event"), entry.first);
+        event.insert(u"event"_s, entry.first);
         writeLine(*socket, event);
     }
 }

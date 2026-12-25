@@ -14,6 +14,8 @@
 #include "core/timings.h"
 #include "ipc/oneshot.h"
 
+using namespace Qt::StringLiterals;
+
 namespace kivi::app {
 namespace {
 
@@ -49,7 +51,7 @@ int fail(const QString &error) {
 }
 
 int failRequest(const QJsonObject &response) {
-    return fail(response.value(QStringLiteral("error")).toString(QStringLiteral("Request failed.")));
+    return fail(response.value(u"error"_s).toString(u"Request failed."_s));
 }
 
 int runClipboardCapture() {
@@ -80,10 +82,57 @@ int runClipboardCapture() {
     if (text.trimmed().isEmpty())
         return 0;
 
-    kivi::ipc::requestSync(QStringLiteral("clipboard_record"),
-                           {{QStringLiteral("text"), text}, {QStringLiteral("source"), QStringLiteral("general")}},
+    kivi::ipc::requestSync(u"clipboard_record"_s,
+                           {{u"text"_s, text}, {u"source"_s, u"general"_s}},
                            nullptr, Kivi::kTimings.app.clipboardCapture);
     return 0;
+}
+
+// Starts the service if needed, sends the command and prints why it was refused.
+int send(const QString &command, int timeoutMs, QJsonObject *result = nullptr) {
+    QString error;
+    if (!kivi::ipc::ensureService(&error))
+        return fail(error);
+    bool ok = false;
+    const QJsonObject response = kivi::ipc::requestSync(command, {}, &ok, timeoutMs);
+    if (!ok)
+        return failRequest(response);
+    if (result)
+        *result = response.value(u"result"_s).toObject();
+    return 0;
+}
+
+int runDictation(const QStringList &args) {
+    const QString command = args.value(args.indexOf(u"--dictation"_s) + 1);
+    if (command == "stop"_L1 || command == "cancel"_L1) {
+        // Nothing to stop is success: a hotkey may call stop without a take.
+        kivi::ipc::requestSync(command, {}, nullptr, Kivi::kTimings.app.silentStop);
+        return 0;
+    }
+    if (command == "start"_L1 || command == "toggle"_L1)
+        return send(command, Kivi::kTimings.app.dictationReply);
+    QTextStream(stderr) << "Usage: kivi --dictation <start|stop|toggle|cancel>\n";
+    return 2;
+}
+
+int runEdit(const QStringList &args) {
+    const QString command = args.value(args.indexOf(u"--edit"_s) + 1, u"toggle"_s);
+    if (command == "stop"_L1 || command == "cancel"_L1) {
+        kivi::ipc::requestSync(u"edit_"_s + command, {}, nullptr, Kivi::kTimings.app.silentStop);
+        return 0;
+    }
+    if (command == "start"_L1 || command == "toggle"_L1)
+        return send(u"edit_"_s + command, Kivi::kTimings.app.editReply);
+    QTextStream(stderr) << "Usage: kivi --edit [start|stop|toggle|cancel]\n";
+    return 2;
+}
+
+int runStatus() {
+    QJsonObject status;
+    const int code = send(u"status"_s, Kivi::kTimings.app.statusReply, &status);
+    if (code == 0)
+        printJson(status);
+    return code;
 }
 
 } // namespace
@@ -109,9 +158,9 @@ void installQuitSignalHandlers(QCoreApplication &app) {
 }
 
 bool isCommandLine(const QStringList &args) {
-    if (args.contains(QStringLiteral("--clipboard-capture")))
+    if (args.contains(u"--clipboard-capture"_s))
         return true;
-    if (args.contains(QStringLiteral("--pill")))
+    if (args.contains(u"--pill"_s))
         return false;
     for (const char *option : {"--daemon", "--dictation", "--edit", "--selection-preview", "--context-preview",
                                "--status", "--version", "--help", "-h"}) {
@@ -122,89 +171,37 @@ bool isCommandLine(const QStringList &args) {
 }
 
 int runCli(QCoreApplication &app, const QStringList &args, const Hooks &hooks) {
-    if (args.contains(QStringLiteral("--clipboard-capture")))
+    if (args.contains(u"--clipboard-capture"_s))
         return runClipboardCapture();
-    if (args.contains(QStringLiteral("--version"))) {
+    if (args.contains(u"--version"_s)) {
         QTextStream(stdout) << "kivi " << app.applicationVersion() << '\n';
         return 0;
     }
-    if (args.contains(QStringLiteral("--help")) || args.contains(QStringLiteral("-h"))) {
+    if (args.contains(u"--help"_s) || args.contains(u"-h"_s)) {
         printUsage();
         return 0;
     }
-    if (args.contains(QStringLiteral("--daemon"))) {
+    if (args.contains(u"--daemon"_s)) {
         if (!hooks.daemon())
             return 0;
         installQuitSignalHandlers(app);
-        QProcess::startDetached(QCoreApplication::applicationFilePath(), {QStringLiteral("--pill")});
+        QProcess::startDetached(QCoreApplication::applicationFilePath(), {u"--pill"_s});
         return app.exec();
     }
-    const int dictationIndex = args.indexOf(QStringLiteral("--dictation"));
-    if (dictationIndex >= 0) {
-        const QString command = dictationIndex + 1 < args.size() ? args.at(dictationIndex + 1) : QString();
-        if (command == QLatin1String("stop") || command == QLatin1String("cancel")) {
-            // Nothing to stop is success: Omarchy may call stop without a take.
-            kivi::ipc::requestSync(command, {}, nullptr, Kivi::kTimings.app.silentStop);
-            return 0;
-        }
-        if (command == QLatin1String("start") || command == QLatin1String("toggle")) {
-            QString error;
-            if (!kivi::ipc::ensureService(&error))
-                return fail(error);
-            bool ok = false;
-            const QJsonObject response =
-                kivi::ipc::requestSync(command, {}, &ok, Kivi::kTimings.app.dictationReply);
-            if (!ok)
-                return failRequest(response);
-            return 0;
-        }
-        QTextStream(stderr) << "Usage: kivi --dictation <start|stop|toggle|cancel>\n";
-        return 2;
-    }
-    const int editIndex = args.indexOf(QStringLiteral("--edit"));
-    if (editIndex >= 0) {
-        const QString command = editIndex + 1 < args.size() ? args.at(editIndex + 1) : QStringLiteral("toggle");
-        if (command == QLatin1String("stop") || command == QLatin1String("cancel")) {
-            kivi::ipc::requestSync(command == QLatin1String("stop") ? QStringLiteral("edit_stop")
-                                                                   : QStringLiteral("edit_cancel"),
-                                   {}, nullptr, Kivi::kTimings.app.silentStop);
-            return 0;
-        }
-        if (command == QLatin1String("start") || command == QLatin1String("toggle")) {
-            QString error;
-            if (!kivi::ipc::ensureService(&error))
-                return fail(error);
-            bool ok = false;
-            const QJsonObject response = kivi::ipc::requestSync(
-                command == QLatin1String("start") ? QStringLiteral("edit_start") : QStringLiteral("edit_toggle"), {},
-                &ok, Kivi::kTimings.app.editReply);
-            if (!ok)
-                return failRequest(response);
-            return 0;
-        }
-        QTextStream(stderr) << "Usage: kivi --edit [start|stop|toggle|cancel]\n";
-        return 2;
-    }
-    if (args.contains(QStringLiteral("--selection-preview"))) {
+    if (args.contains(u"--dictation"_s))
+        return runDictation(args);
+    if (args.contains(u"--edit"_s))
+        return runEdit(args);
+    if (args.contains(u"--selection-preview"_s)) {
         printJson(hooks.selectionPreview());
         return 0;
     }
-    if (args.contains(QStringLiteral("--context-preview"))) {
+    if (args.contains(u"--context-preview"_s)) {
         printJson(hooks.contextPreview(args));
         return 0;
     }
-    if (args.contains(QStringLiteral("--status"))) {
-        QString error;
-        if (!kivi::ipc::ensureService(&error))
-            return fail(error);
-        bool ok = false;
-        const QJsonObject response =
-            kivi::ipc::requestSync(QStringLiteral("status"), {}, &ok, Kivi::kTimings.app.statusReply);
-        if (!ok)
-            return failRequest(response);
-        printJson(response.value(QStringLiteral("result")).toObject());
-        return 0;
-    }
+    if (args.contains(u"--status"_s))
+        return runStatus();
     printUsage();
     return 2;
 }

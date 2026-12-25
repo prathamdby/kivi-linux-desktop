@@ -13,6 +13,7 @@
 #include <QTimer>
 #include <functional>
 
+
 namespace kivi::ipc {
 
 // The window's and the pill's connection to the service.

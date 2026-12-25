@@ -1,39 +1,23 @@
 #include "service/service.h"
 
 #include <QJsonArray>
-#include <QPointer>
 
 #include "core/paths.h"
+
+using namespace Qt::StringLiterals;
 
 namespace kivi::service {
 namespace {
 
 constexpr int kHistoryShown = 100;
 
-Message signInForClipboard() {
-    return Message{QT_TRANSLATE_NOOP("Kivi", "Sign in to manage clipboard history."), {}, {}};
-}
-
-Message missingClipboardText() {
-    return Message{QT_TRANSLATE_NOOP("Kivi", "Missing clipboard text."), {}, {}};
-}
-
-Message unknownClipboardSource() {
-    return Message{QT_TRANSLATE_NOOP("Kivi", "Unknown clipboard source."), {}, {}};
-}
-
-bool knownSource(const QString &source) {
-    return source == QLatin1String("kivi") || source == QLatin1String("general");
-}
-
 } // namespace
 
 Service::Service(Config config, QObject *parent)
     : QObject(parent), m_config(std::move(config)),
       m_history(std::make_unique<HistoryStore>(KiviPaths::historyFile())),
-      m_recordings(std::make_unique<Kivi::RetainedAudioStore>(KiviPaths::dataDir() + QStringLiteral("/retained-audio"))),
-      m_clipboard(std::make_unique<Kivi::ClipboardHistory>(KiviPaths::dataDir()
-                                                           + QStringLiteral("/clipboard-history.json"))) {
+      m_recordings(std::make_unique<Kivi::RetainedAudioStore>(KiviPaths::dataDir() + u"/retained-audio"_s)),
+      m_clipboard(std::make_unique<Kivi::ClipboardHistory>(KiviPaths::dataDir() + u"/clipboard-history.json"_s)) {
     m_desktop = m_config.makeDesktop();
     m_account = m_config.makeAccount(AccountParts{m_config.endpoints, m_config.timings, m_settings, *m_history,
                                                   *m_recordings, *m_clipboard, *this});
@@ -42,38 +26,43 @@ Service::Service(Config config, QObject *parent)
         m_config.timings, [this](CuePlayer::Cue cue) { m_cues.play(cue); },
         [this](bool dictating) { m_playback.setDictating(dictating); }});
     m_account->setTake(*m_take);
+    m_clipboardSync = std::make_unique<ClipboardSync>(*m_clipboard, m_settings, *m_account, *m_desktop, m_server);
 
     m_cues.setEnabled(m_settings.current().sounds);
     m_playback.setMode(Kivi::playbackModeFromString(m_settings.current().audioWhenDictating));
 
+    registerTopics();
     registerCommands();
     m_account->registerCommands(m_server);
-
-    connect(&m_server, &ipc::Server::shutdownRequested, this, &Service::shutdownRequested);
-    connect(m_take.get(), &TakePort::changed, this, [this] { m_server.publish(QStringLiteral("state")); });
-    connect(m_take.get(), &TakePort::historyChanged, this, [this] { m_server.publish(QStringLiteral("history")); });
-    connect(m_take.get(), &TakePort::level, this, [this](double value) {
-        m_server.publish(QStringLiteral("level"), {{QStringLiteral("level"), qBound(0.0, value, 1.0)}});
-    });
-    connect(m_account.get(), &AccountModule::signInStateChanged, this,
-            [this] { m_server.publish(QStringLiteral("state")); });
-    connect(m_account.get(), &AccountModule::historyChanged, this,
-            [this] { m_server.publish(QStringLiteral("history")); });
-    connect(m_account.get(), &AccountModule::scopeChanged, this, [this] {
-        applyScope();
-        m_take->scopeChanged();
-        syncClipboard();
-        m_server.publish(QStringLiteral("history"));
-    });
-    connect(m_clipboard.get(), &Kivi::ClipboardHistory::changed, this,
-            [this] { m_server.publish(QStringLiteral("clipboard")); });
+    publishChanges();
 }
 
+// Teardown reaches no window, and no module reaches one that is already gone.
 Service::~Service() {
-    // The take uses the account, the desktop and the stores until it is gone.
+    m_server.close();
+    m_take->disconnect(this);
+    m_account->disconnect(this);
+    m_clipboardSync.reset();
     m_take.reset();
     m_account.reset();
     m_desktop.reset();
+}
+
+void Service::publishChanges() {
+    connect(&m_server, &ipc::Server::shutdownRequested, this, &Service::shutdownRequested);
+    connect(m_take.get(), &TakePort::changed, this, [this] { m_server.publish(u"state"_s); });
+    connect(m_take.get(), &TakePort::historyChanged, this, [this] { m_server.publish(u"history"_s); });
+    connect(m_take.get(), &TakePort::level, this, [this](double value) {
+        m_server.publish(u"level"_s, {{u"level"_s, qBound(0.0, value, 1.0)}});
+    });
+    connect(m_account.get(), &AccountModule::signInStateChanged, this, [this] { m_server.publish(u"state"_s); });
+    connect(m_account.get(), &AccountModule::historyChanged, this, [this] { m_server.publish(u"history"_s); });
+    connect(m_account.get(), &AccountModule::scopeChanged, this, [this] {
+        applyScope();
+        m_take->scopeChanged();
+        m_clipboardSync->sync();
+        m_server.publish(u"history"_s);
+    });
 }
 
 bool Service::listen() {
@@ -84,7 +73,7 @@ bool Service::listen() {
         return false;
     applyScope();
     m_account->start();
-    syncClipboard();
+    m_clipboardSync->sync();
     watchDesktop();
     m_cues.prewarm();
     return true;
@@ -92,14 +81,14 @@ bool Service::listen() {
 
 void Service::error(const Message &message) {
     m_error = message;
-    m_server.publish(QStringLiteral("state"));
+    m_server.publish(u"state"_s);
 }
 
 void Service::clearError() {
     if (m_error.isEmpty())
         return;
     m_error = {};
-    m_server.publish(QStringLiteral("state"));
+    m_server.publish(u"state"_s);
 }
 
 // The `status` result. A `state` event adds what a window needs to translate the error.
@@ -107,24 +96,24 @@ QJsonObject Service::stateJson() const {
     const SignInState account = m_account->signInState();
     const TakeSnapshot take = m_take->snapshot();
     return QJsonObject{
-        {QStringLiteral("signedIn"), account.signedIn},
-        {QStringLiteral("email"), account.email},
-        {QStringLiteral("name"), account.name},
-        {QStringLiteral("phase"), take.phase.isEmpty() ? QStringLiteral("idle") : take.phase},
-        {QStringLiteral("partial"), take.partial},
-        {QStringLiteral("lastText"), take.lastText},
-        {QStringLiteral("lastRaw"), take.lastRaw},
-        {QStringLiteral("error"), m_error.english()},
-        {QStringLiteral("outputWarning"), take.outputWarning},
-        {QStringLiteral("lastTakeStatus"), take.lastTakeStatus},
-        {QStringLiteral("lastTakeRetryable"), take.lastTakeRetryable},
-        {QStringLiteral("lastTakeId"), take.lastTakeId},
-        {QStringLiteral("retrying"), take.retrying},
-        {QStringLiteral("pendingEmail"), account.pendingEmail},
-        {QStringLiteral("otpSent"), account.otpSent},
-        {QStringLiteral("busy"), account.busy},
-        {QStringLiteral("oauthPending"), account.oauthPending},
-        {QStringLiteral("settings"), m_settings.current().toJson()},
+        {u"signedIn"_s, account.signedIn},
+        {u"email"_s, account.email},
+        {u"name"_s, account.name},
+        {u"phase"_s, take.phase.isEmpty() ? u"idle"_s : take.phase},
+        {u"partial"_s, take.partial},
+        {u"lastText"_s, take.lastText},
+        {u"lastRaw"_s, take.lastRaw},
+        {u"error"_s, m_error.english()},
+        {u"outputWarning"_s, take.outputWarning},
+        {u"lastTakeStatus"_s, take.lastTakeStatus},
+        {u"lastTakeRetryable"_s, take.lastTakeRetryable},
+        {u"lastTakeId"_s, take.lastTakeId},
+        {u"retrying"_s, take.retrying},
+        {u"pendingEmail"_s, account.pendingEmail},
+        {u"otpSent"_s, account.otpSent},
+        {u"busy"_s, account.busy},
+        {u"oauthPending"_s, account.oauthPending},
+        {u"settings"_s, m_settings.current().toJson()},
     };
 }
 
@@ -134,196 +123,108 @@ QJsonArray Service::historyItems(int limit, const QString &query) const {
     const QVariantList rows = m_history->list(limit, query);
     for (const QVariant &value : rows) {
         QVariantMap row = value.toMap();
-        row.insert(QStringLiteral("canRetry"), retryable.contains(row.value(QStringLiteral("id")).toString()));
+        row.insert(u"canRetry"_s, retryable.contains(row.value(u"id"_s).toString()));
         items.append(QJsonObject::fromVariantMap(row));
     }
     return items;
 }
 
-QJsonObject Service::clipboardJson() const {
-    const Message error = m_clipboardError.isEmpty() ? Message::text(m_clipboard->persistenceError()) : m_clipboardError;
-    QJsonObject object{
-        {QStringLiteral("rows"), QJsonArray::fromVariantList(m_clipboard->rows())},
-        {QStringLiteral("count"), m_clipboard->count()},
-        {QStringLiteral("enabled"), m_settings.current().clipboardHistory && signedIn()},
-        {QStringLiteral("owner"), m_clipboard->owner()},
-        {QStringLiteral("loading"), false},
-    };
-    ipc::insertError(object, error, true);
-    return object;
+QJsonObject Service::desktopJson() const {
+    QJsonArray jobs;
+    for (const DesktopStatus &status : m_desktopStatus) {
+        QJsonObject job{{u"job"_s, status.job},
+                        {u"ok"_s, status.ok},
+                        {u"detail"_s, status.detail.english()},
+                        {u"bindings"_s, QJsonArray::fromStringList(status.bindings)}};
+        if (status.detail.source) {
+            job.insert(u"detailSource"_s, QString::fromUtf8(status.detail.source));
+            job.insert(u"detailArgs"_s, QJsonArray::fromStringList(status.detail.args));
+        }
+        jobs.append(job);
+    }
+    return QJsonObject{{u"jobs"_s, jobs}};
+}
+
+void Service::registerTopics() {
+    m_server.topic(u"state"_s, [this] {
+        QJsonObject state = stateJson();
+        ipc::insertError(state, m_error, true);
+        return QJsonObject{{u"state"_s, state}};
+    });
+    m_server.topic(u"history"_s, [this] { return QJsonObject{{u"items"_s, historyItems(kHistoryShown)}}; });
+    m_server.topic(u"desktop"_s, [this] { return desktopJson(); });
 }
 
 void Service::registerCommands() {
-    m_server.topic(QStringLiteral("state"), [this] {
-        QJsonObject state = stateJson();
-        ipc::insertError(state, m_error, true);
-        return QJsonObject{{QStringLiteral("state"), state}};
-    });
-    m_server.topic(QStringLiteral("history"),
-                   [this] { return QJsonObject{{QStringLiteral("items"), historyItems(kHistoryShown)}}; });
-    m_server.topic(QStringLiteral("clipboard"), [this] { return clipboardJson(); });
-    m_server.topic(QStringLiteral("desktop"), [this] {
-        QJsonArray jobs;
-        for (const DesktopStatus &status : std::as_const(m_desktopStatus)) {
-            QJsonObject job{{QStringLiteral("job"), status.job},
-                            {QStringLiteral("ok"), status.ok},
-                            {QStringLiteral("detail"), status.detail.english()},
-                            {QStringLiteral("bindings"), QJsonArray::fromStringList(status.bindings)}};
-            if (status.detail.source) {
-                job.insert(QStringLiteral("detailSource"), QString::fromUtf8(status.detail.source));
-                job.insert(QStringLiteral("detailArgs"), QJsonArray::fromStringList(status.detail.args));
-            }
-            jobs.append(job);
-        }
-        return QJsonObject{{QStringLiteral("jobs"), jobs}};
-    });
-
-    m_server.on(QStringLiteral("status"), ipc::Access::Control,
+    m_server.on(u"status"_s, ipc::Access::Control,
                 [this](const QJsonObject &, Reply reply) { reply(true, stateJson(), {}); });
-    registerTakeCommand(QStringLiteral("start"), ipc::Access::Control, TakeCommand::Start);
-    registerTakeCommand(QStringLiteral("stop"), ipc::Access::Control, TakeCommand::Stop);
-    registerTakeCommand(QStringLiteral("toggle"), ipc::Access::Control, TakeCommand::Toggle);
-    registerTakeCommand(QStringLiteral("cancel"), ipc::Access::Control, TakeCommand::Cancel);
-    registerTakeCommand(QStringLiteral("edit_start"), ipc::Access::Control, TakeCommand::EditStart);
-    registerTakeCommand(QStringLiteral("edit_stop"), ipc::Access::Control, TakeCommand::EditStop);
-    registerTakeCommand(QStringLiteral("edit_toggle"), ipc::Access::Control, TakeCommand::EditToggle);
-    registerTakeCommand(QStringLiteral("edit_cancel"), ipc::Access::Control, TakeCommand::EditCancel);
-    registerTakeCommand(QStringLiteral("take_retry"), ipc::Access::App, TakeCommand::Retry);
-    registerTakeCommand(QStringLiteral("take_retry_all"), ipc::Access::App, TakeCommand::RetryAll);
+    registerTakeCommand(u"start"_s, ipc::Access::Control, TakeCommand::Start);
+    registerTakeCommand(u"stop"_s, ipc::Access::Control, TakeCommand::Stop);
+    registerTakeCommand(u"toggle"_s, ipc::Access::Control, TakeCommand::Toggle);
+    registerTakeCommand(u"cancel"_s, ipc::Access::Control, TakeCommand::Cancel);
+    registerTakeCommand(u"edit_start"_s, ipc::Access::Control, TakeCommand::EditStart);
+    registerTakeCommand(u"edit_stop"_s, ipc::Access::Control, TakeCommand::EditStop);
+    registerTakeCommand(u"edit_toggle"_s, ipc::Access::Control, TakeCommand::EditToggle);
+    registerTakeCommand(u"edit_cancel"_s, ipc::Access::Control, TakeCommand::EditCancel);
+    registerTakeCommand(u"take_retry"_s, ipc::Access::App, TakeCommand::Retry);
+    registerTakeCommand(u"take_retry_all"_s, ipc::Access::App, TakeCommand::RetryAll);
 
-    m_server.command(QStringLiteral("settings_set"), [this](const QJsonObject &request, Reply reply) {
-        const QJsonValue changes = request.value(QStringLiteral("settings"));
+    m_server.command(u"settings_set"_s, [this](const QJsonObject &request, Reply reply) {
+        const QJsonValue changes = request.value(u"settings"_s);
         if (!changes.isObject()) {
-            reply(false, {}, Message::text(QStringLiteral("Missing settings.")));
+            reply(false, {}, Message::text(u"Missing settings."_s));
             return;
         }
         applySettings(changes.toObject());
         reply(true, stateJson(), {});
-        m_server.publish(QStringLiteral("state"));
+        m_server.publish(u"state"_s);
     });
-    m_server.command(QStringLiteral("clear_error"), [this](const QJsonObject &, Reply reply) {
+    m_server.command(u"clear_error"_s, [this](const QJsonObject &, Reply reply) {
         m_error = {};
         reply(true, stateJson(), {});
-        m_server.publish(QStringLiteral("state"));
+        m_server.publish(u"state"_s);
     });
-    m_server.command(QStringLiteral("desktop_request_access"), [this](const QJsonObject &, Reply reply) {
+    m_server.command(u"desktop_request_access"_s, [this](const QJsonObject &, Reply reply) {
         m_desktop->requestAccess();
         reply(true, {}, {});
     });
     registerHistoryCommands();
-    registerClipboardCommands();
 }
 
 void Service::registerTakeCommand(const QString &name, ipc::Access access, TakeCommand command) {
     m_server.on(name, access, [this, command](const QJsonObject &request, Reply reply) {
-        m_take->command(command, request.value(QStringLiteral("takeId")).toString(),
+        m_take->command(command, request.value(u"takeId"_s).toString(),
                         [this, reply](bool ok, const QJsonObject &, const Message &error) {
-                            reply(ok, ok ? stateJson() : QJsonObject(), error);
+                            // The take answers what was waiting even while it is being destroyed.
+                            reply(ok, ok && m_take ? stateJson() : QJsonObject(), error);
                         });
     });
 }
 
 void Service::registerHistoryCommands() {
-    m_server.command(QStringLiteral("history_list"), [this](const QJsonObject &request, Reply reply) {
-        const int limit = request.value(QStringLiteral("limit")).toInt(kHistoryShown);
-        const QString query = request.value(QStringLiteral("query")).toString();
-        reply(true, {{QStringLiteral("items"), historyItems(limit, query)}}, {});
+    m_server.command(u"history_list"_s, [this](const QJsonObject &request, Reply reply) {
+        const int limit = request.value(u"limit"_s).toInt(kHistoryShown);
+        const QString query = request.value(u"query"_s).toString();
+        reply(true, {{u"items"_s, historyItems(limit, query)}}, {});
     });
-    m_server.command(QStringLiteral("history_delete"), [this](const QJsonObject &request, Reply reply) {
-        const QString takeId = request.value(QStringLiteral("takeId")).toString();
+    m_server.command(u"history_delete"_s, [this](const QJsonObject &request, Reply reply) {
+        const QString takeId = request.value(u"takeId"_s).toString();
         if (!takeId.isEmpty()) {
             m_recordings->remove(takeId);
             m_history->remove(takeId);
             m_take->takeDeleted(takeId);
         }
         reply(true, {}, {});
-        m_server.publish(QStringLiteral("history"));
+        m_server.publish(u"history"_s);
     });
-    m_server.command(QStringLiteral("history_clear"), [this](const QJsonObject &, Reply reply) {
+    m_server.command(u"history_clear"_s, [this](const QJsonObject &, Reply reply) {
         const std::optional<AccountScope> scope = m_account->scope();
         m_history->clear();
         m_recordings->clearOwner(scope ? scope->userId : QString());
         m_take->historyCleared();
         reply(true, {}, {});
-        m_server.publish(QStringLiteral("state"));
-        m_server.publish(QStringLiteral("history"));
-    });
-}
-
-void Service::registerClipboardCommands() {
-    // Every clipboard command needs a sign-in and replies with the history.
-    const auto signedInCommand = [this](const QString &name, ipc::Access access,
-                                        std::function<void(const QJsonObject &, const Reply &)> run) {
-        m_server.on(name, access, [this, run = std::move(run)](const QJsonObject &request, Reply reply) {
-            if (!signedIn()) {
-                reply(false, {}, signInForClipboard());
-                return;
-            }
-            run(request, reply);
-        });
-    };
-
-    signedInCommand(QStringLiteral("clipboard_get"), ipc::Access::App,
-                    [this](const QJsonObject &, const Reply &reply) { reply(true, clipboardJson(), {}); });
-    signedInCommand(QStringLiteral("clipboard_record"), ipc::Access::Control,
-                    [this](const QJsonObject &request, const Reply &reply) {
-        QString source = request.value(QStringLiteral("source")).toString();
-        if (source.isEmpty())
-            source = QStringLiteral("general");
-        const QString text = request.value(QStringLiteral("text")).toString();
-        if (!knownSource(source)) {
-            reply(false, {}, unknownClipboardSource());
-            return;
-        }
-        if (text.isEmpty()) {
-            reply(false, {}, missingClipboardText());
-            return;
-        }
-        const Settings &settings = m_settings.current();
-        const bool ours = source == QLatin1String("general") && m_desktop->wroteToClipboard(text);
-        if (settings.clipboardHistory && !settings.incognito && !ours)
-            m_clipboard->recordText(text, source);
-        reply(true, clipboardJson(), {});
-    });
-    signedInCommand(QStringLiteral("clipboard_remove"), ipc::Access::App,
-                    [this](const QJsonObject &request, const Reply &reply) {
-        const QString text = request.value(QStringLiteral("text")).toString();
-        if (text.isEmpty()) {
-            reply(false, {}, missingClipboardText());
-            return;
-        }
-        m_clipboard->removeText(text);
-        reply(true, clipboardJson(), {});
-    });
-    signedInCommand(QStringLiteral("clipboard_clear"), ipc::Access::App,
-                    [this](const QJsonObject &, const Reply &reply) {
-        m_clipboard->clear();
-        reply(true, clipboardJson(), {});
-    });
-    signedInCommand(QStringLiteral("clipboard_copy"), ipc::Access::App,
-                    [this](const QJsonObject &request, const Reply &reply) {
-        const QString text = request.value(QStringLiteral("text")).toString();
-        const QString source = request.value(QStringLiteral("source")).toString();
-        if (text.isEmpty()) {
-            reply(false, {}, missingClipboardText());
-            return;
-        }
-        if (!source.isEmpty() && !knownSource(source)) {
-            reply(false, {}, unknownClipboardSource());
-            return;
-        }
-        m_desktop->copy(text, [service = QPointer<Service>(this), text, source, reply](bool ok) {
-            if (!service)
-                return;
-            if (!ok) {
-                reply(false, {}, Message{QT_TRANSLATE_NOOP("Kivi", "Could not copy to the clipboard."), {}, {}});
-                return;
-            }
-            const Settings &settings = service->m_settings.current();
-            if (!source.isEmpty() && !settings.incognito && settings.clipboardHistory)
-                service->m_clipboard->recordText(text, source);
-            reply(true, service->clipboardJson(), {});
-        });
+        m_server.publish(u"state"_s);
+        m_server.publish(u"history"_s);
     });
 }
 
@@ -334,11 +235,11 @@ void Service::applySettings(const QJsonObject &changes) {
     if (retained && !settings.retainFailedTakeAudio) {
         m_recordings->clearAll();
         m_take->recordingsDiscarded();
-        m_server.publish(QStringLiteral("history"));
+        m_server.publish(u"history"_s);
     }
     m_cues.setEnabled(settings.sounds);
     m_playback.setMode(Kivi::playbackModeFromString(settings.audioWhenDictating));
-    syncClipboard();
+    m_clipboardSync->sync();
 }
 
 // History belongs to the signed-in account and workspace; rows written before
@@ -352,41 +253,11 @@ void Service::applyScope() {
     }
 }
 
-void Service::syncClipboard() {
-    const Settings &settings = m_settings.current();
-    const std::optional<AccountScope> scope = m_account->scope();
-    m_clipboard->setIncognito(settings.incognito);
-    m_clipboard->setOwner(scope ? scope->userId : QString());
-    m_clipboard->setEnabled(settings.clipboardHistory && scope.has_value());
-
-    const bool watch = settings.clipboardHistory && !settings.incognito && scope.has_value();
-    if (!watch || !m_watching) {
-        m_clipboardError = {};
-        m_watching = watch;
-        m_desktop->watchClipboard(watch, this, [this](const QString &text, const Message &failure) {
-            copied(text, failure);
-        });
-    }
-    m_server.publish(QStringLiteral("clipboard"));
-}
-
-void Service::copied(const QString &text, const Message &failure) {
-    if (!failure.isEmpty()) {
-        m_watching = false;
-        m_clipboardError = failure;
-        m_server.publish(QStringLiteral("clipboard"));
-        return;
-    }
-    const Settings &settings = m_settings.current();
-    if (signedIn() && settings.clipboardHistory && !settings.incognito && !m_desktop->wroteToClipboard(text))
-        m_clipboard->recordText(text, QStringLiteral("general"));
-}
-
 void Service::watchDesktop() {
     m_desktop->watchHotkeys(this, [this](const HotkeyEvent &event) { press(event); });
     m_desktop->status(this, [this](const QList<DesktopStatus> &status) {
         m_desktopStatus = status;
-        m_server.publish(QStringLiteral("desktop"));
+        m_server.publish(u"desktop"_s);
     });
 }
 

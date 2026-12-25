@@ -27,8 +27,8 @@ struct AccountScope {
 // Text the service shows to a person.
 struct Message {
     const char *source = nullptr; // English text and catalog key, marked with QT_TRANSLATE_NOOP
-    QStringList args;
-    QString raw; // server text, shown as is
+    QStringList args = {};
+    QString raw = {}; // server text, shown as is
 
     static Message text(const QString &shown) { return Message{nullptr, {}, shown}; }
     bool isEmpty() const { return !source && raw.isEmpty(); }
@@ -93,6 +93,12 @@ struct DesktopStatus {
     QStringList bindings; // lines to paste into a compositor config
 };
 
+// A selection a delivery overwrites.
+struct Replaced {
+    QString fieldId; // FieldState::id
+    QString selection;
+};
+
 struct Delivery {
     QString text;
     std::optional<FocusedWindow> target; // window the take started in
@@ -102,6 +108,9 @@ struct Delivery {
     bool requireSameWindow = false; // voice send
     bool allowTerminalReturn = false;
     bool allowUnverifiedFocus = false;
+    // Set: paste only while that field still has exactly this selected, and add
+    // no spacing. Otherwise the delivery fails.
+    std::optional<Replaced> replaces = {};
 };
 
 // `error` with `ok` false says why nothing was pasted; with `ok` true, what was

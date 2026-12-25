@@ -6,6 +6,7 @@
 #include "core/ports.h"
 #include "core/timings.h"
 #include "ipc/server.h"
+#include "service/clipboard_sync.h"
 #include "store/clipboard.h"
 #include "store/history.h"
 #include "store/retainedaudio.h"
@@ -70,21 +71,19 @@ signals:
     void shutdownRequested();
 
 private:
+    void publishChanges();
+    void registerTopics();
     void registerCommands();
     void registerTakeCommand(const QString &name, ipc::Access access, TakeCommand command);
     void registerHistoryCommands();
-    void registerClipboardCommands();
     void watchDesktop();
 
     QJsonObject stateJson() const;
     QJsonArray historyItems(int limit, const QString &query = {}) const;
-    QJsonObject clipboardJson() const;
-    bool signedIn() const { return m_account->scope().has_value(); }
+    QJsonObject desktopJson() const;
 
     void applySettings(const QJsonObject &changes);
     void applyScope();
-    void syncClipboard();
-    void copied(const QString &text, const Message &failure);
     void press(const HotkeyEvent &event);
 
     const Config m_config;
@@ -98,10 +97,9 @@ private:
     std::unique_ptr<DesktopPort> m_desktop;
     std::unique_ptr<AccountModule> m_account;
     std::unique_ptr<TakePort> m_take;
+    std::unique_ptr<ClipboardSync> m_clipboardSync;
 
     Message m_error;
-    Message m_clipboardError;
-    bool m_watching = false;
     QList<DesktopStatus> m_desktopStatus;
 };
 

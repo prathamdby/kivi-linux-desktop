@@ -137,6 +137,15 @@ struct TakeCall {
 class FakeTake : public TakePort {
 public:
     explicit FakeTake(const kivi::service::TakeParts &parts) : parts(parts) {}
+    // Like the real take, it answers what is still waiting when it is destroyed.
+    ~FakeTake() override {
+        if (!pending)
+            return;
+        parts.notices.error(Message::text(QStringLiteral("Quitting.")));
+        emit changed();
+        emit historyChanged();
+        finish(std::move(pending));
+    }
 
     void command(TakeCommand command, const QString &takeId, Reply reply) override {
         calls.append(TakeCall{command, takeId});
