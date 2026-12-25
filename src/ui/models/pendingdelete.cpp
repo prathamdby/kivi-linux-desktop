@@ -27,11 +27,24 @@ void PendingDelete::remove(const QString &id, const QVariant &item) {
     m_waiting.push_back(Waiting{id, item, std::move(watch)});
 }
 
-std::optional<PendingDelete::Held> PendingDelete::undo() {
+std::optional<PendingDelete::Held> PendingDelete::undo(const QString &id) {
     if (m_waiting.empty())
         return std::nullopt;
-    Waiting held = std::move(m_waiting.back());
-    m_waiting.pop_back();
+    auto row = m_waiting.end();
+    if (id.isEmpty())
+        row = m_waiting.end() - 1;
+    else {
+        for (auto held = m_waiting.begin(); held != m_waiting.end(); ++held) {
+            if (held->id != id)
+                continue;
+            row = held;
+            break;
+        }
+        if (row == m_waiting.end())
+            return std::nullopt;
+    }
+    Waiting held = std::move(*row);
+    m_waiting.erase(row);
     return Held{std::move(held.id), std::move(held.item)};
 }
 

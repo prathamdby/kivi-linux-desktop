@@ -30,7 +30,7 @@ public:
     ~PendingDelete() override;
 
     void remove(const QString &id, const QVariant &item);
-    std::optional<Held> undo();
+    std::optional<Held> undo(const QString &id = {});
     void leave();
     void close();
     void signOut();

@@ -40,6 +40,21 @@ private slots:
         QVERIFY(committed.isEmpty());
     }
 
+    void undoRestoresTheNamedRow() {
+        QStringList committed;
+        kivi::ui::PendingDelete pending(timingsWithUndo(30), [&](const QString &id) { committed.append(id); });
+        const QVariant first(u"one"_s);
+        const QVariant second(u"two"_s);
+        pending.remove(u"a"_s, first);
+        pending.remove(u"b"_s, second);
+
+        const auto back = pending.undo(u"a"_s);
+        QVERIFY(back.has_value());
+        QCOMPARE(back->id, u"a"_s);
+        QCOMPARE(back->item, first);
+        QTRY_COMPARE(committed, QStringList{u"b"_s});
+    }
+
     void waitEndsAndCommitsOnce() {
         QStringList committed;
         kivi::ui::PendingDelete pending(timingsWithUndo(30), [&](const QString &id) { committed.append(id); });
