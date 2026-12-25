@@ -364,6 +364,21 @@ private slots:
         QVERIFY(!app.signedIn());
     }
 
+    // The old app cleared the keyring before it answered, so a service ended
+    // right after a sign-out could not come back signed in.
+    void signOutAnswersOnceTheOldSignInIsGone() {
+        Updated app(u"keyring"_s);
+        QVERIFY(app.install());
+        QByteArray slow = contents(QStringLiteral(KIVI_TEST_DATA_DIR "/fixtures/secret-tool"));
+        slow.replace("#!/bin/bash\n", "#!/bin/bash\n[ \"$1\" = clear ] && sleep 0.5\n");
+        QVERIFY(write(app.root() + u"/bin/secret-tool"_s, slow));
+        QVERIFY(app.start());
+        QVERIFY(app.signedIn());
+
+        QVERIFY(app.harness.call(u"sign_out"_s));
+        QVERIFY(!QFile::exists(app.keyring.item(signInEntry(app.root()))));
+    }
+
     // Section 7.10: the old app made a new key here and wrote over the file.
     void aKeyringLockedAtTheFirstStartLosesNothing() {
         Updated app(u"keyring"_s);
