@@ -20,6 +20,7 @@
   "Connecting to Kivi…": "Forbinder til Kivi…",
   "Continue with Google": "Fortsæt med Google",
   "Could not paste the edited text.": "Kunne ikke indsætte den redigerede tekst.",
+  "Couldn’t paste here — focus an editable field and try again.": "Kunne ikke indsætte her. Sæt fokus i et felt, der kan redigeres, og prøv igen.",
   "Copy": "Kopiér",
   "Could not connect to Kivi.": "Kunne ikke forbinde til Kivi.",
   "Could not start microphone capture. Make sure PipeWire/PulseAudio and parec are available.": "Kunne ikke starte optagelse fra mikrofonen. Sørg for, at PipeWire/PulseAudio og parec er tilgængelige.",

@@ -17,6 +17,7 @@
   "Connecting to Kivi…": "Connecting to Kivi…",
   "Continue with Google": "Continue with Google",
   "Could not paste the edited text.": "Could not paste the edited text.",
+  "Couldn’t paste here — focus an editable field and try again.": "Couldn’t paste here — focus an editable field and try again.",
   "Copy": "Copy",
   "Could not connect to Kivi.": "Could not connect to Kivi.",
   "Could not start microphone capture. Make sure PipeWire/PulseAudio and parec are available.": "Could not start microphone capture. Make sure PipeWire/PulseAudio and parec are available.",
