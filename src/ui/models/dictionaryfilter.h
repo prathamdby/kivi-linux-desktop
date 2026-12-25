@@ -67,8 +67,6 @@ public:
     // Other is dropped while another category remains, and is the only category when none remain.
     static QList<Category> normalized(const QList<Category> &raw);
     static std::optional<Category> categoryFromWire(const QString &wire);
-    static std::optional<Order> orderFromWire(const QString &wire);
-    static std::optional<Origin> originFromWire(const QString &wire);
     static Message label(Category category);
 };
 

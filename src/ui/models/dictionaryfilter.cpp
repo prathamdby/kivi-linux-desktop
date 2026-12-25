@@ -259,28 +259,6 @@ std::optional<DictionaryFilter::Category> DictionaryFilter::categoryFromWire(con
     return std::nullopt;
 }
 
-std::optional<DictionaryFilter::Order> DictionaryFilter::orderFromWire(const QString &wire) {
-    if (wire == QLatin1String("recent"))
-        return Order::Recent;
-    if (wire == QLatin1String("alphabetical"))
-        return Order::Alphabetical;
-    if (wire == QLatin1String("frequent"))
-        return Order::Frequent;
-    if (wire == QLatin1String("taught"))
-        return Order::Taught;
-    if (wire == QLatin1String("learned"))
-        return Order::Learned;
-    return std::nullopt;
-}
-
-std::optional<DictionaryFilter::Origin> DictionaryFilter::originFromWire(const QString &wire) {
-    if (wire == QLatin1String("manual"))
-        return Origin::Taught;
-    if (wire == QLatin1String("kivi"))
-        return Origin::Learned;
-    return std::nullopt;
-}
-
 Message DictionaryFilter::label(Category category) {
     switch (category) {
     case Category::People:

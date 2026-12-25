@@ -189,20 +189,13 @@ private slots:
                  QStringList({QStringLiteral("new"), QStringLiteral("old")}));
     }
 
-    void wireValueReadsCategoryAndOrder() {
+    void wireValueReadsCategory() {
         QCOMPARE(DictionaryFilter::categoryFromWire(QStringLiteral("people")), DictionaryFilter::Category::People);
         QCOMPARE(DictionaryFilter::categoryFromWire(QStringLiteral("slang_and_acronyms")),
                  DictionaryFilter::Category::Shorthand);
         QCOMPARE(DictionaryFilter::categoryFromWire(QStringLiteral("technical_terms")),
                  DictionaryFilter::Category::Specialist);
         QVERIFY(!DictionaryFilter::categoryFromWire(QStringLiteral("People")));
-        QCOMPARE(DictionaryFilter::orderFromWire(QStringLiteral("recent")), DictionaryFilter::Order::Recent);
-        QCOMPARE(DictionaryFilter::orderFromWire(QStringLiteral("alphabetical")),
-                 DictionaryFilter::Order::Alphabetical);
-        QVERIFY(!DictionaryFilter::orderFromWire(QStringLiteral("newest")));
-        QCOMPARE(DictionaryFilter::originFromWire(QStringLiteral("manual")), DictionaryFilter::Origin::Taught);
-        QCOMPARE(DictionaryFilter::originFromWire(QStringLiteral("kivi")), DictionaryFilter::Origin::Learned);
-        QVERIFY(!DictionaryFilter::originFromWire(QStringLiteral("user")));
         QCOMPARE(DictionaryFilter::normalized({DictionaryFilter::Category::People, DictionaryFilter::Category::People,
                                                DictionaryFilter::Category::Other}),
                  QList<DictionaryFilter::Category>({DictionaryFilter::Category::People}));
