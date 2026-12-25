@@ -74,10 +74,10 @@ private slots:
         QCoreApplication::installTranslator(&translator);
 
         service.publish(QStringLiteral("state"),
-                        QJsonObject{{QStringLiteral("error"), QStringLiteral("Finish the current edit first.")},
-                                    {QStringLiteral("errorSource"), QStringLiteral("Finish the current edit first.")},
+                        QJsonObject{{QStringLiteral("error"), QStringLiteral("Sign in with your Sarvam account first.")},
+                                    {QStringLiteral("errorSource"), QStringLiteral("Sign in with your Sarvam account first.")},
                                     {QStringLiteral("errorArgs"), QJsonArray()}});
-        QTRY_COMPARE(link->error(), QStringLiteral("Fuldfør først den aktuelle redigering."));
+        QTRY_COMPARE(link->error(), QStringLiteral("Log først ind med din Sarvam-konto."));
 
         service.publish(QStringLiteral("state"),
                         QJsonObject{{QStringLiteral("error"), QStringLiteral("Failed: boom")},
