@@ -27,8 +27,8 @@ struct AccountScope {
 // Text the service shows to a person.
 struct Message {
     const char *source = nullptr; // English text and catalog key, marked with QT_TRANSLATE_NOOP
-    QStringList args;
-    QString raw; // server text, shown as is
+    QStringList args = {};
+    QString raw = {}; // server text, shown as is
 
     static Message text(const QString &shown) { return Message{nullptr, {}, shown}; }
     bool isEmpty() const { return !source && raw.isEmpty(); }
