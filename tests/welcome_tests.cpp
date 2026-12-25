@@ -816,6 +816,18 @@ private slots:
             QVERIFY2(app.shown(QString::fromLatin1(row)), row);
         QCOMPARE(app.warnings, QStringList());
     }
+    void textClearedBeforeATakeKeepsTheSentence() {
+        Walkthrough app;
+        QVERIFY(app.active);
+        app.go(QStringLiteral("Dictate"));
+        app.settle(QStringLiteral("Seven works."));
+        app.practice()->setProperty("text", QString());
+        app.practice()->setProperty("phase", "listening");
+        app.practice()->setProperty("phase", "idle");
+        QCOMPARE(app.text(QStringLiteral("practiceEditor")), QStringLiteral("Seven works."));
+        QVERIFY(!app.shown(QStringLiteral("practiceSuggestion")));
+        QCOMPARE(app.warnings, QStringList());
+    }
 };
 
 QTEST_MAIN(WelcomeTests)

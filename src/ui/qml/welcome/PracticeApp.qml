@@ -326,11 +326,8 @@ Rectangle {
                                 wrapMode: TextEdit.Wrap
                                 Accessible.name: Copy.editorName(app.scene)
 
-                                Binding on text {
-                                    when: app.completed
-                                    value: app.practice.text
-                                    restoreMode: Binding.RestoreNone
-                                }
+                                readonly property string finished: app.completed ? app.practice.text : ""
+                                onFinishedChanged: if (finished.length > 0) text = finished
                             }
                             Text {
                                 id: suggestion
