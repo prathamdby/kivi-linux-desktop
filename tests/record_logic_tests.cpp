@@ -42,6 +42,15 @@ RecordFailedTake failedTake(const QString &key, const QDateTime &when, bool canR
     return take;
 }
 
+QVariantMap rowById(const QVariantList &rows, const QString &id) {
+    for (const QVariant &item : rows) {
+        const QVariantMap row = item.toMap();
+        if (row.value(QStringLiteral("id")).toString() == id)
+            return row;
+    }
+    return {};
+}
+
 } // namespace
 
 class RecordLogicTests : public QObject {
@@ -198,7 +207,7 @@ private slots:
 
         const QVariantMap view = RecordRecent::view(layout, now.toLocalTime(), false);
         QCOMPARE(view.value(QStringLiteral("summaryCount")).toInt(), 2);
-        QCOMPARE(view.value(QStringLiteral("retryAllCount")).toInt(), 2);
+        QCOMPARE(view.value(QStringLiteral("retryAllCount")).toInt(), 3);
         const QVariantList finished = view.value(QStringLiteral("rows")).toList();
         QCOMPARE(finished.at(1).toMap().value(QStringLiteral("appLabel")).toString(), QStringLiteral("Slack"));
         QCOMPARE(finished.at(1).toMap().value(QStringLiteral("kind")).toString(), QStringLiteral("finished"));
@@ -445,6 +454,159 @@ private slots:
         QCOMPARE(RecordSpaceBuilder::slotColorKey(1), QStringLiteral("email"));
         QCOMPARE(RecordSpaceBuilder::styleTitleFor(QStringLiteral("Email"), QStringLiteral("standard")),
                  QStringLiteral("professional"));
+    }
+
+    void presentationLabels() {
+        const QList<QPair<QString, QString>> labels = {
+            {QStringLiteral("slack"), QStringLiteral("Slack")},
+            {QStringLiteral("code"), QStringLiteral("Visual Studio Code")},
+            {QStringLiteral("com.openai.chat"), QStringLiteral("ChatGPT")},
+            {QStringLiteral("chatgpt"), QStringLiteral("ChatGPT")},
+            {QStringLiteral("com.tinyspeck.slackmacgap"), QStringLiteral("Slack")},
+            {QStringLiteral("discord"), QStringLiteral("Discord")},
+            {QStringLiteral("com.hnc.discord"), QStringLiteral("Discord")},
+            {QStringLiteral("com.discord.discord"), QStringLiteral("Discord")},
+            {QStringLiteral("com.discordapp.discord"), QStringLiteral("Discord")},
+            {QStringLiteral("claude"), QStringLiteral("Claude")},
+            {QStringLiteral("com.anthropic.claudefordesktop"), QStringLiteral("Claude")},
+            {QStringLiteral("vscode"), QStringLiteral("Visual Studio Code")},
+            {QStringLiteral("visual studio code"), QStringLiteral("Visual Studio Code")},
+            {QStringLiteral("com.microsoft.vscode"), QStringLiteral("Visual Studio Code")},
+            {QStringLiteral("brave"), QStringLiteral("Brave Browser")},
+            {QStringLiteral("brave-browser"), QStringLiteral("Brave Browser")},
+            {QStringLiteral("brave browser"), QStringLiteral("Brave Browser")},
+            {QStringLiteral("com.brave.browser"), QStringLiteral("Brave Browser")},
+            {QStringLiteral("brave web browser"), QStringLiteral("Brave Browser")},
+            {QStringLiteral("chrome"), QStringLiteral("Google Chrome")},
+            {QStringLiteral("google chrome"), QStringLiteral("Google Chrome")},
+            {QStringLiteral("google-chrome"), QStringLiteral("Google Chrome")},
+            {QStringLiteral("com.google.chrome"), QStringLiteral("Google Chrome")},
+            {QStringLiteral("com.sarvam.kivi"), QStringLiteral("Kivi")},
+            {QStringLiteral("kivi"), QStringLiteral("Kivi")},
+            {QStringLiteral("kivi.app"), QStringLiteral("Kivi")},
+            {QStringLiteral("ai.sarvam.kivi"), QStringLiteral("Kivi")},
+            {QStringLiteral("kivi.app.exe"), QStringLiteral("Kivi")},
+            {QStringLiteral("microsoft excel"), QStringLiteral("Microsoft Excel")},
+            {QStringLiteral("excel"), QStringLiteral("Microsoft Excel")},
+            {QStringLiteral("com.microsoft.excel"), QStringLiteral("Microsoft Excel")},
+            {QStringLiteral("word"), QStringLiteral("Microsoft Word")},
+            {QStringLiteral("com.microsoft.word"), QStringLiteral("Microsoft Word")},
+            {QStringLiteral("microsoft word"), QStringLiteral("Microsoft Word")},
+            {QStringLiteral("microsoft powerpoint"), QStringLiteral("Microsoft PowerPoint")},
+            {QStringLiteral("powerpoint"), QStringLiteral("Microsoft PowerPoint")},
+            {QStringLiteral("com.microsoft.powerpoint"), QStringLiteral("Microsoft PowerPoint")},
+            {QStringLiteral("copilot"), QStringLiteral("Microsoft Copilot")},
+            {QStringLiteral("microsoft copilot"), QStringLiteral("Microsoft Copilot")},
+            {QStringLiteral("windowsterminal"), QStringLiteral("Windows Terminal")},
+            {QStringLiteral("wt.exe"), QStringLiteral("Windows Terminal")},
+            {QStringLiteral("windows terminal"), QStringLiteral("Windows Terminal")},
+            {QStringLiteral("windows powershell"), QStringLiteral("Windows PowerShell")},
+            {QStringLiteral("powershell"), QStringLiteral("Windows PowerShell")},
+            {QStringLiteral("pwsh"), QStringLiteral("PowerShell")},
+            {QStringLiteral("file explorer"), QStringLiteral("File Explorer")},
+            {QStringLiteral("explorer"), QStringLiteral("File Explorer")},
+            {QStringLiteral("windows explorer"), QStringLiteral("File Explorer")},
+            {QStringLiteral("whatsapp"), QStringLiteral("WhatsApp")},
+            {QStringLiteral("net.whatsapp.whatsapp"), QStringLiteral("WhatsApp")},
+            {QStringLiteral("microsoft teams"), QStringLiteral("Microsoft Teams")},
+            {QStringLiteral("teams"), QStringLiteral("Microsoft Teams")},
+            {QStringLiteral("com.microsoft.teams"), QStringLiteral("Microsoft Teams")},
+            {QStringLiteral("com.microsoft.teams2"), QStringLiteral("Microsoft Teams")},
+            {QStringLiteral("ms-teams"), QStringLiteral("Microsoft Teams")},
+            {QStringLiteral("outlook"), QStringLiteral("Microsoft Outlook")},
+            {QStringLiteral("microsoft outlook"), QStringLiteral("Microsoft Outlook")},
+            {QStringLiteral("com.microsoft.outlook"), QStringLiteral("Microsoft Outlook")},
+            {QStringLiteral("signal"), QStringLiteral("Signal")},
+            {QStringLiteral("org.whispersystems.signal-desktop"), QStringLiteral("Signal")},
+            {QStringLiteral("msedge"), QStringLiteral("Microsoft Edge")},
+            {QStringLiteral("microsoft edge"), QStringLiteral("Microsoft Edge")},
+            {QStringLiteral("com.microsoft.edgemac"), QStringLiteral("Microsoft Edge")},
+            {QStringLiteral("notepad"), QStringLiteral("Notepad")},
+        };
+        for (const auto &label : labels)
+            QCOMPARE(RecordCopy::appLabel(label.first, QString()), label.second);
+        QCOMPARE(RecordCopy::appLabel(QStringLiteral("/usr/bin/code"), QString()),
+                 QStringLiteral("Visual Studio Code"));
+        QCOMPARE(RecordCopy::appLabel(QStringLiteral("slack"), QStringLiteral("Custom")), QStringLiteral("Slack"));
+        QCOMPARE(RecordCopy::appLabel(QStringLiteral("firefox"), QString()), QStringLiteral("firefox"));
+    }
+
+    void expandedRetryCap() {
+        QCOMPARE(RecordRecent::RetryRowsShown, 20);
+        const QDateTime now = utcAt(QDate(2026, 3, 20), QTime(12, 0));
+        QVector<RecordFailedTake> failed;
+        for (int i = 0; i < RecordRecent::RetryRowsShown + 1; ++i)
+            failed.append(failedTake(QString::number(i), now.addSecs(-i), true));
+        const QDateTime since = now.addDays(-RecordRecent::RetryWindowDays);
+        const RecordRecentLayout layout = RecordRecent::layout({}, failed, {}, RecordRecent::RecentRows, now, since);
+        QCOMPARE(layout.toRetry.size(), RecordRecent::RetryRowsShown + 1);
+        const QVariantMap view = RecordRecent::view(layout, now.toLocalTime(), false);
+        QCOMPARE(view.value(QStringLiteral("summaryCount")).toInt(), RecordRecent::RetryRowsShown + 1);
+        QCOMPARE(view.value(QStringLiteral("retryRows")).toList().size(), RecordRecent::RetryRowsShown);
+        QCOMPARE(view.value(QStringLiteral("retryOverflow")).toInt(), 1);
+    }
+
+    void retryAllOutsideWindow() {
+        const QDateTime now = utcAt(QDate(2026, 3, 20), QTime(12, 0));
+        const QDateTime since = now.addDays(-RecordRecent::RetryWindowDays);
+        RecordFailedTake recent = failedTake(QStringLiteral("recent"), now.addSecs(-30), true);
+        RecordFailedTake recentBusy = failedTake(QStringLiteral("recent-busy"), now.addSecs(-60), true);
+        RecordFailedTake old = failedTake(QStringLiteral("old"), now.addDays(-3), true);
+        RecordFailedTake older = failedTake(QStringLiteral("older"), now.addDays(-8), true);
+        RecordFailedTake oldBusy = failedTake(QStringLiteral("old-busy"), now.addDays(-4), true);
+        RecordFailedTake blocked = failedTake(QStringLiteral("blocked"), now.addDays(-9), false);
+
+        const RecordRecentLayout layout = RecordRecent::layout(
+            {}, {recent, recentBusy, old, older, oldBusy, blocked}, {}, RecordRecent::RecentRows, now, since);
+        QCOMPARE(layout.toRetry.size(), 2);
+        QStringList retryIds;
+        for (const RecordRecentRow &row : layout.toRetry)
+            retryIds.append(row.failed.key);
+        QCOMPARE(retryIds, QStringList({QStringLiteral("recent"), QStringLiteral("recent-busy")}));
+
+        QHash<QString, TakeRetryStage> stages;
+        stages.insert(recentBusy.effectiveKey(), TakeRetryStage::Retrying);
+        stages.insert(oldBusy.effectiveKey(), TakeRetryStage::Waiting);
+        const QVariantMap view = RecordRecent::view(layout, now.toLocalTime(), false, stages);
+        QCOMPARE(view.value(QStringLiteral("summaryCount")).toInt(), 2);
+        QCOMPARE(view.value(QStringLiteral("retryAllCount")).toInt(), 3);
+    }
+
+    void blankConversationCopy() {
+        const QDateTime now = utcAt(QDate(2026, 3, 20), QTime(12, 0));
+        RecordConversation blank;
+        blank.conversationId = QStringLiteral("blank");
+        blank.conversationCopyText = QString(QLatin1String(""));
+        blank.conversationStatusText = QStringLiteral("should not show");
+        blank.createdAt = now;
+        blank.exePath = QStringLiteral("slack.exe");
+        QVERIFY(!blank.conversationCopyText.isNull());
+        QVERIFY(blank.conversationCopyText.isEmpty());
+
+        RecordConversation muted;
+        muted.conversationId = QStringLiteral("muted");
+        muted.conversationCopyText = QString();
+        muted.createdAt = now.addSecs(-60);
+        muted.exePath = QStringLiteral("slack.exe");
+        QVERIFY(muted.conversationCopyText.isNull());
+
+        const RecordRecentLayout layout =
+            RecordRecent::layout({}, {}, {}, RecordRecent::RecentRows, now, {}, {blank, muted});
+        const QVariantMap view = RecordRecent::view(layout, now.toLocalTime(), false);
+        const QVariantMap blankRow = rowById(view.value(QStringLiteral("rows")).toList(), QStringLiteral("conversation:blank"));
+        const QVariantMap mutedRow = rowById(view.value(QStringLiteral("rows")).toList(), QStringLiteral("conversation:muted"));
+        QVERIFY(!blankRow.isEmpty());
+        QVERIFY(!mutedRow.isEmpty());
+
+        QCOMPARE(blankRow.value(QStringLiteral("muted")).toBool(), false);
+        QCOMPARE(blankRow.value(QStringLiteral("preview")).toString(), QString());
+        QCOMPARE(blankRow.value(QStringLiteral("copyable")).toBool(), true);
+        QCOMPARE(blankRow.value(QStringLiteral("copyText")).toString(), QString());
+
+        QCOMPARE(mutedRow.value(QStringLiteral("muted")).toBool(), true);
+        QCOMPARE(mutedRow.value(QStringLiteral("copyable")).toBool(), false);
+        QCOMPARE(mutedRow.value(QStringLiteral("preview")).toString(),
+                 QStringLiteral("Kivi couldn’t finish this one."));
     }
 };
 

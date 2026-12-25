@@ -152,6 +152,8 @@ struct RecordRecentRow {
 struct RecordRecentLayout {
     QVector<RecordRecentRow> toRetry;
     QVector<RecordRecentRow> rows;
+    // Every CanRetry take. The 2-day window applies only to toRetry.
+    QVector<RecordFailedTake> retryAll;
 };
 
 struct RecordRecent {

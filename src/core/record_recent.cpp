@@ -99,13 +99,94 @@ const QHash<QString, QString> &knownAppNames() {
     return names;
 }
 
+// AppExecutablePathResolver.cs PresentationKey.
+const QHash<QString, QString> &presentationAliases() {
+    static const QHash<QString, QString> aliases{
+        {QStringLiteral("chatgpt"), QStringLiteral("chatgpt.exe")},
+        {QStringLiteral("com.openai.chat"), QStringLiteral("chatgpt.exe")},
+        {QStringLiteral("slack"), QStringLiteral("slack.exe")},
+        {QStringLiteral("com.tinyspeck.slackmacgap"), QStringLiteral("slack.exe")},
+        {QStringLiteral("discord"), QStringLiteral("discord.exe")},
+        {QStringLiteral("com.hnc.discord"), QStringLiteral("discord.exe")},
+        {QStringLiteral("com.discord.discord"), QStringLiteral("discord.exe")},
+        {QStringLiteral("com.discordapp.discord"), QStringLiteral("discord.exe")},
+        {QStringLiteral("claude"), QStringLiteral("claude.exe")},
+        {QStringLiteral("com.anthropic.claudefordesktop"), QStringLiteral("claude.exe")},
+        {QStringLiteral("vscode"), QStringLiteral("code.exe")},
+        {QStringLiteral("code"), QStringLiteral("code.exe")},
+        {QStringLiteral("visual studio code"), QStringLiteral("code.exe")},
+        {QStringLiteral("com.microsoft.vscode"), QStringLiteral("code.exe")},
+        {QStringLiteral("brave"), QStringLiteral("brave.exe")},
+        {QStringLiteral("brave-browser"), QStringLiteral("brave.exe")},
+        {QStringLiteral("brave browser"), QStringLiteral("brave.exe")},
+        {QStringLiteral("com.brave.browser"), QStringLiteral("brave.exe")},
+        {QStringLiteral("brave web browser"), QStringLiteral("brave.exe")},
+        {QStringLiteral("chrome"), QStringLiteral("chrome.exe")},
+        {QStringLiteral("google chrome"), QStringLiteral("chrome.exe")},
+        {QStringLiteral("google-chrome"), QStringLiteral("chrome.exe")},
+        {QStringLiteral("com.google.chrome"), QStringLiteral("chrome.exe")},
+        {QStringLiteral("com.sarvam.kivi"), QStringLiteral("kivi.exe")},
+        {QStringLiteral("kivi"), QStringLiteral("kivi.exe")},
+        {QStringLiteral("kivi.app"), QStringLiteral("kivi.exe")},
+        {QStringLiteral("ai.sarvam.kivi"), QStringLiteral("kivi.exe")},
+        {QStringLiteral("kivi.app.exe"), QStringLiteral("kivi.exe")},
+        {QStringLiteral("microsoft excel"), QStringLiteral("excel.exe")},
+        {QStringLiteral("excel"), QStringLiteral("excel.exe")},
+        {QStringLiteral("com.microsoft.excel"), QStringLiteral("excel.exe")},
+        {QStringLiteral("word"), QStringLiteral("winword.exe")},
+        {QStringLiteral("com.microsoft.word"), QStringLiteral("winword.exe")},
+        {QStringLiteral("microsoft word"), QStringLiteral("winword.exe")},
+        {QStringLiteral("microsoft powerpoint"), QStringLiteral("powerpnt.exe")},
+        {QStringLiteral("powerpoint"), QStringLiteral("powerpnt.exe")},
+        {QStringLiteral("com.microsoft.powerpoint"), QStringLiteral("powerpnt.exe")},
+        {QStringLiteral("copilot"), QStringLiteral("copilot.exe")},
+        {QStringLiteral("microsoft copilot"), QStringLiteral("copilot.exe")},
+        {QStringLiteral("windowsterminal"), QStringLiteral("windowsterminal.exe")},
+        {QStringLiteral("wt.exe"), QStringLiteral("windowsterminal.exe")},
+        {QStringLiteral("windows terminal"), QStringLiteral("windowsterminal.exe")},
+        {QStringLiteral("windows powershell"), QStringLiteral("powershell.exe")},
+        {QStringLiteral("powershell"), QStringLiteral("powershell.exe")},
+        {QStringLiteral("pwsh"), QStringLiteral("pwsh.exe")},
+        {QStringLiteral("file explorer"), QStringLiteral("explorer.exe")},
+        {QStringLiteral("explorer"), QStringLiteral("explorer.exe")},
+        {QStringLiteral("windows explorer"), QStringLiteral("explorer.exe")},
+        {QStringLiteral("whatsapp"), QStringLiteral("whatsapp.exe")},
+        {QStringLiteral("net.whatsapp.whatsapp"), QStringLiteral("whatsapp.exe")},
+        {QStringLiteral("microsoft teams"), QStringLiteral("ms-teams.exe")},
+        {QStringLiteral("teams"), QStringLiteral("ms-teams.exe")},
+        {QStringLiteral("com.microsoft.teams"), QStringLiteral("ms-teams.exe")},
+        {QStringLiteral("com.microsoft.teams2"), QStringLiteral("ms-teams.exe")},
+        {QStringLiteral("ms-teams"), QStringLiteral("ms-teams.exe")},
+        {QStringLiteral("outlook"), QStringLiteral("outlook.exe")},
+        {QStringLiteral("microsoft outlook"), QStringLiteral("outlook.exe")},
+        {QStringLiteral("com.microsoft.outlook"), QStringLiteral("outlook.exe")},
+        {QStringLiteral("signal"), QStringLiteral("signal.exe")},
+        {QStringLiteral("org.whispersystems.signal-desktop"), QStringLiteral("signal.exe")},
+        {QStringLiteral("msedge"), QStringLiteral("msedge.exe")},
+        {QStringLiteral("microsoft edge"), QStringLiteral("msedge.exe")},
+        {QStringLiteral("com.microsoft.edgemac"), QStringLiteral("msedge.exe")},
+        {QStringLiteral("notepad"), QStringLiteral("notepad.exe")},
+    };
+    return aliases;
+}
+
+QString presentationKey(QString identity) {
+    identity = identity.trimmed();
+    if (identity.endsWith(QStringLiteral(".exe"), Qt::CaseInsensitive) && !identity.contains(QLatin1Char('\\'))
+        && !identity.contains(QLatin1Char('/')))
+        identity = identity.toLower();
+    const QString aliased = presentationAliases().value(identity.toLower());
+    return aliased.isEmpty() ? identity.trimmed() : aliased;
+}
+
 QString knownName(const QString &identity) {
     QString text = identity;
     text.replace(QLatin1Char('\\'), QLatin1Char('/'));
     const qsizetype slash = text.lastIndexOf(QLatin1Char('/'));
     if (slash >= 0)
         text = text.mid(slash + 1);
-    return knownAppNames().value(text.toLower());
+    // AppDisplayNames.cs:176 looks up PresentationKey before the known name.
+    return knownAppNames().value(presentationKey(text).toLower());
 }
 
 bool isSuiteName(const QString &label) {
@@ -123,7 +204,8 @@ QString conversationAppLabel(const RecordConversation &conversation) {
 }
 
 QString conversationRowText(const RecordConversation &conversation) {
-    const bool muted = conversation.conversationCopyText.isEmpty();
+    // HistoryRowViewModel.cs:517 mutes only a null copy string.
+    const bool muted = conversation.conversationCopyText.isNull();
     QString full = muted
                        ? (conversation.conversationStatusText.isEmpty()
                               ? QStringLiteral("Kivi couldn’t finish this one.")
@@ -133,7 +215,7 @@ QString conversationRowText(const RecordConversation &conversation) {
 }
 
 QString conversationAsk(const RecordConversation &conversation) {
-    const bool muted = conversation.conversationCopyText.isEmpty();
+    const bool muted = conversation.conversationCopyText.isNull();
     const QString full = muted
                              ? (conversation.conversationStatusText.isEmpty()
                                     ? QStringLiteral("Kivi couldn’t finish this one.")
@@ -572,10 +654,12 @@ RecordRecentLayout RecordRecent::layout(const QVector<RecordHistoryTake> &recent
         return source;
     };
 
+    QVector<RecordFailedTake> retryAll;
     QVector<RecordRecentRow> toRetry;
     for (const RecordFailedTake &f : failed) {
         if (!f.canRetry)
             continue;
+        retryAll.append(f);
         if (retryableSince.isValid() && utcOf(f.createdAt) < utcOf(retryableSince))
             continue;
         RecordRecentRow row;
@@ -609,6 +693,7 @@ RecordRecentLayout RecordRecent::layout(const QVector<RecordHistoryTake> &recent
     entries = sortByTime(entries);
     RecordRecentLayout result;
     result.toRetry = toRetry;
+    result.retryAll = retryAll;
     if (limit > 0)
         result.rows = entries.mid(0, limit);
     return result;
@@ -692,7 +777,7 @@ QVariantMap conversationRowView(const RecordRecentRow &row, const QDateTime &now
     const RecordConversation &conversation = row.conversation;
     const QDateTime local = utcOf(conversation.createdAt).toLocalTime();
     const QString appLabel = conversationAppLabel(conversation);
-    const bool muted = conversation.conversationCopyText.isEmpty();
+    const bool muted = conversation.conversationCopyText.isNull();
     const QString rowText = conversationRowText(conversation);
     const QString preview = RecordCopy::preview(rowText);
     const QString ask = RecordCopy::preview(conversationAsk(conversation));
@@ -718,7 +803,7 @@ QVariantMap conversationRowView(const RecordRecentRow &row, const QDateTime &now
         {QStringLiteral("timeTip"), timeTip},
         {QStringLiteral("retried"), false},
         {QStringLiteral("retriedTooltip"), QString()},
-        {QStringLiteral("copyable"), !copyText.isEmpty()},
+        {QStringLiteral("copyable"), !copyText.isNull()},
         {QStringLiteral("copyText"), copyText},
         {QStringLiteral("copyObjectName"), QStringLiteral("Record.Copy.") + row.id},
         {QStringLiteral("copyLabel"), QStringLiteral("Copy")},
@@ -813,11 +898,16 @@ QVariantMap RecordRecent::view(const RecordRecentLayout &layout,
                                const QHash<QString, TakeRetryStage> &stages,
                                const QSet<QString> &stillFailed,
                                int retryAllCountValue) {
-    const int count = retryAllCountValue < 0 ? layout.toRetry.size() : retryAllCountValue;
+    // RecordPage.xaml.cs:1233 counts every CanRetry take that is not already retrying.
+    const int count = retryAllCountValue < 0 ? retryAllCount(layout.retryAll, stages) : retryAllCountValue;
+    // RecordPage.xaml.cs:1125 caps expanded retry rows. :1161 is ToRetry.Count minus shown.
+    const qsizetype shown = qMin(layout.toRetry.size(), qsizetype{RetryRowsShown});
     return QVariantMap{
         {QStringLiteral("rows"), rowViews(layout.rows, nowLocal, offline, stages, stillFailed)},
-        {QStringLiteral("retryRows"), rowViews(layout.toRetry, nowLocal, offline, stages, stillFailed)},
+        {QStringLiteral("retryRows"),
+         rowViews(layout.toRetry.mid(0, shown), nowLocal, offline, stages, stillFailed)},
         {QStringLiteral("summaryCount"), layout.toRetry.size()},
+        {QStringLiteral("retryOverflow"), static_cast<int>(layout.toRetry.size() - shown)},
         {QStringLiteral("retryAllCount"), count},
     };
 }
