@@ -259,12 +259,12 @@ private slots:
         QTRY_COMPARE(box.view.rootObject()->implicitHeight(), 440.0);
     }
 
-    void escapeCloses() {
+    void escapeDoesNotCloseASettledBox() {
         Box box;
         QVERIFY(box.show(boxOf(oneAnswer("Paris."))));
         QSignalSpy closed(box.view.rootObject(), SIGNAL(closeRequested()));
         QTest::keyClick(&box.view, Qt::Key_Escape);
-        QTRY_COMPARE(closed.count(), 1);
+        QCOMPARE(closed.count(), 0);
     }
 
     void aDifferentQuestionClearsTheDraft() {
@@ -400,7 +400,7 @@ private slots:
         QTRY_VERIFY(!box.find("answerField")->hasActiveFocus());
         QCOMPARE(box.find("answerField")->property("text").toString(), "S");
         QTest::keyClick(&box.view, Qt::Key_Escape);
-        QTRY_COMPARE(closed.count(), 1);
+        QCOMPARE(closed.count(), 0);
     }
 
     void composingDoesNotSendTheAnswer() {

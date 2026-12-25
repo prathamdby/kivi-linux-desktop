@@ -208,13 +208,12 @@ Rectangle {
     Shortcut {
         sequence: "Escape"
         enabled: root.visible && !root.answerComposing()
+                 && (root.editing || (root.input !== null && root.input.activeFocus))
         onActivated: {
             if (root.editing)
                 root.discardEdit();
-            else if (root.input && root.input.activeFocus)
-                root.input.focus = false;
             else
-                root.closeRequested();
+                root.input.focus = false;
         }
     }
 
