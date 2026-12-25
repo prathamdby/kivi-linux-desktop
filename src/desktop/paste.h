@@ -2,6 +2,8 @@
 
 #include "desktop/backends.h"
 
+#include <QMutex>
+
 #include <functional>
 
 namespace kivi::desktop {
@@ -54,6 +56,7 @@ private:
     AccessibilityReader &m_reader;
     PasteTimings m_timings;
     std::function<bool()> m_hotkeyHeld;
+    mutable QMutex m_writtenLock; // wrote() is asked from another thread
     QList<QPair<qint64, QString>> m_written;
 };
 

@@ -510,4 +510,4 @@ PortalBackends makePortalBackends(WaylandConnection &connection, bool wantClipbo
 
 } // namespace kivi::desktop
 
-#include "remote_desktop.moc"
+#include "desktop/portal/remote_desktop.moc"

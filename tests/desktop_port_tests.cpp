@@ -24,7 +24,6 @@ struct Shared {
     FieldState field;
     bool selectOk = false;
     QString clipboardText;
-    bool hint = false;
     bool ownOk = true;
     bool reports = true;
     bool keysAvailable = true;
@@ -71,8 +70,6 @@ public:
     ClipboardContent save() override {
         ClipboardContent content;
         content.complete = true;
-        if (m_shared->hint)
-            content.formats.append({QStringLiteral("x-kde-passwordManagerHint"), QByteArray("1")});
         return content;
     }
     bool own(const Formats &) override { return m_shared->ownOk; }
@@ -406,7 +403,7 @@ private slots:
         QVERIFY(desk->wroteToClipboard(QStringLiteral("there")));
     }
 
-    void watchSkipsSecretsAndEmptyText() {
+    void watchSkipsEmptyText() {
         auto shared = std::make_shared<Shared>();
         auto desk = desktop(shared);
         QObject context;
@@ -420,18 +417,16 @@ private slots:
         });
         QTRY_VERIFY(static_cast<FakeClipboard *>(shared->clipboard)->watched());
 
-        auto poke = [&](const QString &text, bool hint) {
-            QMetaObject::invokeMethod(shared->clipboard, [clip = shared->clipboard, shared, text, hint] {
+        auto poke = [&](const QString &text) {
+            QMetaObject::invokeMethod(shared->clipboard, [clip = shared->clipboard, shared, text] {
                 shared->clipboardText = text;
-                shared->hint = hint;
                 static_cast<FakeClipboard *>(clip)->pokeCopied();
             }, Qt::QueuedConnection);
         };
-        poke(QStringLiteral("hello"), false);
+        poke(QStringLiteral("hello"));
         QTRY_COMPARE(seen, QStringList({QStringLiteral("hello")}));
-        poke(QStringLiteral("secret"), true);
-        poke(QStringLiteral("  \n"), false);
-        poke(QStringLiteral("world"), false);
+        poke(QStringLiteral("  \n"));
+        poke(QStringLiteral("world"));
         QTRY_COMPARE(seen, QStringList({QStringLiteral("hello"), QStringLiteral("world")}));
 
         Message why;
@@ -441,15 +436,14 @@ private slots:
         }, Qt::QueuedConnection);
         QTRY_COMPARE(failure, QStringLiteral("Clipboard capture stopped. Turn it off and on to retry."));
 
-        poke(QStringLiteral("later"), false);
+        poke(QStringLiteral("later"));
 
         QString after;
         desk->watchClipboard(true, &context, [&](const QString &text, const Message &) { after = text; });
-        poke(QStringLiteral("after"), false);
+        poke(QStringLiteral("after"));
         QTRY_COMPARE(after, QStringLiteral("after"));
         QVERIFY(!seen.contains(QStringLiteral("later")));
         QVERIFY(!seen.contains(QStringLiteral("after")));
-        QVERIFY(!seen.contains(QStringLiteral("secret")));
     }
 
     void statusRunsNowAndAfterAChange() {

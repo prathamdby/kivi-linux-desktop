@@ -1,6 +1,6 @@
 #include "desktop/wayland/toplevel.h"
 
-#include "wlr-foreign-toplevel-management-unstable-v1-client.h"
+#include <wlr-foreign-toplevel-management-unstable-v1-client.h>
 
 #include <wayland-client.h>
 

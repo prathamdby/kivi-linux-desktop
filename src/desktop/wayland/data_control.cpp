@@ -2,8 +2,8 @@
 
 #include "desktop/pipe.h"
 
-#include "ext-data-control-v1-client.h"
-#include "wlr-data-control-unstable-v1-client.h"
+#include <ext-data-control-v1-client.h>
+#include <wlr-data-control-unstable-v1-client.h>
 
 #include <QRandomGenerator>
 #include <QStringList>

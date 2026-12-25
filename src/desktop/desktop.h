@@ -93,6 +93,7 @@ public:
 private:
     explicit Desktop(std::function<Backends()> factory);
     struct Engine;
+    void submit(std::function<void(Engine &)> request);
     Engine *m_engine = nullptr;
     std::unique_ptr<QThread> m_thread;
 };

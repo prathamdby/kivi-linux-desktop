@@ -119,4 +119,4 @@ std::unique_ptr<WindowTracker> makeKWinTracker() {
 
 } // namespace kivi::desktop
 
-#include "kwin.moc"
+#include "desktop/window/kwin.moc"

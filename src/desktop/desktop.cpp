@@ -23,9 +23,10 @@
 #include <QJsonObject>
 #include <QPointer>
 #include <QSemaphore>
+#include <QThread>
 #include <QTimer>
 
-#include <algorithm>
+#include <deque>
 
 namespace kivi::desktop {
 
@@ -36,20 +37,13 @@ constexpr char kJobPasting[] = "pasting";
 constexpr char kJobClipboard[] = "clipboard";
 constexpr char kJobShortcuts[] = "shortcuts";
 constexpr char kJobScreen[] = "screen reading";
-constexpr char kPasswordHint[] = "x-kde-passwordManagerHint";
+// Copies longer than this are not text someone would look for in history.
+constexpr qsizetype kMaxHistoryBytes = 200000;
 
 Message note(const char *source) {
     Message message;
     message.source = source;
     return message;
-}
-
-bool hinted(const ClipboardContent &content) {
-    for (const Format &format : content.formats) {
-        if (format.mime == QLatin1String(kPasswordHint))
-            return true;
-    }
-    return false;
 }
 
 // A title-only or id-less description can still be the same app.
@@ -60,18 +54,34 @@ bool stillFocused(const FocusedWindow &window, const FocusedWindow &current) {
     return isSameApp(window, current);
 }
 
+// Lives on the calling thread, where results are handed back.
 QObject *callerPoster() {
-    thread_local QObject *poster = nullptr;
-    if (!poster)
-        poster = new QObject;
-    return poster;
+    thread_local QObject poster;
+    return &poster;
 }
 
+// What the engine calls with a result: `done` then runs on the thread that
+// asked, unless its context has been destroyed there.
+template <typename... T>
+std::function<void(T...)> reply(QObject *context, std::function<void(T...)> done) {
+    return [guard = QPointer<QObject>(context), poster = callerPoster(), done = std::move(done)](T... value) {
+        QMetaObject::invokeMethod(
+            poster,
+            [guard, done, value...] {
+                if (guard)
+                    done(value...);
+            },
+            Qt::QueuedConnection);
+    };
+}
+
+// The same, for a result that is always delivered.
 template <typename T>
-void postTo(const QPointer<QObject> &context, T run) {
-    if (!context)
-        return;
-    QMetaObject::invokeMethod(context.data(), std::move(run), Qt::QueuedConnection);
+std::function<void(T)> always(std::function<void(T)> done) {
+    return [poster = callerPoster(), done = std::move(done)](T value) {
+        QMetaObject::invokeMethod(
+            poster, [done, value] { done(value); }, Qt::QueuedConnection);
+    };
 }
 
 class IdleClipboard : public Clipboard {
@@ -206,6 +216,21 @@ Choice chooseBackends(const Session &session, const Available &available) {
 struct Desktop::Engine : QObject {
     explicit Engine(std::function<Backends()> factory) : m_factory(std::move(factory)) {}
 
+    // One request at a time, in the order made. A request serves events while it
+    // waits for other apps, so whatever arrives meanwhile has to queue.
+    void run(std::function<void()> request) {
+        m_requests.push_back(std::move(request));
+        if (m_running)
+            return;
+        m_running = true;
+        while (!m_requests.empty()) {
+            const std::function<void()> next = std::move(m_requests.front());
+            m_requests.pop_front();
+            next();
+        }
+        m_running = false;
+    }
+
     void build() {
         Backends parts = m_factory ? m_factory() : Backends{};
         m_wayland = std::move(parts.wayland);
@@ -231,14 +256,18 @@ struct Desktop::Engine : QObject {
         m_paster = std::make_unique<Paster>(*m_clipboard, *m_keys, *m_windows, *m_reader);
         m_paster->setHotkeyHeld([this] { return m_hotkeys->held(); });
 
-        connect(m_clipboard.get(), &Clipboard::copied, this, [this] { onCopied(); });
+        connect(m_clipboard.get(), &Clipboard::copied, this, [this] { run([this] { onCopied(); }); });
         connect(m_clipboard.get(), &Clipboard::watchFailed, this, [this](const Message &why) { onWatchFailed(why); });
+        connect(m_hotkeys.get(), &Hotkeys::event, this, [this](const HotkeyEvent &event) {
+            for (const auto &pressed : std::as_const(m_hotkeyWatchers))
+                pressed(event);
+        });
         connect(m_hotkeys.get(), &Hotkeys::statusChanged, this, [this] { publishStatus(); });
         connect(m_windows.get(), &WindowTracker::changed, this, [this] { publishStatus(); });
     }
 
     void shutdown() {
-        m_watch.reset();
+        m_watch = nullptr;
         if (m_clipboard)
             m_clipboard->setWatched(false);
         m_paster.reset();
@@ -251,6 +280,7 @@ struct Desktop::Engine : QObject {
         m_wayland.reset();
     }
 
+    // Read from the caller's thread; Paster guards what it remembers.
     bool wrote(const QString &text) const { return m_paster && m_paster->wrote(text); }
 
     std::optional<FocusedWindow> focusedWindow() { return m_windows->current(); }
@@ -283,49 +313,30 @@ struct Desktop::Engine : QObject {
         return m_paster->copySelection(window, true, Kivi::kTimings.desktop.copySelection);
     }
 
-    void watch(bool on, QObject *context, std::function<void(QString, Message)> copied) {
-        if (m_watch)
-            QObject::disconnect(m_watch->destroyed);
-        m_watch.reset();
+    void watch(bool on, std::function<void(QString, Message)> copied) {
+        m_watch = on ? std::move(copied) : nullptr;
         m_clipboardFailure = {};
-        if (!on) {
-            m_clipboard->setWatched(false);
-            publishStatus();
-            return;
-        }
-        m_watch = Watch{context, std::move(copied), {}};
-        m_watch->destroyed = connect(context, &QObject::destroyed, this, [this] { watch(false, nullptr, {}); });
-        m_clipboard->setWatched(true);
+        m_clipboard->setWatched(on);
         publishStatus();
     }
 
     void onCopied() {
-        if (!m_watch || !m_watch->context)
+        if (!m_watch)
             return;
-        const ClipboardContent content = m_clipboard->save();
-        if (hinted(content))
+        const std::optional<QString> copy = m_clipboard->text();
+        if (!copy || copy->trimmed().isEmpty() || copy->toUtf8().size() > kMaxHistoryBytes)
             return;
-        const std::optional<QString> text = m_clipboard->text();
-        if (!text || text->trimmed().isEmpty())
-            return;
-        const QString copy = *text;
-        postTo(m_watch->context, [done = m_watch->copied, copy] { done(copy, {}); });
+        m_watch(*copy, {});
     }
 
     void onWatchFailed(const Message &why) {
         m_clipboardFailure = why;
-        if (m_watch && m_watch->context)
-            postTo(m_watch->context, [done = m_watch->copied, why] { done({}, why); });
-        m_watch.reset();
+        if (const auto watch = std::exchange(m_watch, nullptr))
+            watch({}, why);
         publishStatus();
     }
 
-    void addHotkeys(QObject *context, std::function<void(HotkeyEvent)> pressed) {
-        connect(m_hotkeys.get(), &Hotkeys::event, context, [pressed](const HotkeyEvent &event) { pressed(event); });
-        connect(context, &QObject::destroyed, this, [this, context] {
-            disconnect(m_hotkeys.get(), &Hotkeys::event, context, nullptr);
-        });
-    }
+    void addHotkeys(std::function<void(HotkeyEvent)> pressed) { m_hotkeyWatchers.append(std::move(pressed)); }
 
     QList<DesktopStatus> statusLines() const {
         QList<DesktopStatus> lines;
@@ -337,19 +348,10 @@ struct Desktop::Engine : QObject {
         return lines;
     }
 
-    void subscribe(QObject *context, std::function<void(QList<DesktopStatus>)> changed) {
-        const auto notify = changed;
-        m_subscribers.push_back({context, std::move(changed)});
-        connect(context, &QObject::destroyed, this, [this, context] {
-            m_subscribers.erase(std::remove_if(m_subscribers.begin(), m_subscribers.end(),
-                                               [context](const Subscriber &subscriber) {
-                                                   return subscriber.context == context;
-                                               }),
-                                m_subscribers.end());
-        });
-        const QList<DesktopStatus> lines = statusLines();
-        m_published = lines;
-        postTo(context, [notify, lines] { notify(lines); });
+    void subscribe(std::function<void(QList<DesktopStatus>)> changed) {
+        m_published = statusLines();
+        changed(m_published);
+        m_subscribers.append(std::move(changed));
     }
 
     void publishStatus() {
@@ -357,10 +359,8 @@ struct Desktop::Engine : QObject {
         if (linesSame(lines, m_published))
             return;
         m_published = lines;
-        for (const Subscriber &subscriber : m_subscribers) {
-            if (subscriber.context)
-                postTo(subscriber.context, [changed = subscriber.changed, lines] { changed(lines); });
-        }
+        for (const auto &changed : std::as_const(m_subscribers))
+            changed(lines);
     }
 
     void requestAccess() {
@@ -380,16 +380,6 @@ struct Desktop::Engine : QObject {
     std::unique_ptr<Paster> m_paster;
 
 private:
-    struct Watch {
-        QPointer<QObject> context;
-        std::function<void(QString, Message)> copied;
-        QMetaObject::Connection destroyed;
-    };
-    struct Subscriber {
-        QPointer<QObject> context;
-        std::function<void(QList<DesktopStatus>)> changed;
-    };
-
     DesktopStatus windowStatus() const {
         DesktopStatus line;
         line.job = QLatin1String(kJobWindow);
@@ -480,9 +470,12 @@ private:
     bool m_readerMissing = true;
     bool m_clipboardMissing = true;
     Message m_clipboardFailure;
-    std::optional<Watch> m_watch;
-    QList<Subscriber> m_subscribers;
+    std::function<void(QString, Message)> m_watch;
+    QList<std::function<void(HotkeyEvent)>> m_hotkeyWatchers;
+    QList<std::function<void(QList<DesktopStatus>)>> m_subscribers;
     QList<DesktopStatus> m_published;
+    std::deque<std::function<void()>> m_requests;
+    bool m_running = false;
 };
 
 namespace {
@@ -673,94 +666,65 @@ Desktop::Desktop(std::function<Backends()> factory) {
     ready.acquire();
 }
 
+void Desktop::submit(std::function<void(Engine &)> request) {
+    QMetaObject::invokeMethod(
+        m_engine,
+        [engine = m_engine, request = std::move(request)] {
+            engine->run([engine, request] { request(*engine); });
+        },
+        Qt::QueuedConnection);
+}
+
 Desktop::~Desktop() {
-    if (!m_engine)
-        return;
-    QThread *home = QThread::currentThread();
-    QMetaObject::invokeMethod(m_engine, [this, home] {
-        m_engine->shutdown();
-        m_engine->moveToThread(home);
-    }, Qt::BlockingQueuedConnection);
-    delete m_engine;
-    m_engine = nullptr;
+    // Behind whatever is queued, so nothing is torn down under a running request.
+    QSemaphore done;
+    submit([&done](Engine &engine) {
+        engine.shutdown();
+        done.release();
+    });
+    done.acquire();
     m_thread->quit();
     m_thread->wait();
+    delete m_engine;
 }
 
 void Desktop::focusedWindow(QObject *context, std::function<void(std::optional<FocusedWindow>)> done) {
-    QPointer<QObject> guard(context);
-    QMetaObject::invokeMethod(m_engine, [this, guard, done = std::move(done)] {
-        if (!guard)
-            return;
-        const auto window = m_engine->focusedWindow();
-        postTo(guard, [done, window] { done(window); });
-    }, Qt::QueuedConnection);
+    submit([done = reply(context, std::move(done))](Engine &engine) { done(engine.focusedWindow()); });
 }
 
 void Desktop::selection(const std::optional<FocusedWindow> &window, QObject *context,
                         std::function<void(Selection)> done) {
-    QPointer<QObject> guard(context);
-    QMetaObject::invokeMethod(m_engine, [this, guard, window, done = std::move(done)] {
-        if (!guard)
-            return;
-        const Selection result = m_engine->selection(window);
-        postTo(guard, [done, result] { done(result); });
-    }, Qt::QueuedConnection);
+    submit([window, done = reply(context, std::move(done))](Engine &engine) { done(engine.selection(window)); });
 }
 
 void Desktop::screenContext(const std::optional<FocusedWindow> &window, int budgetMs, QObject *context,
                             std::function<void(Kivi::ScreenContext)> done) {
-    QPointer<QObject> guard(context);
-    QMetaObject::invokeMethod(m_engine, [this, guard, window, budgetMs, done = std::move(done)] {
-        if (!guard)
-            return;
-        const Kivi::ScreenContext result = m_engine->m_reader->screenContext(window, budgetMs);
-        postTo(guard, [done, result] { done(result); });
-    }, Qt::QueuedConnection);
+    submit([window, budgetMs, done = reply(context, std::move(done))](Engine &engine) {
+        done(engine.m_reader->screenContext(window, budgetMs));
+    });
 }
 
 void Desktop::sensitivity(const std::optional<FocusedWindow> &window, int budgetMs, QObject *context,
                           std::function<void(Kivi::SensitiveFocus)> done) {
-    QPointer<QObject> guard(context);
-    QMetaObject::invokeMethod(m_engine, [this, guard, window, budgetMs, done = std::move(done)] {
-        if (!guard)
-            return;
-        const auto result = m_engine->m_reader->sensitivity(window, budgetMs);
-        postTo(guard, [done, result] { done(result); });
-    }, Qt::QueuedConnection);
+    submit([window, budgetMs, done = reply(context, std::move(done))](Engine &engine) {
+        done(engine.m_reader->sensitivity(window, budgetMs));
+    });
 }
 
 void Desktop::deliver(const Delivery &delivery, std::function<void(DeliveryResult)> done) {
-    QObject *caller = callerPoster();
-    QMetaObject::invokeMethod(m_engine, [this, caller, delivery, done = std::move(done)] {
-        const DeliveryResult result = m_engine->m_paster->deliver(delivery);
-        QMetaObject::invokeMethod(caller, [done, result] { done(result); }, Qt::QueuedConnection);
-    }, Qt::QueuedConnection);
+    submit([delivery, done = always(std::move(done))](Engine &engine) { done(engine.m_paster->deliver(delivery)); });
 }
 
 void Desktop::copy(const QString &text, std::function<void(bool)> done) {
-    QObject *caller = callerPoster();
-    QMetaObject::invokeMethod(m_engine, [this, caller, text, done = std::move(done)] {
-        const bool ok = m_engine->m_paster->copy(text);
-        QMetaObject::invokeMethod(caller, [done, ok] { done(ok); }, Qt::QueuedConnection);
-    }, Qt::QueuedConnection);
+    submit([text, done = always(std::move(done))](Engine &engine) { done(engine.m_paster->copy(text)); });
 }
 
 bool Desktop::wroteToClipboard(const QString &text) const {
-    if (QThread::currentThread() == m_engine->thread())
-        return m_engine->wrote(text);
-    bool result = false;
-    QMetaObject::invokeMethod(m_engine, [this, &text, &result] { result = m_engine->wrote(text); },
-                              Qt::BlockingQueuedConnection);
-    return result;
+    return m_engine->wrote(text);
 }
 
 void Desktop::watchClipboard(bool on, QObject *context, std::function<void(QString, Message)> copied) {
-    QMetaObject::invokeMethod(m_engine, [this, on, context, copied = std::move(copied)] {
-        if (on && !context)
-            return;
-        m_engine->watch(on, context, copied);
-    }, Qt::QueuedConnection);
+    submit([on, copied = reply(context, std::move(copied))](Engine &engine) { engine.watch(on, copied); });
 }
 
 bool Desktop::isTerminal(const FocusedWindow &window) const {
@@ -777,54 +741,32 @@ bool Desktop::isKivi(const FocusedWindow &window) const {
 
 void Desktop::focusedField(const std::optional<FocusedWindow> &window, QObject *context,
                            std::function<void(FieldState)> done) {
-    QPointer<QObject> guard(context);
-    QMetaObject::invokeMethod(m_engine, [this, guard, window, done = std::move(done)] {
-        if (!guard)
-            return;
-        const FieldState result = m_engine->m_reader->focusedField(window, Kivi::kTimings.desktop.selectedText);
-        postTo(guard, [done, result] { done(result); });
-    }, Qt::QueuedConnection);
+    submit([window, done = reply(context, std::move(done))](Engine &engine) {
+        done(engine.m_reader->focusedField(window, Kivi::kTimings.desktop.selectedText));
+    });
 }
 
 void Desktop::selectText(const std::optional<FocusedWindow> &window, const QString &fieldId, int start, int length,
                          QObject *context, std::function<void(bool)> done) {
-    QPointer<QObject> guard(context);
-    QMetaObject::invokeMethod(m_engine, [this, guard, window, fieldId, start, length, done = std::move(done)] {
-        if (!guard)
-            return;
-        const bool ok = m_engine->m_reader->selectText(window, fieldId, start, length, Kivi::kTimings.desktop.selectedText);
-        postTo(guard, [done, ok] { done(ok); });
-    }, Qt::QueuedConnection);
+    submit([window, fieldId, start, length, done = reply(context, std::move(done))](Engine &engine) {
+        done(engine.m_reader->selectText(window, fieldId, start, length, Kivi::kTimings.desktop.selectedText));
+    });
 }
 
 void Desktop::copyProbe(const FocusedWindow &window, QObject *context, std::function<void(CopyProbe)> done) {
-    QPointer<QObject> guard(context);
-    QMetaObject::invokeMethod(m_engine, [this, guard, window, done = std::move(done)] {
-        if (!guard)
-            return;
-        const CopyProbe result = m_engine->copyProbe(window);
-        postTo(guard, [done, result] { done(result); });
-    }, Qt::QueuedConnection);
+    submit([window, done = reply(context, std::move(done))](Engine &engine) { done(engine.copyProbe(window)); });
 }
 
 void Desktop::watchHotkeys(QObject *context, std::function<void(HotkeyEvent)> pressed) {
-    if (!context)
-        return;
-    QMetaObject::invokeMethod(m_engine, [this, context, pressed = std::move(pressed)] {
-        m_engine->addHotkeys(context, pressed);
-    }, Qt::QueuedConnection);
+    submit([pressed = reply(context, std::move(pressed))](Engine &engine) { engine.addHotkeys(pressed); });
 }
 
 void Desktop::status(QObject *context, std::function<void(QList<DesktopStatus>)> changed) {
-    if (!context)
-        return;
-    QMetaObject::invokeMethod(m_engine, [this, context, changed = std::move(changed)] {
-        m_engine->subscribe(context, changed);
-    }, Qt::QueuedConnection);
+    submit([changed = reply(context, std::move(changed))](Engine &engine) { engine.subscribe(changed); });
 }
 
 void Desktop::requestAccess() {
-    QMetaObject::invokeMethod(m_engine, [this] { m_engine->requestAccess(); }, Qt::QueuedConnection);
+    submit([](Engine &engine) { engine.requestAccess(); });
 }
 
 QByteArray selectionPreview() {

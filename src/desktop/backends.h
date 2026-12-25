@@ -48,7 +48,7 @@ public:
     virtual std::function<bool(int timeoutMs)> nextCopy();
 
 signals:
-    void copied();                        // another app set the clipboard
+    void copied(); // another app set the clipboard; never for what it marks as secret
     void watchFailed(const Message &why); // watching stopped working
 };
 

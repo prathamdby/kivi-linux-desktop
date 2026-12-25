@@ -104,4 +104,4 @@ std::optional<Response> call(const QString &interface, const QString &method, co
 
 } // namespace kivi::desktop::portal
 
-#include "request.moc"
+#include "desktop/portal/request.moc"

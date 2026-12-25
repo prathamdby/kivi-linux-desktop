@@ -309,6 +309,7 @@ void Paster::rememberText(const Formats &formats) {
 void Paster::remember(const QString &text) {
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     const qint64 keep = Kivi::kTimings.desktop.ownClipboardWrite;
+    const QMutexLocker lock(&m_writtenLock);
     m_written.removeIf([&](const auto &entry) { return now - entry.first > keep; });
     m_written.append({now, historyKey(text)});
 }
@@ -316,6 +317,7 @@ void Paster::remember(const QString &text) {
 bool Paster::wrote(const QString &text) const {
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     const QString key = historyKey(text);
+    const QMutexLocker lock(&m_writtenLock);
     for (const auto &[at, written] : m_written) {
         if (now - at <= Kivi::kTimings.desktop.ownClipboardWrite && written == key)
             return true;
