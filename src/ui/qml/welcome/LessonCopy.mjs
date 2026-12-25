@@ -2,7 +2,7 @@
 
 import { checksShortcut, practices, usesHeyKivi } from "./Journey.mjs";
 
-const ESCAPE_CONFIRM = "did you mean to cancel this take? press esc again to confirm.";
+const ESCAPE_CONFIRM = "did you mean to cancel this take? press esc again to confirm. you can turn off esc in settings.";
 
 function heading({ scene, talk, edit, pressed, verified, completed, listening, processing, docked }) {
     switch (scene) {

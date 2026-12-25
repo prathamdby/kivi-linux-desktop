@@ -118,16 +118,6 @@ Item {
             text: "Use a different key"
             onClicked: if (!lesson.practice.pressed) lesson.changeKey()
         }
-        StageText {
-            objectName: "lessonKeyNote"
-            visible: !lesson.captureAvailable
-            x: 250
-            y: 602
-            width: 680
-            color: theme.colors.muted
-            font.pixelSize: 14
-            text: "To use a different key, change it in your desktop’s keyboard settings."
-        }
     }
 
     Item {
