@@ -115,6 +115,27 @@ test("checks Dependabot subjects only and accepts the chore prefix", () => {
   );
 });
 
+test("accepts long Dependabot bump subjects only in subject-only mode", () => {
+  const subjects = [
+    "chore: bump actions/download-artifact from 8.0.0 to 8.0.1",
+    "chore: bump actions/upload-artifact from 7.0.0 to 7.0.1",
+  ];
+  for (const subject of subjects) {
+    assert.ok(subject.length > 50, subject);
+    assert.ok(
+      checker.validateCommit(subject).some((error) => error.includes("limit is 50")),
+      subject,
+    );
+    assert.deepEqual(checker.validateCommit(subject, { subjectOnly: true }), [], subject);
+  }
+  assert.ok(
+    checker.validateCommit("chore: Bump actions", { subjectOnly: true }).length > 0,
+  );
+  assert.ok(
+    checker.validateCommit("chore: bump actions.", { subjectOnly: true }).length > 0,
+  );
+});
+
 test("exempts Dependabot only through the explicit CLI flag, not the commit author", () => {
   const fixture = createCommitRepo();
   try {

@@ -71,7 +71,7 @@ The parser reads designated commit body bullets with two-space continuations:
 - `- Security: <note>` enters `Security`.
 - `- Upgrade: <note>` enters `Upgrade notes`.
 
-Empty designated bullets fail planning instead of publishing blank entries. Nonconforming direct-push subjects on shipped paths land under `Changed` and appear in the workflow summary without crashing the run. Pull requests run `scripts/check-commit-messages.mjs` against every non-merge commit in the PR range. When the pull request author is `dependabot[bot]`, the workflow passes `--dependabot` so Dependabot commits check only their generated subject because Dependabot writes its own body and Signed-off-by trailer.
+Empty designated bullets fail planning instead of publishing blank entries. Nonconforming direct-push subjects on shipped paths land under `Changed` and appear in the workflow summary without crashing the run. Pull requests run `scripts/check-commit-messages.mjs` against every non-merge commit in the PR range. When the pull request author is `dependabot[bot]`, the workflow passes `--dependabot` so Dependabot commits check only their generated subject, skipping the 50-character limit for pinned-version bump titles, because Dependabot writes its own body and Signed-off-by trailer.
 
 ## Changelog generation
 
@@ -120,6 +120,7 @@ If a run stops after the Git push but before GitHub Release creation:
 - Trigger a new scheduled or manual run on `main`. Rerunning only a failed `publish` job also works while the workflow artifact is retained, but recovery does not depend on it.
 - `plan` detects that the latest stable tag on `main` lacks a published GitHub Release, validates the tagged commit, and enters `resume` mode using that tagged commit. Newer commits merged afterward stay out of the resumed release.
 - `verify` checks out the tagged commit, rebuilds and retests the Arch package from the tag, checks `kivi --version`, and uploads a fresh artifact. Recovery never relies on an expired workflow artifact.
+- If resume verification keeps failing because the tagged commit can no longer build (for example after `archlinux:latest` moves), create the GitHub Release for that tag by hand, for example through the GitHub UI or `gh release create <tag> --verify-tag`. Planning then sees the tag as published and moves on to the next release. A hand-created release has no verified package unless you build and attach one yourself.
 - `publish` verifies the existing tag, tree hash, and package checksums, then creates the missing GitHub Release with the package and `.sha256` file.
 - Conflicting tags, conflicting releases, or GitHub API errors fail without overwriting existing releases or assuming absence.
 - Never delete published tags or force-push `main` to repair a broken release. Fix the underlying issue on `main` and publish a later corrective version.

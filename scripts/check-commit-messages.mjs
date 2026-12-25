@@ -110,7 +110,7 @@ export function validateCommit(raw, options = {}) {
     if (!ALLOWED_TYPES.includes(type)) {
       errors.push(`type '${type}' is not allowed (use ${ALLOWED_TYPES.join(", ")})`);
     }
-    if (subject.length > MAX_SUBJECT) {
+    if (!subjectOnly(options) && subject.length > MAX_SUBJECT) {
       errors.push(`subject is ${subject.length} chars, limit is ${MAX_SUBJECT}`);
     }
     if (subject.endsWith(".")) {
