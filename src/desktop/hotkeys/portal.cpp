@@ -1,13 +1,12 @@
 #include "desktop/hotkeys/hotkeys.h"
+#include "desktop/hotkeys/hold.h"
 #include "desktop/hotkeys/status.h"
 
 #include "core/timings.h"
 #include "desktop/portal/request.h"
 
 #include <QCoreApplication>
-#include <QElapsedTimer>
 #include <QPointer>
-#include <QTimer>
 
 #include <QDBusArgument>
 #include <QDBusConnection>
@@ -42,15 +41,24 @@ namespace {
 
 const QString kInterface = u"org.freedesktop.portal.GlobalShortcuts"_s;
 const QString kSessionInterface = u"org.freedesktop.portal.Session"_s;
-const QString kShortcutId = u"dictation"_s;
-const QString kTrigger = u"CTRL+ALT+space"_s;
-const char *kNoKey = QT_TRANSLATE_NOOP("Kivi", "The desktop gave this shortcut no key. Choose another, or ask again.");
-const char *kClosed = QT_TRANSLATE_NOOP("Kivi", "The desktop closed the shortcut. Ask again.");
-const char *kConfirm = QT_TRANSLATE_NOOP("Kivi", "Confirm the dictation shortcut.");
-const char *kAllow = QT_TRANSLATE_NOOP("Kivi", "Allow the dictation shortcut, or ask again.");
+const QString kDictateId = u"dictation"_s;
+const QString kEditId = u"edit"_s;
+const QString kDictateTrigger = u"CTRL+ALT+space"_s;
+const QString kEditTrigger = u"ALT+LOGO+e"_s;
+const char *kHoldToDictate = QT_TRANSLATE_NOOP("Kivi", "Hold to dictate");
+const char *kHoldForHeyKivi = QT_TRANSLATE_NOOP("Kivi", "Hold for Hey Kivi");
+const char *kClosed = QT_TRANSLATE_NOOP("Kivi", "The desktop closed the shortcuts. Ask again.");
+const char *kConfirm = QT_TRANSLATE_NOOP("Kivi", "Confirm the dictation and Hey Kivi shortcuts.");
+const char *kAllow = QT_TRANSLATE_NOOP("Kivi", "Allow the dictation and Hey Kivi shortcuts, or ask again.");
 const char *kMissing = QT_TRANSLATE_NOOP("Kivi", "This desktop has no global shortcut portal. Bind a shortcut "
-                                                 "that runs kivi --dictation toggle.");
-const char *kFailed = QT_TRANSLATE_NOOP("Kivi", "Kivi could not register its shortcut.");
+                                                 "that runs kivi --dictation toggle, and Super+Alt+E to kivi --edit "
+                                                 "toggle.");
+const char *kFailed = QT_TRANSLATE_NOOP("Kivi", "Kivi could not register its shortcuts.");
+
+struct Triggers {
+    QString dictate;
+    QString edit;
+};
 
 QString pathOf(const QVariant &value) {
     if (value.userType() == qMetaTypeId<QDBusObjectPath>())
@@ -60,40 +68,50 @@ QString pathOf(const QVariant &value) {
     return value.toString();
 }
 
-QString triggerOf(const QVariantMap &results) {
-    QVariant value = results.value(u"shortcuts"_s);
-    if (value.userType() == qMetaTypeId<QDBusVariant>())
-        value = value.value<QDBusVariant>().variant();
-    if (value.userType() != qMetaTypeId<QDBusArgument>())
-        return {};
-    QDBusArgument argument = value.value<QDBusArgument>();
+Triggers triggersOf(const QVariant &value) {
+    QVariant raw = value;
+    if (raw.userType() == qMetaTypeId<QDBusVariant>())
+        raw = raw.value<QDBusVariant>().variant();
+    Triggers found;
+    if (raw.userType() != qMetaTypeId<QDBusArgument>())
+        return found;
+    QDBusArgument argument = raw.value<QDBusArgument>();
     if (argument.currentType() != QDBusArgument::ArrayType)
-        return {};
-    QString trigger;
+        return found;
     argument.beginArray();
     while (!argument.atEnd()) {
         ShortcutSpec shortcut;
         argument >> shortcut;
-        if (shortcut.id == kShortcutId)
-            trigger = shortcut.fields.value(u"trigger_description"_s).toString();
+        const QString trigger = shortcut.fields.value(u"trigger_description"_s).toString();
+        if (shortcut.id == kDictateId)
+            found.dictate = trigger;
+        else if (shortcut.id == kEditId)
+            found.edit = trigger;
     }
     argument.endArray();
-    return trigger;
+    return found;
 }
 
-// A modifier released first leaves no deactivation, so only a press the desktop
-// keeps repeating expires. A single press stays down.
-enum class Hold { Up, Down, Repeating };
+const char *portalLine(bool dictate, bool edit) {
+    if (dictate && edit)
+        return QT_TRANSLATE_NOOP("Kivi", "Hold to dictate: %1. Hold for Hey Kivi: %2.");
+    if (dictate)
+        return QT_TRANSLATE_NOOP("Kivi", "Hold to dictate: %1. The desktop gave the Hey Kivi shortcut no key. Choose "
+                                         "another, or ask again.");
+    if (edit)
+        return QT_TRANSLATE_NOOP("Kivi", "The desktop gave the dictation shortcut no key. Choose another, or ask "
+                                         "again. Hold for Hey Kivi: %1.");
+    return QT_TRANSLATE_NOOP("Kivi", "The desktop gave the dictation shortcut no key. Choose another, or ask again. "
+                                     "The desktop gave the Hey Kivi shortcut no key. Choose another, or ask again.");
+}
 
 class PortalHotkeys : public Hotkeys {
     Q_OBJECT
 public:
-    PortalHotkeys() {
-        m_expire.setSingleShot(true);
-        connect(&m_expire, &QTimer::timeout, this, [this] {
-            if (m_hold == Hold::Repeating)
-                noteRelease();
-        });
+    PortalHotkeys() : m_dictate(HotkeyEvent::Dictate), m_edit(HotkeyEvent::Edit) {
+        connect(&m_dictate, &HeldShortcut::reported, this,
+                [this](const HotkeyEvent &event) { emit this->event(event); });
+        connect(&m_edit, &HeldShortcut::reported, this, [this](const HotkeyEvent &event) { emit this->event(event); });
         qDBusRegisterMetaType<ShortcutSpec>();
         qDBusRegisterMetaType<QList<ShortcutSpec>>();
         if (!listenDesktop()) {
@@ -103,7 +121,7 @@ public:
         bind();
     }
 
-    bool held() const override { return m_hold != Hold::Up; }
+    bool held() const override { return m_dictate.held() || m_edit.held(); }
     DesktopStatus status() const override { return m_status; }
 
     void requestAccess() override {
@@ -115,24 +133,35 @@ public:
 
 private slots:
     void activated(const QDBusObjectPath &session, const QString &id, qulonglong, const QVariantMap &) {
-        if (session.path() == m_session && id == kShortcutId)
-            notePress();
+        if (session.path() != m_session)
+            return;
+        if (id == kDictateId)
+            m_dictate.press();
+        else if (id == kEditId)
+            m_edit.press();
     }
 
     void deactivated(const QDBusObjectPath &session, const QString &id, qulonglong, const QVariantMap &) {
-        if (session.path() == m_session && id == kShortcutId)
-            noteRelease();
+        if (session.path() != m_session)
+            return;
+        if (id == kDictateId)
+            m_dictate.release();
+        else if (id == kEditId)
+            m_edit.release();
     }
 
     void shortcutsChanged(const QDBusObjectPath &session, const QList<ShortcutSpec> &shortcuts) {
         if (session.path() != m_session)
             return;
-        QString trigger;
+        Triggers found;
         for (const ShortcutSpec &shortcut : shortcuts) {
-            if (shortcut.id == kShortcutId)
-                trigger = shortcut.fields.value(u"trigger_description"_s).toString();
+            const QString trigger = shortcut.fields.value(u"trigger_description"_s).toString();
+            if (shortcut.id == kDictateId)
+                found.dictate = trigger;
+            else if (shortcut.id == kEditId)
+                found.edit = trigger;
         }
-        showTrigger(trigger);
+        showKeys(found);
         emit statusChanged();
     }
 
@@ -143,7 +172,7 @@ private slots:
         unlistenClosed();
         cancelRequest();
         m_session.clear();
-        noteRelease();
+        releaseBoth();
         if (!self)
             return;
         m_status = line(false, kClosed);
@@ -151,43 +180,26 @@ private slots:
     }
 
 private:
-    void notePress() {
-        const int gap = Kivi::kTimings.desktop.shortcutLostRelease;
-        const bool repeat = m_hold != Hold::Up && m_since.isValid() && m_since.elapsed() < gap;
-        m_since.start();
-        if (repeat) {
-            m_hold = Hold::Repeating;
-            m_expire.start(gap);
-            return;
-        }
-        m_expire.stop();
-        const bool finishing = m_dictating;
-        m_hold = Hold::Down;
-        m_dictating = false;
-        if (finishing) {
-            emit event(HotkeyEvent{HotkeyEvent::Dictate, false});
-            return;
-        }
-        m_dictating = true;
-        emit event(HotkeyEvent{HotkeyEvent::Dictate, true});
+    void showKeys(const Triggers &triggers) {
+        const QString dictate = triggers.dictate.trimmed();
+        const QString edit = triggers.edit.trimmed();
+        const bool dictateOk = !dictate.isEmpty();
+        const bool editOk = !edit.isEmpty();
+        QStringList args;
+        if (dictateOk && editOk)
+            args = {dictate, edit};
+        else if (dictateOk)
+            args = {dictate};
+        else if (editOk)
+            args = {edit};
+        m_status = line(dictateOk && editOk, portalLine(dictateOk, editOk), {}, args);
     }
 
-    void noteRelease() {
-        m_expire.stop();
-        m_hold = Hold::Up;
-        if (!m_dictating)
-            return;
-        m_dictating = false;
-        emit event(HotkeyEvent{HotkeyEvent::Dictate, false});
-    }
-
-    void showTrigger(const QString &trigger) {
-        const QString key = trigger.trimmed();
-        if (key.isEmpty()) {
-            m_status = line(false, kNoKey);
-            return;
-        }
-        m_status = line(true, QT_TRANSLATE_NOOP("Kivi", "Hold to dictate: %1."), {}, {key});
+    void releaseBoth() {
+        QPointer<PortalHotkeys> self(this);
+        m_dictate.release();
+        if (self)
+            m_edit.release();
     }
 
     void cancelRequest() { delete m_request.data(); }
@@ -219,13 +231,16 @@ private:
                                  SLOT(sessionClosed(QVariantMap)));
     }
 
-    ShortcutSpec preferred() const {
-        const char *description = QT_TRANSLATE_NOOP("Kivi", "Hold to dictate");
+    ShortcutSpec spec(const QString &id, const char *description, const QString &trigger) const {
         ShortcutSpec shortcut;
-        shortcut.id = kShortcutId;
+        shortcut.id = id;
         shortcut.fields.insert(u"description"_s, QCoreApplication::translate("Kivi", description));
-        shortcut.fields.insert(u"preferred_trigger"_s, kTrigger);
+        shortcut.fields.insert(u"preferred_trigger"_s, trigger);
         return shortcut;
+    }
+
+    QList<ShortcutSpec> preferred() const {
+        return {spec(kDictateId, kHoldToDictate, kDictateTrigger), spec(kEditId, kHoldForHeyKivi, kEditTrigger)};
     }
 
     QString openSession() {
@@ -243,7 +258,7 @@ private:
         if (!response || !response->granted)
             m_status = line(false, kAllow);
         else
-            showTrigger(triggerOf(response->results));
+            showKeys(triggersOf(response->results.value(u"shortcuts"_s)));
         emit statusChanged();
     }
 
@@ -251,7 +266,7 @@ private:
         QPointer<PortalHotkeys> self(this);
         unlistenClosed();
         cancelRequest();
-        noteRelease();
+        releaseBoth();
         if (!self)
             return;
         m_session.clear();
@@ -268,19 +283,16 @@ private:
         m_status = line(false, kConfirm);
         m_request = portal::callLater(
             kInterface, u"BindShortcuts"_s,
-            {QVariant::fromValue(QDBusObjectPath(session)), QVariant::fromValue(QList<ShortcutSpec>{preferred()}),
-             QString()},
-            {}, Kivi::kTimings.desktop.shortcutApproval, this,
+            {QVariant::fromValue(QDBusObjectPath(session)), QVariant::fromValue(preferred()), QString()}, {},
+            Kivi::kTimings.desktop.shortcutApproval, this,
             [this](std::optional<portal::Response> response) { onBound(std::move(response)); });
     }
 
-    QTimer m_expire;
+    HeldShortcut m_dictate;
+    HeldShortcut m_edit;
     QPointer<QObject> m_request;
-    QElapsedTimer m_since;
     QString m_session;
     DesktopStatus m_status;
-    Hold m_hold = Hold::Up;
-    bool m_dictating = false;
 };
 
 } // namespace
