@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import ".."
 import "Corners.js" as Corners
 
 Button {
@@ -22,8 +23,11 @@ Button {
     focusPolicy: Qt.NoFocus
     Accessible.name: control.hint || control.text
     Accessible.description: control.description
-    ToolTip.visible: control.hovered && control.hint !== ""
-    ToolTip.text: control.hint
+    HintTip {
+        visible: control.hovered && control.hint !== ""
+        text: control.hint
+        cornerRadius: Corners.control
+    }
 
     background: Rectangle {
         radius: Corners.control

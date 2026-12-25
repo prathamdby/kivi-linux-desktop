@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
+import ".."
 import "PillLook.js" as PillLook
 import "Corners.js" as Corners
 
@@ -322,9 +323,6 @@ ColumnLayout {
                                 flat: true
                                 focusPolicy: Qt.StrongFocus
                                 Accessible.name: modelData.label
-                                ToolTip.visible: hovered
-                                ToolTip.text: modelData.label
-                                ToolTip.delay: 250
                                 background: Item {
                                     Rectangle {
                                         anchors.centerIn: parent
@@ -344,6 +342,13 @@ ColumnLayout {
                                 }
                                 contentItem: Item {}
                                 onClicked: root.selectAccent(modelData.value)
+
+                                HintTip {
+                                    visible: swatch.hovered
+                                    text: swatch.modelData.label
+                                    delay: 250
+                                    cornerRadius: Corners.control
+                                }
                             }
                         }
                     }

@@ -1,6 +1,8 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import ".."
+import "Corners.js" as Corners
 
 GridLayout {
     id: root
@@ -51,9 +53,12 @@ GridLayout {
                     color: theme.colors.inkSecondary || theme.colors.muted || theme.foreground
                 }
                 HoverHandler { id: infoHover }
-                ToolTip.visible: infoHover.hovered
-                ToolTip.text: root.info
-                ToolTip.delay: 250
+                HintTip {
+                    visible: infoHover.hovered
+                    text: root.info
+                    delay: 250
+                    cornerRadius: Corners.control
+                }
             }
             Item { Layout.fillWidth: true }
         }

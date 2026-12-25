@@ -1,5 +1,7 @@
 import QtQuick
 import QtQuick.Controls
+import ".."
+import "Corners.js" as Corners
 
 Item {
     id: field
@@ -84,9 +86,13 @@ Item {
             visible: field.text !== ""
             focusPolicy: Qt.NoFocus
             Accessible.name: field.revealed ? qsTr("Hide password") : qsTr("Show password")
-            ToolTip.visible: hovered
-            ToolTip.text: Accessible.name
             onClicked: field.revealed = !field.revealed
+
+            HintTip {
+                visible: reveal.hovered
+                text: reveal.Accessible.name
+                cornerRadius: Corners.hint
+            }
 
             contentItem: Text {
                 text: field.revealed ? qsTr("Hide") : qsTr("Show")

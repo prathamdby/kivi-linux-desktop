@@ -237,6 +237,16 @@ private slots:
         QCOMPARE(field->property("radius").toInt(), 8);
     }
 
+    void theBoxHintsHaveEightCorners() {
+        Box box;
+        QVERIFY(box.show(boxOf(oneAnswer("Paris."))));
+        QQuickItem *close = box.find("closeButton");
+        QVERIFY(close);
+        QObject *tip = close->findChild<QObject *>("hintTip");
+        QVERIFY(tip);
+        QCOMPARE(tip->property("background").value<QQuickItem *>()->property("radius").toDouble(), 8.0);
+    }
+
     void theResultMarkIsACircle() {
         Box box;
         QVERIFY(box.show(boxOf(twoAnswers())));

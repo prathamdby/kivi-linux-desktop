@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
 import QtQuick.Window
+import ".."
 import "Corners.js" as Corners
 
 // Kivi's box: the conversation or a kept result.
@@ -579,8 +580,11 @@ Rectangle {
                 HoverHandler {
                     onHoveredChanged: sectionColumn.tipShown = hovered && (section.tooltip || "") !== ""
                 }
-                ToolTip.visible: tipShown
-                ToolTip.text: section.tooltip || ""
+                HintTip {
+                    visible: sectionColumn.tipShown
+                    text: section.tooltip || ""
+                    cornerRadius: Corners.control
+                }
 
                 function copiesOnClick() {
                     return section.action === "copy" || (root.count === 0 && section.role === "answer");

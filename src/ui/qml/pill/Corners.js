@@ -1,5 +1,6 @@
 .pragma library
 
+var control = 8
 var row = 10
 var dialog = 16
 var segmented = 9

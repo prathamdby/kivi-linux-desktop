@@ -374,6 +374,14 @@ private slots:
         auto *fill = item(signOut.data(), QStringLiteral("signOutButton"))->property("background").value<QQuickItem *>();
         QVERIFY(fill);
         QCOMPARE(fill->property("radius").toDouble(), 17.0);
+
+        const auto tipRadius = [](QObject *owner) {
+            QObject *tip = owner ? owner->findChild<QObject *>(QStringLiteral("hintTip")) : nullptr;
+            QObject *face = tip ? tip->property("background").value<QObject *>() : nullptr;
+            return face ? face->property("radius").toDouble() : -1.0;
+        };
+        QCOMPARE(tipRadius(item(signOut.data(), QStringLiteral("signOutButton"))), 8.0);
+        QCOMPARE(tipRadius(root.data()), 6.0);
     }
 
     void theSignInNoticeInksItsQuitButtonFromTheTheme() {

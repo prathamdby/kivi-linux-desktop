@@ -2,6 +2,8 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Window
+import ".."
+import "Corners.js" as Corners
 
 Item {
     id: confirm
@@ -73,8 +75,6 @@ Item {
             text: confirm.busy ? confirm.busyLabel : (confirm.armed ? confirm.confirmLabel : confirm.idleLabel)
             enabled: !confirm.busy
             Accessible.name: text
-            ToolTip.visible: hovered && confirm.armed && !confirm.busy
-            ToolTip.text: qsTr("Click again to confirm")
             onActiveFocusChanged: {
                 if (!activeFocus && confirm.armed)
                     confirm.disarm()
@@ -90,6 +90,12 @@ Item {
                 }
                 confirm.disarm()
                 confirm.confirmed()
+            }
+
+            HintTip {
+                visible: signOutButton.hovered && confirm.armed && !confirm.busy
+                text: qsTr("Click again to confirm")
+                cornerRadius: Corners.control
             }
 
             background: Rectangle {

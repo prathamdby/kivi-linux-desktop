@@ -1315,6 +1315,11 @@ private slots:
         QQuickItem *dot = swatch->childItems().constFirst()->childItems().constFirst();
         QVERIFY(dot);
         QCOMPARE(dot->property("radius").toDouble(), dot->width() / 2.0);
+        for (QQuickItem *owner : {swatch, settings.item("settingRowInfo")}) {
+            QObject *tip = owner->findChild<QObject *>(QStringLiteral("hintTip"));
+            QVERIFY(tip);
+            QCOMPARE(tip->property("background").value<QQuickItem *>()->property("radius").toDouble(), 8.0);
+        }
         QVERIFY2(settings.warnings.isEmpty(), qPrintable(settings.warnings.join('\n')));
     }
 };

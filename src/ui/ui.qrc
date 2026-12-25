@@ -1,6 +1,7 @@
 <RCC>
     <qresource prefix="/">
         <file alias="Main.qml">qml/Main.qml</file>
+        <file alias="HintTip.qml">qml/HintTip.qml</file>
         <file alias="Keycap.qml">qml/Keycap.qml</file>
         <file alias="PrimaryButton.qml">qml/PrimaryButton.qml</file>
         <file alias="RecordWave.qml">qml/RecordWave.qml</file>
