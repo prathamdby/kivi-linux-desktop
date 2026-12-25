@@ -143,7 +143,7 @@ constexpr int kMaxClipboardTotalBytes = 8 * 1024 * 1024;
 
 bool runClipboardRead(const QString &mime, QByteArray *data) {
     QProcess process;
-    process.start(QStringLiteral("wl-paste"), {QStringLiteral("--type"), mime});
+    process.start(QStringLiteral("wl-paste"), {QStringLiteral("--no-newline"), QStringLiteral("--type"), mime});
     if (!process.waitForFinished(900)) {
         process.kill();
         return false;
