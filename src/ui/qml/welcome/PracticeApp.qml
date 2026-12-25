@@ -307,27 +307,41 @@ Rectangle {
                             color: theme.accent
                             font.pixelSize: 17
                         }
-                        TextEdit {
-                            objectName: "practiceEditor"
+                        Item {
                             width: parent.width
-                            readOnly: true
-                            selectByMouse: true
-                            text: app.completed ? app.practice.text : ""
-                            visible: app.completed
-                            opacity: app.busy ? 0 : 1
-                            color: theme.foreground
-                            font.pixelSize: app.mail || app.note ? 16 : 15
-                            wrapMode: TextEdit.Wrap
-                            Accessible.name: Copy.editorName(app.scene)
-                        }
-                        Text {
-                            objectName: "practiceSuggestion"
-                            visible: !app.completed
-                            width: parent.width
-                            text: Copy.suggestion(app.scene)
-                            color: theme.colors.muted
-                            font.pixelSize: app.mail || app.note ? 16 : 15
-                            wrapMode: Text.Wrap
+                            height: Math.max(editor.visible ? editor.implicitHeight : 0,
+                                             suggestion.visible ? suggestion.implicitHeight : 0)
+
+                            // Holds the last finished sentence through a take that produces nothing.
+                            TextEdit {
+                                id: editor
+                                objectName: "practiceEditor"
+                                width: parent.width
+                                readOnly: true
+                                selectByMouse: true
+                                visible: text.length > 0
+                                opacity: app.busy ? 0 : 1
+                                color: theme.foreground
+                                font.pixelSize: app.mail || app.note ? 16 : 15
+                                wrapMode: TextEdit.Wrap
+                                Accessible.name: Copy.editorName(app.scene)
+
+                                Binding on text {
+                                    when: app.completed
+                                    value: app.practice.text
+                                    restoreMode: Binding.RestoreNone
+                                }
+                            }
+                            Text {
+                                id: suggestion
+                                objectName: "practiceSuggestion"
+                                visible: !app.completed && (editor.text.length === 0 || app.busy)
+                                width: parent.width
+                                text: Copy.suggestion(app.scene)
+                                color: theme.colors.muted
+                                font.pixelSize: app.mail || app.note ? 16 : 15
+                                wrapMode: Text.Wrap
+                            }
                         }
                     }
 

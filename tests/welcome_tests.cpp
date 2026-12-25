@@ -735,6 +735,41 @@ private slots:
         QCOMPARE(app.text(QStringLiteral("permissionsAction")), QStringLiteral("Continue"));
         QCOMPARE(app.warnings, QStringList());
     }
+    void cancelledSecondTakeKeepsTheSentence() {
+        Walkthrough app;
+        QVERIFY(app.active);
+        app.go(QStringLiteral("Dictate"));
+        app.settle(QStringLiteral("Seven works."));
+        QCOMPARE(app.text("practiceEditor"), QStringLiteral("Seven works."));
+        const auto opacity = [&app] { return app.item(QStringLiteral("practiceEditor"))->opacity(); };
+
+        app.practice()->setProperty("phase", "listening");
+        QCOMPARE(app.text("practiceEditor"), QStringLiteral("Seven works."));
+        QVERIFY(app.shown("practiceEditor"));
+        QCOMPARE(opacity(), 0.0);
+        QVERIFY(app.shown("practiceSuggestion"));
+        QCOMPARE(app.text("practiceInvitation"), QStringLiteral("Try saying"));
+        QCOMPARE(app.item(QStringLiteral("practiceSuggestion"))->y(), app.item(QStringLiteral("practiceEditor"))->y());
+
+        app.practice()->setProperty("phase", "idle");
+        QCOMPARE(app.text("practiceEditor"), QStringLiteral("Seven works."));
+        QCOMPARE(opacity(), 1.0);
+        QVERIFY(!app.shown("practiceSuggestion"));
+        QCOMPARE(app.text("practiceInvitation"), QStringLiteral("↘  Click here to start"));
+
+        app.practice()->setProperty("phase", "listening");
+        app.practice()->setProperty("phase", "processing");
+        app.practice()->setProperty("text", QString());
+        app.practice()->setProperty("ratable", false);
+        app.practice()->setProperty("phase", "settled");
+        QCOMPARE(app.text("practiceEditor"), QStringLiteral("Seven works."));
+        QCOMPARE(opacity(), 1.0);
+        QVERIFY(!app.shown("practiceSuggestion"));
+
+        app.settle(QStringLiteral("Eight works."));
+        QCOMPARE(app.text("practiceEditor"), QStringLiteral("Eight works."));
+        QCOMPARE(app.warnings, QStringList());
+    }
 };
 
 QTEST_MAIN(WelcomeTests)
