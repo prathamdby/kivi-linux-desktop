@@ -282,6 +282,7 @@ int runGui(QGuiApplication &app) {
     Backend backend;
     QObject::connect(&backend, &Backend::changed, &theme,
                      [&theme, &backend] { theme.setAppearance(backend.appearance()); });
+    backend.keepServiceRunning(KiviControl::startDaemon);
     backend.connectToDaemon();
 
     QQmlApplicationEngine engine;

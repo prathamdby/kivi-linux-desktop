@@ -6,6 +6,9 @@
 // Synchronous helpers used by the `kivi` command line modes.
 namespace KiviControl {
 
+// Starts the daemon detached without waiting for it to answer.
+bool startDaemon();
+
 // Connects to the daemon, starting it detached when it is not running.
 bool ensureDaemon(QString *error = nullptr);
 

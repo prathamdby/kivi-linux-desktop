@@ -384,6 +384,15 @@ QMap<QString, bool> translatables(const QString &folder, QStringList *problems) 
     return found;
 }
 
+QQuickWindow *loadMain(QQmlApplicationEngine &engine, Translator &translator, Theme &theme, Backend &backend) {
+    engine.rootContext()->setContextProperty(QStringLiteral("translator"), &translator);
+    engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
+    engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+    engine.load(QUrl(QStringLiteral("qrc:/Main.qml")));
+    return engine.rootObjects().isEmpty() ? nullptr
+                                          : qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
+}
+
 class ScopedEnv {
 public:
     explicit ScopedEnv(const char *name, const QByteArray &value) : m_name(name) {
@@ -402,6 +411,16 @@ private:
     QByteArray m_name;
     QByteArray m_old;
     bool m_had = false;
+};
+
+// A private, signed-out profile for a window and the service it starts.
+struct ServiceProfile {
+    QTemporaryDir dir;
+    ScopedEnv config{"KIVI_CONFIG_DIR", (dir.path() + "/config").toUtf8()};
+    ScopedEnv data{"KIVI_DATA_DIR", (dir.path() + "/data").toUtf8()};
+    ScopedEnv runtime{"KIVI_RUNTIME_DIR", (dir.path() + "/run").toUtf8()};
+    ScopedEnv socket{"KIVI_SOCKET_PATH", (dir.path() + "/run/control.sock").toUtf8()};
+    ScopedEnv secrets{"KIVI_DISABLE_SECRET_SERVICE", "1"};
 };
 
 class FakeAudioCapture : public AudioCapture {
@@ -5391,6 +5410,162 @@ private slots:
                 sawAuth = true;
         }
         QVERIFY(sawAuth);
+    }
+
+    void onlyOneServiceOwnsTheSocket() {
+        ServiceProfile profile;
+        auto first = std::make_unique<KiviDaemon>();
+        QVERIFY(first->listen());
+        // The socket probe cannot see a service that has not bound yet.
+        QVERIFY(QFile::remove(first->socketPath()));
+        KiviDaemon second;
+        QVERIFY(!second.listen());
+        first.reset();
+        QVERIFY(second.listen());
+    }
+
+    void backendWithoutStarterOnlyReconnects() {
+        ServiceProfile profile;
+        Backend backend;
+        backend.connectToDaemon();
+        QTest::qWait(1200);
+        QVERIFY(!backend.serviceFailed());
+        KiviDaemon daemon;
+        QVERIFY(daemon.listen());
+        QTRY_VERIFY_WITH_TIMEOUT(backend.connected(), 2500);
+    }
+
+    void windowRestartsDeadService() {
+        ServiceProfile profile;
+        std::unique_ptr<KiviDaemon> daemon;
+        int starts = 0;
+        Backend backend;
+        backend.keepServiceRunning(
+            [&] {
+                ++starts;
+                daemon = std::make_unique<KiviDaemon>();
+                return daemon->listen();
+            },
+            100);
+        backend.connectToDaemon();
+        QTRY_VERIFY_WITH_TIMEOUT(backend.connected(), 2000);
+        QCOMPARE(starts, 1);
+
+        daemon.reset();
+        QTRY_VERIFY_WITH_TIMEOUT(!backend.connected(), 2000);
+        QTRY_VERIFY_WITH_TIMEOUT(backend.connected(), 2000);
+        QCOMPARE(starts, 2);
+        QVERIFY(!backend.serviceFailed());
+    }
+
+    void windowBacksOffFromCrashingService() {
+        ServiceProfile profile;
+        std::unique_ptr<KiviDaemon> daemon;
+        QList<qint64> starts;
+        QElapsedTimer clock;
+        clock.start();
+        Backend backend;
+        backend.keepServiceRunning(
+            [&] {
+                starts << clock.elapsed();
+                daemon = std::make_unique<KiviDaemon>();
+                return daemon->listen();
+            },
+            100);
+        backend.connectToDaemon();
+        const auto crash = [&] {
+            if (!QTest::qWaitFor([&] { return backend.connected(); }, 4000))
+                return false;
+            daemon.reset();
+            return QTest::qWaitFor([&] { return !backend.connected(); }, 2000);
+        };
+        for (int i = 0; i < 4; ++i)
+            QVERIFY(crash());
+        QCOMPARE(starts.size(), 4);
+        QVERIFY2(starts[2] - starts[1] >= 180, qPrintable(QString::number(starts[2] - starts[1])));
+        QVERIFY2(starts[3] - starts[2] >= 380, qPrintable(QString::number(starts[3] - starts[2])));
+        QVERIFY(backend.serviceFailed());
+
+        QTRY_VERIFY_WITH_TIMEOUT(backend.connected(), 4000);
+        QTest::qWait(1700);
+        QVERIFY(crash());
+        QVERIFY(crash());
+        QTRY_COMPARE_WITH_TIMEOUT(starts.size(), 7, 4000);
+        QVERIFY2(starts[6] - starts[5] < 1200, qPrintable(QString::number(starts[6] - starts[5])));
+    }
+
+    void windowSaysServiceCannotStart() {
+        ServiceProfile profile;
+        std::unique_ptr<KiviDaemon> daemon;
+        bool startable = false;
+        Translator translator(profile.dir.path() + "/language");
+        Theme theme(profile.dir.path() + "/theme");
+        Backend backend;
+        backend.keepServiceRunning(
+            [&] {
+                if (!startable)
+                    return false;
+                daemon = std::make_unique<KiviDaemon>();
+                return daemon->listen();
+            },
+            100);
+        backend.connectToDaemon();
+        QQmlApplicationEngine engine;
+        QQuickWindow *window = loadMain(engine, translator, theme, backend);
+        QVERIFY(window);
+        QQuickItem *status = item(window->contentItem(), QStringLiteral("serviceStatus"));
+        QVERIFY(status);
+
+        QTRY_COMPARE_WITH_TIMEOUT(status->property("text").toString(),
+                                  QStringLiteral("The Kivi service could not be started. Trying again…"), 2000);
+        startable = true;
+        QTRY_VERIFY_WITH_TIMEOUT(backend.connected(), 4000);
+        QVERIFY(!backend.serviceFailed());
+        QVERIFY(!status->isVisible());
+    }
+
+    void microphoneListFailureIsShown() {
+        ServiceProfile profile;
+        const QString mode = profile.dir.path() + "/mode";
+        QVERIFY(write(mode, "down"));
+        QVERIFY(writeExecutable(profile.dir.path() + "/pactl",
+                                "#!/bin/bash\n"
+                                "case $(<'" + mode.toUtf8() + "') in\n"
+                                "down) echo 'Connection failure: Connection refused' >&2; exit 1 ;;\n"
+                                "nomic) [[ $1 == -f ]] && echo '[{\"name\":\"sink.monitor\"}]'; exit 0 ;;\n"
+                                "halfway) [[ $1 == -f ]] && echo '[]' && exit 0; exit 1 ;;\n"
+                                "mic) [[ $1 == -f ]] && echo '[{\"name\":\"usb\",\"description\":\"USB mic\"}]'; exit 0 ;;\n"
+                                "esac\n"));
+        ScopedEnv path("PATH", (profile.dir.path() + ":" + qEnvironmentVariable("PATH")).toUtf8());
+        Translator translator(profile.dir.path() + "/language");
+        Theme theme(profile.dir.path() + "/theme");
+        Backend backend;
+        QQmlApplicationEngine engine;
+        QQuickWindow *window = loadMain(engine, translator, theme, backend);
+        QVERIFY(window);
+        window->setProperty("page", 2);
+        QQuickItem *error = item(window->contentItem(), QStringLiteral("microphoneListError"));
+        QVERIFY(error);
+        QTRY_VERIFY_WITH_TIMEOUT(error->isVisible(), 2000);
+        QCOMPARE(error->property("text").toString(), QStringLiteral("Could not read the microphone list."));
+
+        QVERIFY(write(mode, "mic"));
+        backend.refreshAudioDevices();
+        QCOMPARE(backend.audioDevices().size(), 2);
+        QTRY_VERIFY_WITH_TIMEOUT(!error->isVisible(), 2000);
+
+        QVERIFY(write(mode, "down"));
+        backend.refreshAudioDevices();
+        QTRY_VERIFY_WITH_TIMEOUT(error->isVisible(), 2000);
+
+        QVERIFY(write(mode, "nomic"));
+        backend.refreshAudioDevices();
+        QCOMPARE(backend.audioDevices().size(), 1);
+        QTRY_VERIFY_WITH_TIMEOUT(!error->isVisible(), 2000);
+
+        QVERIFY(write(mode, "halfway"));
+        backend.refreshAudioDevices();
+        QVERIFY(!backend.audioDevicesFailed());
     }
 };
 

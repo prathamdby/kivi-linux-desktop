@@ -178,6 +178,11 @@ bool KiviDaemon::listen() {
     KiviPaths::ensureDir(KiviPaths::dataDir());
     KiviPaths::ensureDir(KiviPaths::runtimeDir());
 
+    m_ownerLock = std::make_unique<QLockFile>(socketPath() + QStringLiteral(".lock"));
+    m_ownerLock->setStaleLockTime(0);
+    if (!m_ownerLock->tryLock())
+        return false;
+
     // Never steal a socket from a daemon that is still answering.
     QLocalSocket probe;
     probe.connectToServer(socketPath());

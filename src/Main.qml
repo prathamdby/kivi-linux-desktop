@@ -587,7 +587,8 @@ ApplicationWindow {
                         }
                         Label {
                             Layout.fillWidth: true
-                            text: backend.connected ? qsTr("service running") : qsTr("starting service…")
+                            text: backend.connected ? qsTr("service running")
+                                  : backend.serviceFailed ? qsTr("service not running") : qsTr("starting service…")
                             color: theme.colors.sideSecondary || win.muted
                             font.pixelSize: 11
                             elide: Text.ElideRight
@@ -675,10 +676,14 @@ ApplicationWindow {
                         spacing: 24
 
                         Label {
+                            objectName: "serviceStatus"
                             visible: !backend.connected
                             Layout.fillWidth: true
-                            text: qsTr("Starting the Kivi service…")
-                            color: win.muted
+                            text: backend.serviceFailed
+                                  ? qsTr("The Kivi service could not be started. Trying again…")
+                                  : qsTr("Starting the Kivi service…")
+                            color: backend.serviceFailed ? win.danger : win.muted
+                            wrapMode: Text.Wrap
                             font.pixelSize: 15
                         }
 
@@ -2074,6 +2079,15 @@ ApplicationWindow {
                                                     }
                                                 }
                                             }
+                                        }
+                                        Label {
+                                            objectName: "microphoneListError"
+                                            visible: backend.audioDevicesFailed
+                                            Layout.fillWidth: true
+                                            text: qsTr("Could not read the microphone list.")
+                                            color: win.danger
+                                            wrapMode: Text.Wrap
+                                            font.pixelSize: 12
                                         }
                                     }
                                 }
