@@ -1,5 +1,11 @@
 <RCC>
     <qresource prefix="/">
+        <file alias="tray/TrayButton.qml">TrayButton.qml</file>
+        <file alias="tray/TrayGlyph.qml">TrayGlyph.qml</file>
+        <file alias="tray/TrayTakeRow.qml">TrayTakeRow.qml</file>
+        <file alias="tray/TrayFailedPanel.qml">TrayFailedPanel.qml</file>
+        <file alias="tray/TrayPopover.qml">TrayPopover.qml</file>
+        <file alias="tray/BoundTrayPopover.qml">BoundTrayPopover.qml</file>
         <file alias="tray/icons/kivi-16.png">../../../../share/icons/kivi-16.png</file>
         <file alias="tray/icons/kivi-24.png">../../../../share/icons/kivi-24.png</file>
         <file alias="tray/icons/kivi-32.png">../../../../share/icons/kivi-32.png</file>
