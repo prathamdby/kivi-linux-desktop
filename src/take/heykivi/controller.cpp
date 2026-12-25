@@ -113,7 +113,8 @@ void Controller::retarget(std::function<void()> then) {
         if (target.kind == TargetKind::Selection) {
             if (m_target.held)
                 m_target.held->keep(); // the user has since selected something else
-            m_view.banner = target.warning;
+            if (!target.warning.isEmpty())
+                m_view.banner = target.warning;
             m_target = std::move(target);
         }
         if (m_waiting)

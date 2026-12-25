@@ -156,13 +156,14 @@ void TargetSearch::tryLastDictation(Target target, const FieldState &field) {
         writingHere(target, field);
         return;
     }
-    if (!last->fieldId.isEmpty() && field.id != last->fieldId) {
+    const bool verified = !last->valueAfter.isEmpty();
+    const bool otherField = !last->fieldId.isEmpty() && field.id != last->fieldId;
+    if (!verified && otherField) {
         m_recent.dictations().forget(window.appId);
         refuse(target, field, Keep::CouldNotPut);
         return;
     }
-    const bool verified = !last->valueAfter.isEmpty();
-    if ((verified && value != last->valueAfter)
+    if ((verified && (otherField || value != last->valueAfter))
         || (!verified && surfaceOf(window.appId, window.title) == Surface::Canvas)) {
         m_recent.dictations().forget(window.appId);
         writingHere(target, field);

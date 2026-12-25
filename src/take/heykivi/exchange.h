@@ -6,9 +6,9 @@
 #include "take/heykivi/target.h"
 
 #include <QObject>
+#include <QTimer>
 
 #include <functional>
-#include <memory>
 #include <optional>
 
 namespace kivi::take::heykivi {
@@ -54,7 +54,7 @@ private:
     Conversation m_from;
     bool m_screenContext = false;
     std::function<void(Answered)> m_done;
-    std::unique_ptr<QObject> m_readiness;
+    QTimer m_readyDeadline;
 };
 
 // A change asked for to the text in the answer box.

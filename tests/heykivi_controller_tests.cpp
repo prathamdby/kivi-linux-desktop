@@ -444,6 +444,51 @@ private slots:
         QCOMPARE(rig.desktop.field.value, "Hello small world");
     }
 
+    void aDictationReadBackDoesNotStopWritingInAnotherField() {
+        Rig rig;
+        rig.desktop.field.set("See you at five.");
+        rig.kivi.dictationDelivered(*rig.desktop.window, "see you at five", "See you at five.");
+        QTest::qWait(10);
+        rig.desktop.field.id = "other-field";
+        rig.desktop.field.set("");
+        rig.account.envelope = authorEnvelope("new", "Bring snacks.", "insert_at_caret");
+        rig.say("ask them to bring snacks");
+        QVERIFY(rig.settled());
+        QCOMPARE(rig.account.bodies.constFirst().value("target_kind").toString(), "focused_destination");
+        QTRY_COMPARE(rig.desktop.field.value, "Bring snacks.");
+    }
+
+    void aDictationLetsGoOfWhatKiviHadSelected() {
+        Rig rig;
+        rig.desktop.field.set("See you at five.");
+        rig.kivi.dictationDelivered(*rig.desktop.window, "see you at five", "See you at five.");
+        QTest::qWait(10);
+        rig.account.envelope = clarifyEnvelope("new", "Earlier or later?");
+        rig.say("move it");
+        QVERIFY(rig.settled());
+        QCOMPARE(rig.desktop.field.selection(), "See you at five.");
+        rig.kivi.dictationHeard();
+        QTRY_COMPARE(rig.desktop.field.selection(), "");
+    }
+
+    void destroyingItMidWriteTypesNothingMore() {
+        QTemporaryDir dir;
+        FakePort desktop;
+        FakeAccountPort account;
+        desktop.focus("org.gnome.TextEditor");
+        account.envelope = authorEnvelope("new", "Hello.", "insert_at_caret");
+        auto kivi = std::make_unique<Controller>(desktop, account, dir.path() + "/conversation", QByteArray(32, 'k'),
+                                                 shortTimings());
+        kivi->keyDown();
+        QTest::qWait(10);
+        desktop.slowReads = 1;
+        kivi->instruction("say hello");
+        QTRY_COMPARE(desktop.slowReads, 0);
+        kivi.reset();
+        QTest::qWait(250);
+        QVERIFY(desktop.delivered.isEmpty());
+    }
+
     void theBoxNamesTheAppItIsAbout() {
         Rig rig;
         QCOMPARE(rig.kivi.box().value("appName").toString(), "");

@@ -38,7 +38,10 @@ QString wireName(TargetKind kind) {
 
 Exchange::Exchange(DesktopPort &desktop, AccountPort &account, const Kivi::Timings &timings, const Target &target,
                    QObject *parent)
-    : QObject(parent), m_desktop(desktop), m_account(account), m_timings(timings), m_target(target) {}
+    : QObject(parent), m_desktop(desktop), m_account(account), m_timings(timings), m_target(target) {
+    m_readyDeadline.setSingleShot(true);
+    connect(&m_readyDeadline, &QTimer::timeout, this, [this] { fail(Failure::TooSlow); });
+}
 
 void Exchange::send(const Instruction &instruction, const Conversation &from, bool screenContext,
                     std::function<void(Answered)> done) {
@@ -55,11 +58,10 @@ void Exchange::send(const Instruction &instruction, const Conversation &from, bo
 }
 
 void Exchange::checkReady() {
-    m_readiness = std::make_unique<QObject>();
-    QTimer::singleShot(m_timings.heyKivi.ready, m_readiness.get(), [this] { fail(Failure::TooSlow); });
-    m_account.get(u"ready"_s, m_readiness.get(),
+    m_readyDeadline.start(m_timings.heyKivi.ready);
+    m_account.get(u"ready"_s, this,
                   [this](bool ok, int status, const QJsonObject &json, const auto &) {
-                      m_readiness.reset(); // ends the ready deadline
+                      m_readyDeadline.stop();
                       if (!ok)
                           fail(status == 0 ? Failure::Network : Failure::Refused);
                       else if (!readySupportsHeyKivi(json))
