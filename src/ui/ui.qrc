@@ -30,5 +30,11 @@
         <file alias="i18n/en.json">i18n/en.json</file>
         <file alias="i18n/da.json">i18n/da.json</file>
         <file alias="Pill.qml">qml/Pill.qml</file>
+        <file alias="record/RecordIcon.qml">qml/record/RecordIcon.qml</file>
+        <file alias="record/RecordSpinner.qml">qml/record/RecordSpinner.qml</file>
+        <file alias="record/RecordSmallButton.qml">qml/record/RecordSmallButton.qml</file>
+        <file alias="record/RecordFixRow.qml">qml/record/RecordFixRow.qml</file>
+        <file alias="record/RecordRetrySummary.qml">qml/record/RecordRetrySummary.qml</file>
+        <file alias="record/RecordStatsCard.qml">qml/record/RecordStatsCard.qml</file>
     </qresource>
 </RCC>
