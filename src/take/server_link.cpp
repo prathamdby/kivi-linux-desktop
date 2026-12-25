@@ -150,9 +150,9 @@ void ServerLink::onReady(const ServerMessage &confirmed) {
 
 void ServerLink::onSocketError() {
     const QString why = m_socket->errorString();
-    const bool refused = why.contains("401"_L1) || why.contains("403"_L1)
-                         || why.contains("Unauthorized"_L1, Qt::CaseInsensitive)
-                         || why.contains("Forbidden"_L1, Qt::CaseInsensitive);
+    // QWebSocket keeps the HTTP status to itself, and words a 401 as a missing password.
+    const bool refused = why.contains("WWW-Authenticate"_L1) || why.contains("Host requires authentication"_L1)
+                         || why.contains("status code: 401"_L1) || why.contains("status code: 403"_L1);
     if (refused)
         emit failed(u"UNAUTHORIZED"_s,
                     {QT_TRANSLATE_NOOP("Kivi", "Your Sarvam session was rejected. Sign in again.")});
@@ -176,7 +176,10 @@ void ServerLink::onPongMissing() {
 void ServerLink::renewToken() {
     m_setup.refreshBearer(this, [this](bool ok, const QString &bearer, const QString &error) {
         if (!ok) {
-            emit failed(u"UNAUTHORIZED"_s, Message::text(error));
+            emit failed(u"UNAUTHORIZED"_s,
+                        error.isEmpty()
+                            ? Message{QT_TRANSLATE_NOOP("Kivi", "Your Sarvam session expired. Sign in again.")}
+                            : Message::text(error));
             return;
         }
         send(QJsonObject{{"type"_L1, "auth_refresh"_L1}, {"token"_L1, bearer}});
