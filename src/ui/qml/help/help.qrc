@@ -1,0 +1,19 @@
+<RCC>
+    <qresource prefix="/">
+        <file alias="help/HelpState.js">HelpState.js</file>
+        <file alias="help/HelpKeys.js">HelpKeys.js</file>
+        <file alias="help/HelpGlyph.qml">HelpGlyph.qml</file>
+        <file alias="help/HelpKeycap.qml">HelpKeycap.qml</file>
+        <file alias="help/HelpDialogChrome.qml">HelpDialogChrome.qml</file>
+        <file alias="help/HelpButton.qml">HelpButton.qml</file>
+        <file alias="help/HelpMenuRow.qml">HelpMenuRow.qml</file>
+        <file alias="help/HelpProblemBlock.qml">HelpProblemBlock.qml</file>
+        <file alias="help/HelpMenu.qml">HelpMenu.qml</file>
+        <file alias="help/HelpTokenFlow.qml">HelpTokenFlow.qml</file>
+        <file alias="help/HowToScript.js">HowToScript.js</file>
+        <file alias="help/HowToTimeline.js">HowToTimeline.js</file>
+        <file alias="help/HowToDialog.qml">HowToDialog.qml</file>
+        <file alias="help/ShortcutCatalog.js">ShortcutCatalog.js</file>
+        <file alias="help/ShortcutsSheet.qml">ShortcutsSheet.qml</file>
+    </qresource>
+</RCC>
