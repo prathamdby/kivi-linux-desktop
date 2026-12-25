@@ -14,6 +14,11 @@ QDateTime atLocal(const QDate &day, int hour, int minute) {
     return QDateTime(day, QTime(hour, minute), QTimeZone(QTimeZone::LocalTime)).toUTC();
 }
 
+QString shownWhen(const HistoryPane &pane) {
+    const QString day = pane.when.day.isEmpty() ? pane.when.dayText : pane.when.day.english();
+    return QStringLiteral("%1, %2\u202f%3").arg(day, pane.when.clock, pane.when.meridiem.english());
+}
+
 HistoryTake takeAt(int hour, int minute) {
     HistoryTake take;
     take.id = QStringLiteral("t1");
@@ -97,6 +102,7 @@ private slots:
         QVERIFY(missing.muted);
         QVERIFY(missing.replyText.isEmpty());
         QCOMPARE(missing.outcomeText.english(), QStringLiteral("Kivi couldn’t finish this one."));
+        QCOMPARE(missing.displayText, QStringLiteral("Kivi couldn’t finish this one."));
         QCOMPARE(missing.quotedAsk, QStringLiteral("“What happened?”"));
         QVERIFY(missing.originalNote.isEmpty());
         QVERIFY(!missing.downloadAvailable);
@@ -181,33 +187,47 @@ private slots:
 
     void metadataLineNamesToday() {
         const QDate today(2026, 12, 25);
-        QCOMPARE(HistoryDetail(takeAt(9, 5), today).pane().metadataLine, QStringLiteral("Today, 9:05\u202fAM"));
-        QCOMPARE(HistoryDetail(takeAt(0, 0), today).pane().metadataLine, QStringLiteral("Today, 12:00\u202fAM"));
-        QCOMPARE(HistoryDetail(takeAt(12, 0), today).pane().metadataLine, QStringLiteral("Today, 12:00\u202fPM"));
-        QCOMPARE(HistoryDetail(takeAt(23, 7), today).pane().metadataLine, QStringLiteral("Today, 11:07\u202fPM"));
+        const HistoryPane todayPane = HistoryDetail(takeAt(9, 5), today).pane();
+        QCOMPARE(todayPane.when.day.english(), QStringLiteral("Today"));
+        QVERIFY(todayPane.when.dayText.isEmpty());
+        QCOMPARE(todayPane.when.meridiem.english(), QStringLiteral("AM"));
+        QCOMPARE(shownWhen(todayPane), QStringLiteral("Today, 9:05\u202fAM"));
+        QCOMPARE(shownWhen(HistoryDetail(takeAt(0, 0), today).pane()), QStringLiteral("Today, 12:00\u202fAM"));
+        QCOMPARE(shownWhen(HistoryDetail(takeAt(12, 0), today).pane()), QStringLiteral("Today, 12:00\u202fPM"));
+        QCOMPARE(shownWhen(HistoryDetail(takeAt(23, 7), today).pane()), QStringLiteral("Today, 11:07\u202fPM"));
 
         HistoryTake yesterday = takeAt(9, 5);
         yesterday.createdAt = atLocal(today.addDays(-1), 9, 5);
-        QCOMPARE(HistoryDetail(yesterday, today).pane().metadataLine, QStringLiteral("Yesterday, 9:05\u202fAM"));
+        QCOMPARE(shownWhen(HistoryDetail(yesterday, today).pane()), QStringLiteral("Yesterday, 9:05\u202fAM"));
 
         HistoryTake weekday = takeAt(9, 5);
         weekday.createdAt = atLocal(today.addDays(-2), 9, 5);
-        QCOMPARE(HistoryDetail(weekday, today).pane().metadataLine, QStringLiteral("Wednesday, 9:05\u202fAM"));
+        const HistoryPane weekdayPane = HistoryDetail(weekday, today).pane();
+        QVERIFY(weekdayPane.when.day.isEmpty());
+        QCOMPARE(weekdayPane.when.dayText, QStringLiteral("Wednesday"));
+        QCOMPARE(shownWhen(weekdayPane), QStringLiteral("Wednesday, 9:05\u202fAM"));
 
         HistoryTake older = takeAt(9, 5);
         older.createdAt = atLocal(today.addDays(-8), 9, 5);
-        QCOMPARE(HistoryDetail(older, today).pane().metadataLine, QStringLiteral("December 17, 9:05\u202fAM"));
+        QCOMPARE(shownWhen(HistoryDetail(older, today).pane()), QStringLiteral("December 17, 9:05\u202fAM"));
 
         HistoryTake lastYear = takeAt(9, 5);
         lastYear.createdAt = atLocal(QDate(2025, 12, 25), 9, 5);
-        QCOMPARE(HistoryDetail(lastYear, today).pane().metadataLine,
+        QCOMPARE(shownWhen(HistoryDetail(lastYear, today).pane()),
                  QStringLiteral("December 25, 2025, 9:05\u202fAM"));
 
         QLocale::setDefault(QLocale(QLocale::English, QLocale::UnitedKingdom));
-        QCOMPARE(HistoryDetail(older, today).pane().metadataLine, QStringLiteral("17 December, 9:05\u202fAM"));
-        QCOMPARE(HistoryDetail(lastYear, today).pane().metadataLine,
+        QCOMPARE(shownWhen(HistoryDetail(older, today).pane()), QStringLiteral("17 December, 9:05\u202fAM"));
+        QCOMPARE(shownWhen(HistoryDetail(lastYear, today).pane()),
                  QStringLiteral("25 December 2025, 9:05\u202fAM"));
         QLocale::setDefault(QLocale(QLocale::English, QLocale::UnitedStates));
+
+        HistoryTake unnamed = takeAt(9, 5);
+        unnamed.appName.clear();
+        const HistoryPane blank = HistoryDetail(unnamed, today).pane();
+        QVERIFY(blank.appLabel.isEmpty());
+        QVERIFY(blank.letterText.isEmpty());
+        QCOMPARE(blank.unknownApp.english(), QStringLiteral("Unknown app"));
     }
 
     void failureMessageNamesWhatToDoNext() {
@@ -329,7 +349,7 @@ private slots:
         hey.conversationStatusText.reset();
         const HistoryPane missing = HistoryDetail(hey, today).pane();
         QCOMPARE(missing.outcomeText.english(), QStringLiteral("Kivi couldn’t finish this one."));
-        QVERIFY(missing.displayText.isEmpty());
+        QCOMPARE(missing.displayText, QStringLiteral("Kivi couldn’t finish this one."));
         QVERIFY(missing.quotedAsk.isEmpty());
     }
 

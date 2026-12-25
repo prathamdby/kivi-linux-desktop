@@ -11,11 +11,19 @@ namespace kivi::ui {
 
 enum class HistoryPaneState { Shown, Failed, Unfinished };
 
+struct HistoryWhen {
+    Message day;
+    QString dayText;
+    QString clock;
+    Message meridiem;
+};
+
 // Detail pane for one take. Does not filter the list or page it.
 struct HistoryPane {
     QString appLabel;
+    Message unknownApp;
     QString letterText;
-    QString metadataLine;
+    HistoryWhen when;
     bool retried = false;
     bool conversation = false;
     bool muted = false;

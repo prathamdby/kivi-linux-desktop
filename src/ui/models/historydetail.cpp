@@ -15,10 +15,6 @@ Message sentence(const char *source) {
     return Message{source, {}, {}};
 }
 
-QString sourceText(const char *source) {
-    return QString::fromUtf8(source);
-}
-
 bool heyKivi(const HistoryTake &take) {
     return take.kind == HistoryKind::HeyKivi;
 }
@@ -44,10 +40,6 @@ bool dayFirstLocale() {
 }
 
 QString dayTitle(const QDate &day, const QDate &today) {
-    if (day == today)
-        return sourceText(QT_TRANSLATE_NOOP("Kivi", "Today"));
-    if (day == today.addDays(-1))
-        return sourceText(QT_TRANSLATE_NOOP("Kivi", "Yesterday"));
     if (day >= today.addDays(-6) && day < today)
         return QLocale().dayName(day.dayOfWeek(), QLocale::LongFormat);
 
@@ -65,26 +57,35 @@ QString dayTitle(const QDate &day, const QDate &today) {
     return title;
 }
 
-QString timeLabel(const QDateTime &local) {
+HistoryWhen whenFor(const QDateTime &created, const QDate &today) {
+    const QDateTime local = created.toLocalTime();
+    HistoryWhen when;
+    const QDate day = local.date();
+    if (day == today)
+        when.day = sentence(QT_TRANSLATE_NOOP("Kivi", "Today"));
+    else if (day == today.addDays(-1))
+        when.day = sentence(QT_TRANSLATE_NOOP("Kivi", "Yesterday"));
+    else
+        when.dayText = dayTitle(day, today);
+
     int hour = local.time().hour() % 12;
     if (hour == 0)
         hour = 12;
     const QString minute = u"%1"_s.arg(local.time().minute(), 2, 10, QLatin1Char('0'));
-    const char *meridiem = local.time().hour() < 12 ? QT_TRANSLATE_NOOP("Kivi", "AM")
-                                                     : QT_TRANSLATE_NOOP("Kivi", "PM");
-    return u"%1:%2\u202f%3"_s.arg(hour).arg(minute).arg(sourceText(meridiem));
+    when.clock = u"%1:%2"_s.arg(hour).arg(minute);
+    when.meridiem = sentence(local.time().hour() < 12 ? QT_TRANSLATE_NOOP("Kivi", "AM")
+                                                      : QT_TRANSLATE_NOOP("Kivi", "PM"));
+    return when;
 }
 
-QString metadataLine(const QDateTime &created, const QDate &today) {
-    const QDateTime local = created.toLocalTime();
-    return u"%1, %2"_s.arg(dayTitle(local.date(), today), timeLabel(local));
-}
-
-QString appLabel(const HistoryTake &take) {
+void fillApp(HistoryPane &view, const HistoryTake &take) {
     const QString name = take.appName.trimmed();
-    if (!name.isEmpty())
-        return name;
-    return sourceText(QT_TRANSLATE_NOOP("Kivi", "Unknown app"));
+    if (name.isEmpty()) {
+        view.unknownApp = sentence(QT_TRANSLATE_NOOP("Kivi", "Unknown app"));
+        return;
+    }
+    view.appLabel = name;
+    view.letterText = name.left(1).toUpper();
 }
 
 QString quotedAsk(const HistoryTake &take, const QString &compared) {
@@ -108,7 +109,7 @@ Message couldNotFinishThisOne() {
 QString mutedLine(const HistoryTake &take) {
     if (take.conversationStatusText.has_value())
         return *take.conversationStatusText;
-    return sourceText(couldNotFinishThisOneSource());
+    return QString::fromUtf8(couldNotFinishThisOneSource());
 }
 
 Message stillCouldNotFinish() {
@@ -184,13 +185,13 @@ Message originalNote(const HistoryTake &take, bool hasOriginal) {
 void fillConversation(HistoryPane &view, const HistoryTake &take) {
     const QString copy = take.conversationCopyText.value_or(QString());
     if (view.muted) {
-        if (take.conversationStatusText.has_value()) {
+        const QString line = mutedLine(take);
+        if (take.conversationStatusText.has_value())
             view.outcomeText = Message::text(*take.conversationStatusText);
-            view.displayText = *take.conversationStatusText;
-        } else {
+        else
             view.outcomeText = couldNotFinishThisOne();
-        }
-        view.quotedAsk = quotedAsk(take, mutedLine(take));
+        view.displayText = line;
+        view.quotedAsk = quotedAsk(take, line);
     } else {
         view.replyText = copy;
         view.displayText = copy;
@@ -241,9 +242,8 @@ HistoryDetail::HistoryDetail(HistoryTake take, QDate today, bool showOriginal, b
 HistoryPane HistoryDetail::pane() const {
     HistoryPane view;
     const bool hey = heyKivi(m_take);
-    view.appLabel = appLabel(m_take);
-    view.letterText = view.appLabel.left(1).toUpper();
-    view.metadataLine = metadataLine(m_take.createdAt, m_today);
+    fillApp(view, m_take);
+    view.when = whenFor(m_take.createdAt, m_today);
     view.conversation = hey;
     view.retried = !hey && m_take.retried;
     view.muted = hey && !m_take.conversationCopyText.has_value();
