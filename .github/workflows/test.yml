@@ -67,7 +67,7 @@ jobs:
         run: su tester -c bin/build
 
       - name: Test
-        run: su tester -c 'KIVI_REQUIRE_SWAY=1 LANG=en_US.UTF-8 dbus-run-session -- ctest --test-dir build --output-on-failure --no-tests=error'
+        run: su tester -c 'KIVI_REQUIRE_SWAY=1 LANG=en_US.UTF-8 dbus-run-session -- ctest --test-dir build --output-on-failure --no-tests=error --parallel "$(nproc)"'
 
   release:
     name: Release checks
