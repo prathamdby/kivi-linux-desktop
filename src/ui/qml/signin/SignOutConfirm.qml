@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Window
 
 Item {
     id: confirm
@@ -13,15 +14,33 @@ Item {
     property bool busy: false
     property int armMs: 5000
     property bool armed: false
+    property Item outsideGuard: null
     signal confirmed()
 
     implicitWidth: row.implicitWidth
     implicitHeight: row.implicitHeight
 
+    function disarm() {
+        armed = false
+        armTimer.stop()
+    }
+
+    function pressIsOnButton(source, x, y) {
+        const local = signOutButton.mapFromItem(source, x, y)
+        return signOutButton.contains(local)
+    }
+
+    function installOutsideGuard() {
+        const host = Window.window
+        if (!host || outsideGuard)
+            return
+        outsideGuard = outsideCatcher.createObject(host.contentItem, {"guard": confirm})
+    }
+
     Timer {
         id: armTimer
         interval: confirm.armMs
-        onTriggered: confirm.armed = false
+        onTriggered: confirm.disarm()
     }
 
     RowLayout {
@@ -49,22 +68,27 @@ Item {
         Item { Layout.fillWidth: true }
 
         Button {
+            id: signOutButton
             objectName: "signOutButton"
             text: confirm.busy ? confirm.busyLabel : (confirm.armed ? confirm.confirmLabel : confirm.idleLabel)
             enabled: !confirm.busy
-            focusPolicy: Qt.NoFocus
             Accessible.name: text
             ToolTip.visible: hovered && confirm.armed && !confirm.busy
             ToolTip.text: qsTr("Click again to confirm")
+            onActiveFocusChanged: {
+                if (!activeFocus && confirm.armed)
+                    confirm.disarm()
+            }
             onClicked: {
                 if (confirm.busy)
                     return
                 if (!confirm.armed) {
                     confirm.armed = true
                     armTimer.restart()
+                    confirm.installOutsideGuard()
                     return
                 }
-                armTimer.stop()
+                confirm.disarm()
                 confirm.confirmed()
             }
 
@@ -86,6 +110,22 @@ Item {
                 horizontalAlignment: Text.AlignHCenter
                 verticalAlignment: Text.AlignVCenter
                 elide: Text.ElideRight
+            }
+        }
+    }
+
+    Component {
+        id: outsideCatcher
+        MouseArea {
+            id: catcher
+            property Item guard
+            anchors.fill: parent
+            z: 10000
+            enabled: guard && guard.armed
+            onPressed: function(mouse) {
+                mouse.accepted = false
+                if (guard && !guard.pressIsOnButton(catcher, mouse.x, mouse.y))
+                    guard.disarm()
             }
         }
     }

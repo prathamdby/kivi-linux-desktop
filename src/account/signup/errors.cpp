@@ -4,6 +4,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonValue>
+#include <QLocale>
 #include <QRegularExpression>
 #include <QStringList>
 
@@ -13,15 +14,19 @@ namespace Kivi::Account {
 
 namespace {
 
+QString folded(const QString &text) {
+    return QLocale::c().toLower(text);
+}
+
 bool isDuplicateResource(const QString &text) {
-    const QString lower = text.toLower();
+    const QString lower = folded(text);
     if (lower.contains(QStringLiteral("exists already")) || lower.contains(QStringLiteral("already exists")))
         return true;
     return lower.contains(QStringLiteral("insert or update")) && lower.contains(QStringLiteral("resource"));
 }
 
 bool isPasswordPolicyRejection(const QString &text) {
-    return text.toLower().contains(QStringLiteral("data breach"));
+    return folded(text).contains(QStringLiteral("data breach"));
 }
 
 bool isIdentifierSimilarityRejection(const QString &text) {

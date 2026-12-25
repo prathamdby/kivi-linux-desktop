@@ -13,12 +13,23 @@ namespace Kivi::Account {
 
 class HttpTransport::CookieJar : public QNetworkCookieJar {
 public:
-    explicit CookieJar(QObject *parent = nullptr) : QNetworkCookieJar(parent) {}
+    CookieJar(bool keep, QObject *parent = nullptr) : QNetworkCookieJar(parent), m_keep(keep) {}
     void clear() { setAllCookies({}); }
+    QList<QNetworkCookie> cookiesForUrl(const QUrl &url) const override {
+        return m_keep ? QNetworkCookieJar::cookiesForUrl(url) : QList<QNetworkCookie>();
+    }
+    bool setCookiesFromUrl(const QList<QNetworkCookie> &cookies, const QUrl &url) override {
+        return m_keep && QNetworkCookieJar::setCookiesFromUrl(cookies, url);
+    }
+    bool insertCookie(const QNetworkCookie &cookie) override { return m_keep && QNetworkCookieJar::insertCookie(cookie); }
+
+private:
+    bool m_keep;
 };
 
-HttpTransport::HttpTransport(int timeoutMs, QObject *parent) : QObject(parent), m_timeoutMs(timeoutMs) {
-    m_jar = new CookieJar(this);
+HttpTransport::HttpTransport(int timeoutMs, bool keepCookies, QObject *parent)
+    : QObject(parent), m_timeoutMs(timeoutMs), m_keepCookies(keepCookies) {
+    m_jar = new CookieJar(keepCookies, this);
     m_network.setCookieJar(m_jar);
 }
 
@@ -36,6 +47,14 @@ void HttpTransport::abortAll() {
         reply->disconnect(this);
         reply->abort();
         reply->deleteLater();
+    }
+}
+
+void HttpTransport::finishOutstanding() {
+    const QList<QNetworkReply *> replies = m_network.findChildren<QNetworkReply *>();
+    for (QNetworkReply *reply : replies) {
+        if (reply->isRunning())
+            reply->abort();
     }
 }
 
@@ -61,6 +80,10 @@ void HttpTransport::send(const QByteArray &method, const QUrl &url, const QByteA
         request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
     if (!m_userAgent.isEmpty())
         request.setRawHeader("User-Agent", m_userAgent);
+    if (!m_keepCookies) {
+        request.setAttribute(QNetworkRequest::CookieLoadControlAttribute, QNetworkRequest::Manual);
+        request.setAttribute(QNetworkRequest::CookieSaveControlAttribute, QNetworkRequest::Manual);
+    }
     QNetworkReply *reply = m_network.sendCustomRequest(request, method, body);
     auto timedOut = std::make_shared<bool>(false);
     QTimer::singleShot(m_timeoutMs, reply, [reply, timedOut] {

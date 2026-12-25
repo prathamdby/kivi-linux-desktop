@@ -19,6 +19,7 @@ Item {
     property bool forLinking: false
     property bool resetConflict: false
     property int resendSeconds: 0
+    property int entry: 0
     property bool sessionExpired: false
     property bool welcomeAvailable: false
     property string partnerHeadline: ""
@@ -61,6 +62,8 @@ Item {
     }
 
     function signInLabel() {
+        if (busy && emailCodeMode && busyWith === "sendingCode")
+            return qsTr("Working…")
         if (busy && busyWith === "creating")
             return qsTr("Creating account…")
         if (busy && busyWith === "signingIn")
@@ -72,6 +75,42 @@ Item {
         if (emailCodeMode)
             return qsTr("Send code")
         return qsTr("Sign in")
+    }
+
+    function foldAddress(value) {
+        return value.trim().toLocaleLowerCase(Qt.locale("en_US"))
+    }
+
+    function clearTypedSecrets() {
+        passwordField.text = ""
+        passwordField.revealed = false
+        newPassword.text = ""
+        newPassword.revealed = false
+        confirmPassword.text = ""
+        confirmPassword.revealed = false
+        linkingPassword.text = ""
+        linkingPassword.revealed = false
+        linkingEmailField.text = ""
+        verificationCode.clear()
+        recoveryCode.clear()
+        emailCodeBox.clear()
+    }
+
+    function applyLinkingEmail() {
+        const next = foldAddress(linkingEmail)
+        if (next !== "" && foldAddress(linkingEmailField.text) !== next)
+            linkingEmailField.text = next
+    }
+
+    function focusCode() {
+        Qt.callLater(function() {
+            if (step === "verification")
+                verificationCode.focusEntry()
+            else if (step === "recoveryCode")
+                recoveryCode.focusEntry()
+            else if (step === "emailCode")
+                emailCodeBox.focusEntry()
+        })
     }
 
     function recoveryPasswordLabel() {
@@ -145,14 +184,16 @@ Item {
             text: qsTr("← Back")
             font.pixelSize: 16
             font.family: theme.readingFont
-            focusPolicy: Qt.NoFocus
             contentItem: Text {
                 text: parent.text
                 color: theme.foreground
                 font: parent.font
             }
             background: Rectangle { color: "transparent" }
-            onClicked: screen.backRequested()
+            onClicked: {
+                screen.clearTypedSecrets()
+                screen.backRequested()
+            }
         }
 
         Flickable {
@@ -244,11 +285,17 @@ Item {
                         wrapMode: Text.Wrap
                     }
                     Button {
+                        id: googleButton
                         objectName: "googleButton"
                         width: parent.width
                         height: 52
                         enabled: !screen.busy && screen.googleState !== "opening"
-                        Accessible.name: qsTr("Continue with Google")
+                        text: screen.googleState === "opening" ? qsTr("Opening Google…") : qsTr("Continue with Google")
+                        Accessible.name: googleButton.text
+                        topInset: 0
+                        bottomInset: 0
+                        leftInset: 0
+                        rightInset: 0
                         onClicked: screen.googleRequested()
                         background: Rectangle {
                             radius: 26
@@ -268,7 +315,8 @@ Item {
                                     fillMode: Image.PreserveAspectFit
                                 }
                                 Text {
-                                    text: screen.googleState === "opening" ? qsTr("Opening Google…") : qsTr("Continue with Google")
+                                    objectName: "googleLabel"
+                                    text: googleButton.text
                                     color: theme.foreground
                                     font.pixelSize: 17
                                     font.family: theme.displayFont
@@ -356,6 +404,7 @@ Item {
                     MessageLine {}
                     PrimaryButton {
                         objectName: "signInButton"
+                        cornerRadius: 26
                         width: parent.width
                         height: 52
                         text: screen.signInLabel()
@@ -374,7 +423,6 @@ Item {
                                   : (screen.emailCodeMode ? qsTr("Use password instead") : qsTr("Create account"))
                             font.pixelSize: 13
                             font.family: theme.readingFont
-                            focusPolicy: Qt.NoFocus
                             contentItem: Text {
                                 text: parent.text
                                 color: theme.colors.inkSecondary || theme.foreground
@@ -393,7 +441,6 @@ Item {
                             text: qsTr("Forgot password")
                             font.pixelSize: 13
                             font.family: theme.readingFont
-                            focusPolicy: Qt.NoFocus
                             contentItem: Text {
                                 text: parent.text
                                 color: theme.colors.inkSecondary || theme.foreground
@@ -411,7 +458,6 @@ Item {
                         text: qsTr("Use email code")
                         font.pixelSize: 13
                         font.family: theme.readingFont
-                        focusPolicy: Qt.NoFocus
                         contentItem: Text {
                             text: parent.text
                             color: theme.colors.inkSecondary || theme.foreground
@@ -439,6 +485,7 @@ Item {
                     MessageLine {}
                     PrimaryButton {
                         objectName: "emailCodeButton"
+                        cornerRadius: 26
                         width: parent.width
                         height: 52
                         text: screen.busy && screen.busyWith === "verifying" ? qsTr("verifying…") : qsTr("Sign in")
@@ -463,6 +510,7 @@ Item {
                     MessageLine {}
                     PrimaryButton {
                         objectName: "verifyEmailButton"
+                        cornerRadius: 26
                         width: parent.width
                         height: 52
                         text: screen.busy && screen.busyWith === "verifying" ? qsTr("verifying…") : qsTr("verify email")
@@ -480,7 +528,6 @@ Item {
                             text: screen.resendLabel()
                             font.pixelSize: 13
                             font.family: theme.readingFont
-                            focusPolicy: Qt.NoFocus
                             contentItem: Text {
                                 text: parent.text
                                 color: parent.enabled ? (theme.colors.inkSecondary || theme.foreground) : (theme.colors.inkTertiary || theme.foreground)
@@ -498,14 +545,16 @@ Item {
                             text: qsTr("skip for now")
                             font.pixelSize: 13
                             font.family: theme.readingFont
-                            focusPolicy: Qt.NoFocus
                             contentItem: Text {
                                 text: parent.text
                                 color: theme.colors.inkSecondary || theme.foreground
                                 font: parent.font
                             }
                             background: Rectangle { color: "transparent" }
-                            onClicked: screen.backRequested()
+                            onClicked: {
+                                screen.clearTypedSecrets()
+                                screen.backRequested()
+                            }
                         }
                     }
                 }
@@ -527,6 +576,7 @@ Item {
                     MessageLine {}
                     PrimaryButton {
                         objectName: "verifyCodeButton"
+                        cornerRadius: 26
                         width: parent.width
                         height: 52
                         text: {
@@ -548,7 +598,6 @@ Item {
                         text: screen.resendLabel()
                         font.pixelSize: 13
                         font.family: theme.readingFont
-                        focusPolicy: Qt.NoFocus
                         contentItem: Text {
                             text: parent.text
                             color: parent.enabled ? (theme.colors.inkSecondary || theme.foreground) : (theme.colors.inkTertiary || theme.foreground)
@@ -558,7 +607,13 @@ Item {
                         background: Rectangle { color: "transparent" }
                         onClicked: screen.resendRequested()
                     }
-                    LinkButton { text: qsTr("back to sign in"); onClicked: screen.backRequested() }
+                    LinkButton {
+                        text: qsTr("back to sign in")
+                        onClicked: {
+                            screen.clearTypedSecrets()
+                            screen.backRequested()
+                        }
+                    }
                 }
 
                 Column {
@@ -597,12 +652,19 @@ Item {
                     MessageLine {}
                     PrimaryButton {
                         objectName: "setPasswordButton"
+                        cornerRadius: 26
                         width: parent.width
                         height: 52
                         text: screen.recoveryPasswordLabel()
                         onClicked: screen.newPasswordSubmitted(newPassword.text, confirmPassword.text)
                     }
-                    LinkButton { text: qsTr("back to sign in"); onClicked: screen.backRequested() }
+                    LinkButton {
+                        text: qsTr("back to sign in")
+                        onClicked: {
+                            screen.clearTypedSecrets()
+                            screen.backRequested()
+                        }
+                    }
                 }
 
                 Column {
@@ -615,7 +677,7 @@ Item {
                         width: parent.width
                         text: linkingEmailField.text.trim() === ""
                               ? qsTr("this email already has a kivi account. enter it and your password to link google — or reset the password below.")
-                              : qsTr("%1 already has a kivi account. enter its password to link google — or reset it below.").arg(linkingEmailField.text.trim().toLowerCase())
+                              : qsTr("%1 already has a kivi account. enter its password to link google — or reset it below.").arg(screen.foldAddress(linkingEmailField.text))
                         color: theme.colors.inkSecondary || theme.foreground
                         font.pixelSize: 12
                         font.family: theme.readingFont
@@ -629,7 +691,7 @@ Item {
                         accessibleName: qsTr("Email")
                         icon: "email"
                         inputHints: Qt.ImhEmailCharactersOnly | Qt.ImhNoAutoUppercase
-                        Component.onCompleted: text = screen.linkingEmail
+                        Component.onCompleted: screen.applyLinkingEmail()
                     }
                     PasswordField {
                         id: linkingPassword
@@ -641,16 +703,21 @@ Item {
                     MessageLine {}
                     PrimaryButton {
                         objectName: "linkButton"
+                        cornerRadius: 26
                         width: parent.width
                         height: 52
-                        text: screen.busy && screen.busyWith === "linking" ? qsTr("linking google…") : qsTr("link google and sign in")
+                        text: {
+                            if (screen.busy && screen.busyWith === "sendingReset")
+                                return qsTr("Sending reset email…")
+                            if (screen.busy && screen.busyWith === "linking")
+                                return qsTr("linking google…")
+                            return qsTr("link google and sign in")
+                        }
                         onClicked: screen.linkRequested(linkingEmailField.text, linkingPassword.text)
                     }
                     LinkButton {
                         objectName: "linkingForgot"
-                        text: screen.busy && screen.busyWith === "sendingReset"
-                              ? qsTr("Sending reset email…")
-                              : qsTr("forgot or create new password")
+                        text: qsTr("forgot or create new password")
                         onClicked: screen.forgotLinkingPasswordRequested(linkingEmailField.text)
                     }
                 }
@@ -658,9 +725,16 @@ Item {
         }
     }
 
-    onLinkingEmailChanged: {
-        if (linkingEmailField.text === "")
-            linkingEmailField.text = linkingEmail
+    onLinkingEmailChanged: applyLinkingEmail()
+    onStepChanged: {
+        clearTypedSecrets()
+        applyLinkingEmail()
+        focusCode()
+    }
+    onEntryChanged: {
+        clearTypedSecrets()
+        applyLinkingEmail()
+        focusCode()
     }
 
     component MessageLine: Column {
@@ -690,6 +764,12 @@ Item {
             font.family: theme.readingFont
             font.underline: true
             wrapMode: Text.Wrap
+            focusPolicy: Qt.TabFocus
+            activeFocusOnTab: true
+            Accessible.role: Accessible.Link
+            Accessible.name: text
+            Keys.onReturnPressed: screen.supportRequested(screen.supportUrl)
+            Keys.onEnterPressed: screen.supportRequested(screen.supportUrl)
             MouseArea {
                 anchors.fill: parent
                 cursorShape: Qt.PointingHandCursor
@@ -704,7 +784,6 @@ Item {
         width: parent ? parent.width : implicitWidth
         font.pixelSize: 13
         font.family: theme.readingFont
-        focusPolicy: Qt.NoFocus
         contentItem: Text {
             text: parent.text
             color: theme.colors.inkSecondary || theme.foreground

@@ -29,11 +29,13 @@ class HttpTransport : public QObject {
     Q_OBJECT
 
 public:
-    explicit HttpTransport(int timeoutMs = 60000, QObject *parent = nullptr);
+    // keepCookies is for the recovery flow only. Sign-in must not store or send any.
+    explicit HttpTransport(int timeoutMs, bool keepCookies, QObject *parent = nullptr);
 
     void setUserAgent(const QByteArray &userAgent);
     void clearCookies();
     void abortAll();
+    void finishOutstanding();
     void get(const QUrl &url, std::function<void(const HttpReply &)> callback);
     void postJson(const QUrl &url, const QJsonObject &body, std::function<void(const HttpReply &)> callback);
 
@@ -47,6 +49,7 @@ private:
     CookieJar *m_jar = nullptr;
     QByteArray m_userAgent;
     int m_timeoutMs;
+    bool m_keepCookies;
 };
 
 QUrl endpointUrl(const QUrl &base, const QString &path);

@@ -7,15 +7,21 @@ import QtQuick.Controls.Material
 Button {
     id: control
 
+    property real cornerRadius: Math.min(8, Math.max(0, theme.radius))
+
     implicitHeight: 40
     highlighted: true
     focusPolicy: Qt.NoFocus
-    Material.roundedScale: theme.radius
+    topInset: 0
+    bottomInset: 0
+    leftInset: 0
+    rightInset: 0
+    Material.roundedScale: cornerRadius
 
     background: Rectangle {
         implicitWidth: 64
         implicitHeight: 40
-        radius: Math.min(8, Math.max(0, theme.radius))
+        radius: control.cornerRadius
         color: !control.enabled
                ? (theme.colors.sideRowSelected || theme.colors.border1)
                : control.down ? Qt.darker(theme.accent, 1.15) : theme.accent

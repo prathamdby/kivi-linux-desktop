@@ -81,22 +81,23 @@ public:
     Q_INVOKABLE void editPassword(const QString &password);
     Q_INVOKABLE QString sanitizeCode(const QString &raw) const;
 
-    // Answers to the signals below.
-    Q_INVOKABLE void finishSignIn(bool ok, const QString &error = {}, const QString &orgCode = {});
+    // A bare call finishes only the still-open first Google attempt.
+    Q_INVOKABLE void finishSignIn(bool ok, const QString &error = {}, const QString &orgCode = {},
+                                  QObject *googleAttempt = nullptr);
     Q_INVOKABLE void emailCodeSent(bool ok, const QString &error = {});
-    Q_INVOKABLE void requireGoogleLinking(const QString &flowId);
+    Q_INVOKABLE void requireGoogleLinking(const QString &flowId, QObject *googleAttempt = nullptr);
 
 signals:
     void changed();
     void sessionReady(const QString &sessionToken);
-    void googleRequested();
+    void googleRequested(QObject *attempt);
     void googleCancelRequested();
     void emailCodeRequested(const QString &email);
     void emailCodeSubmitted(const QString &code);
     void signedIn();
 
 private:
-    enum class Pending { None, Password, SignUp, Verification, Linking, Google, EmailCode };
+    enum class Pending { None, Password, SignUp, Verification, Linking, Google, EmailCode, WatchingVerification };
     using Handler = std::function<void(const AuthResult &)>;
 
     void begin(const QString &busyWith, int timeoutMs);
@@ -125,6 +126,7 @@ private:
     QTimer m_googleRetry;
     QTimer m_clock;
     int m_generation = 0;
+    QObject *m_googleAttempt = nullptr;
     Pending m_pending = Pending::None;
     bool m_awaitingCaller = false;
 

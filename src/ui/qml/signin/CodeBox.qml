@@ -10,6 +10,15 @@ Item {
     implicitWidth: cells * 48 + (cells - 1) * 12
     implicitHeight: 58
 
+    function clear() {
+        text = ""
+        input.text = ""
+    }
+
+    function focusEntry() {
+        input.forceActiveFocus()
+    }
+
     function sanitize(raw) {
         let out = ""
         let count = 0
@@ -49,6 +58,7 @@ Item {
 
     TextInput {
         id: input
+        objectName: "codeInput"
         anchors.fill: parent
         color: "transparent"
         selectionColor: "transparent"

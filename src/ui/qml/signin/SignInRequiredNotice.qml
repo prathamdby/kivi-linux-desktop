@@ -51,11 +51,11 @@ Rectangle {
                 objectName: "quitKiviButton"
                 text: notice.lowercaseButtons ? qsTr("quit Kivi") : qsTr("Quit Kivi")
                 flat: true
-                focusPolicy: Qt.NoFocus
                 onClicked: notice.quit()
             }
             PrimaryButton {
                 objectName: "tryAgainButton"
+                cornerRadius: 26
                 text: notice.lowercaseButtons ? qsTr("try again") : qsTr("Try again")
                 onClicked: notice.tryAgain()
             }

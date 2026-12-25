@@ -1,6 +1,7 @@
 // Creating an account, verifying it, resetting a password and linking Google,
 // driven against a Kratos on 127.0.0.1.
 
+#include <QLocale>
 #include <QSignalSpy>
 #include <QTest>
 
@@ -624,6 +625,99 @@ private slots:
         QTRY_COMPARE(ready.size(), 2);
         flow.finishSignIn(false, {}, "IP_NOT_ALLOWED");
         QCOMPARE(flow.message(), QStringLiteral("Your organization doesn't allow Kivi on this network. Try a different network, or ask your admin."));
+    }
+
+    void opensVerificationWhenItArrivesAfterTheDeadline() {
+        FakeKratos kratos;
+        agreeable(kratos);
+        const QJsonObject error{{"id", "session_verified_address_required"},
+                                {"reason", "Email not verified"},
+                                {"details", QJsonObject{{"continue_with", showVerification("v-late")}}}};
+        kratos.on("POST", "login", 403, {{"error", error}});
+        kratos.on("GET", "self-service/verification/flows", [](const FakeKratos::Request &) {
+            return FakeKratos::Response{200, "{}", {}, true};
+        });
+        SignInFlowConfig config = configFor(kratos.base());
+        config.stepTimeoutMs = 300;
+        SignInFlow flow(config);
+        QSignalSpy ready(&flow, &SignInFlow::sessionReady);
+        flow.submit({}, kEmail, kPassword);
+        QTRY_COMPARE(flow.step(), QStringLiteral("verification"));
+        QCOMPARE(flow.sentTo(), kEmail);
+        QCOMPARE(ready.size(), 0);
+        QVERIFY(flow.message().isEmpty());
+    }
+
+    void ignoresASuccessFromACancelledGoogleAttempt() {
+        FakeKratos kratos;
+        agreeable(kratos);
+        SignInFlowConfig config = configFor(kratos.base());
+        config.googleRetryMs = 40;
+        SignInFlow flow(config);
+        QSignalSpy asked(&flow, &SignInFlow::googleRequested);
+        QSignalSpy done(&flow, &SignInFlow::signedIn);
+        flow.requestGoogle();
+        QTRY_COMPARE(flow.googleState(), QStringLiteral("stillOpen"));
+        flow.requestGoogle();
+        QCOMPARE(flow.googleState(), QStringLiteral("opening"));
+        QCOMPARE(asked.size(), 2);
+        flow.finishSignIn(true);
+        QCOMPARE(done.size(), 0);
+        QCOMPARE(flow.step(), QStringLiteral("signIn"));
+        QCOMPARE(flow.googleState(), QStringLiteral("opening"));
+        flow.requireGoogleLinking("f-7");
+        QCOMPARE(flow.step(), QStringLiteral("signIn"));
+        QCOMPARE(flow.googleState(), QStringLiteral("opening"));
+        flow.requireGoogleLinking("f-7", asked.at(1).first().value<QObject *>());
+        QTRY_COMPARE(flow.step(), QStringLiteral("linking"));
+    }
+
+    void signInDoesNotKeepCookies() {
+        FakeKratos kratos;
+        agreeable(kratos);
+        kratos.on("GET", "self-service/login/api", 200, kratosFlow(kratos.url("login")),
+                  {"Set-Cookie: sid=secret; Path=/"});
+        SignInFlow flow(configFor(kratos.base()));
+        QSignalSpy ready(&flow, &SignInFlow::sessionReady);
+        flow.submit({}, kEmail, kPassword);
+        QTRY_COMPARE(ready.size(), 1);
+        bool sawPost = false;
+        for (const FakeKratos::Request &request : std::as_const(kratos.requests)) {
+            if (request.method != "POST")
+                continue;
+            sawPost = true;
+            QVERIFY(!request.headers.contains("cookie"));
+        }
+        QVERIFY(sawPost);
+    }
+
+    void foldsErrorsAndEmailsWithoutTheLocale() {
+        struct RestoreLocale {
+            QLocale previous = QLocale();
+            ~RestoreLocale() { QLocale::setDefault(previous); }
+        } restore;
+        QLocale::setDefault(QLocale(QLocale::Turkish, QLocale::Turkey));
+        FakeKratos kratos;
+        agreeable(kratos);
+        kratos.on("POST", "registration", 400, {{"error", QJsonObject{{"reason", "EXISTS ALREADY"}}}});
+        SignInFlow flow(configFor(kratos.base()));
+        flow.toggleMode();
+        flow.submit("Asha", kEmail, kPassword);
+        settled(flow);
+        const QString existing = flow.message();
+        QJsonObject linking = kratosFlow(kratos.url("link"), "csrf-link");
+        QJsonObject ui = linking.value("ui").toObject();
+        QJsonArray nodes = ui.value("nodes").toArray();
+        nodes.append(QJsonObject{{"attributes", QJsonObject{{"name", "identifier"}, {"type", "text"}, {"value", "NICK@EXAMPLE.COM"}}}});
+        ui.insert("nodes", nodes);
+        linking.insert("ui", ui);
+        kratos.on("GET", "self-service/login/flows", 200, linking);
+        flow.requestGoogle();
+        flow.requireGoogleLinking("f-7");
+        QTRY_COMPARE(flow.step(), QStringLiteral("linking"));
+        const QString folded = flow.linkingEmail();
+        QCOMPARE(existing, QStringLiteral("you already have an account with this email — press sign in below. if it isn't verified yet, we'll email you a code."));
+        QCOMPARE(folded, QStringLiteral("nick@example.com"));
     }
 
     void goesBackToACleanSignIn() {

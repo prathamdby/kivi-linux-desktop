@@ -1,9 +1,12 @@
-#include <QSignalSpy>
+#include <QAccessible>
+#include <QLocale>
 #include <QQmlApplicationEngine>
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QQuickItem>
+#include <QQuickWindow>
+#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -86,7 +89,13 @@ private slots:
         root->setProperty("creating", false);
         root->setProperty("busy", false);
         root->setProperty("googleState", QStringLiteral("opening"));
-        QCOMPARE(item(root.data(), QStringLiteral("googleButton"))->property("text").toString(), QString());
+        auto *google = item(root.data(), QStringLiteral("googleButton"));
+        QCOMPARE(google->property("text").toString(), QStringLiteral("Opening Google\u2026"));
+        QCOMPARE(textOf(root.data(), QStringLiteral("googleLabel")), QStringLiteral("Opening Google\u2026"));
+        QAccessible::setActive(true);
+        QAccessibleInterface *googleInterface = QAccessible::queryAccessibleInterface(google);
+        QVERIFY(googleInterface);
+        QCOMPARE(googleInterface->text(QAccessible::Name), QStringLiteral("Opening Google\u2026"));
         QVERIFY(!item(root.data(), QStringLiteral("googleButton"))->isEnabled());
         root->setProperty("googleState", QStringLiteral("stillOpen"));
         QVERIFY(item(root.data(), QStringLiteral("googlePending"))->isVisible());
@@ -134,6 +143,231 @@ private slots:
         root->setProperty("lowercaseButtons", true);
         QCOMPARE(textOf(root.data(), QStringLiteral("tryAgainButton")), QStringLiteral("try again"));
         QCOMPARE(textOf(root.data(), QStringLiteral("quitKiviButton")), QStringLiteral("quit Kivi"));
+    }
+
+    void sendCodeAndLinkSubmitShowTheirBusyWords() {
+        QTemporaryDir dir;
+        Theme theme(dir.path());
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
+        QQmlComponent component(&engine, QUrl(QStringLiteral("qrc:/signin/SignInScreen.qml")));
+        QScopedPointer<QObject> root(component.create());
+        QVERIFY2(root, qPrintable(component.errorString()));
+        root->setProperty("emailCodeMode", true);
+        root->setProperty("busy", true);
+        root->setProperty("busyWith", QStringLiteral("sendingCode"));
+        QCOMPARE(textOf(root.data(), QStringLiteral("signInButton")), QStringLiteral("Working\u2026"));
+        root->setProperty("step", QStringLiteral("linking"));
+        root->setProperty("busyWith", QStringLiteral("sendingReset"));
+        QCOMPARE(textOf(root.data(), QStringLiteral("linkButton")), QStringLiteral("Sending reset email\u2026"));
+        QCOMPARE(textOf(root.data(), QStringLiteral("linkingForgot")), QStringLiteral("forgot or create new password"));
+    }
+
+    void clearsSecretsOnBackAndOnEachStep() {
+        QTemporaryDir dir;
+        Theme theme(dir.path());
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
+        QQmlComponent component(&engine, QUrl(QStringLiteral("qrc:/signin/SignInScreen.qml")));
+        QScopedPointer<QObject> root(component.create());
+        QVERIFY2(root, qPrintable(component.errorString()));
+        auto *password = item(root.data(), QStringLiteral("passwordField"));
+        password->setProperty("text", QStringLiteral("secret"));
+        password->setProperty("revealed", true);
+        QVERIFY(QMetaObject::invokeMethod(item(root.data(), QStringLiteral("backButton")), "clicked"));
+        QCOMPARE(password->property("text").toString(), QString());
+        QCOMPARE(password->property("revealed").toBool(), false);
+
+        root->setProperty("step", QStringLiteral("verification"));
+        auto *code = item(root.data(), QStringLiteral("verificationCode"));
+        auto *input = code->findChild<QQuickItem *>(QStringLiteral("codeInput"));
+        QVERIFY(input);
+        input->setProperty("text", QStringLiteral("123456"));
+        code->setProperty("text", QStringLiteral("123456"));
+        root->setProperty("step", QStringLiteral("recoveryNewPassword"));
+        QCOMPARE(code->property("text").toString(), QString());
+        QCOMPARE(input->property("text").toString(), QString());
+        auto *created = item(root.data(), QStringLiteral("newPasswordField"));
+        created->setProperty("text", QStringLiteral("Passw0rdX"));
+        created->setProperty("revealed", true);
+        item(root.data(), QStringLiteral("confirmPasswordField"))->setProperty("text", QStringLiteral("Passw0rdX"));
+        root->setProperty("step", QStringLiteral("linking"));
+        QCOMPARE(created->property("text").toString(), QString());
+        QCOMPARE(created->property("revealed").toBool(), false);
+        QCOMPARE(item(root.data(), QStringLiteral("confirmPasswordField"))->property("text").toString(), QString());
+
+        auto *linkingPassword = item(root.data(), QStringLiteral("linkingPasswordField"));
+        linkingPassword->setProperty("text", QStringLiteral("old-secret"));
+        linkingPassword->setProperty("revealed", true);
+        item(root.data(), QStringLiteral("linkingEmailField"))->setProperty("text", QStringLiteral("old@example.com"));
+        root->setProperty("entry", 2);
+        QCOMPARE(linkingPassword->property("text").toString(), QString());
+        QCOMPARE(linkingPassword->property("revealed").toBool(), false);
+        QCOMPARE(item(root.data(), QStringLiteral("linkingEmailField"))->property("text").toString(), QString());
+    }
+
+    void replacesADifferentLinkingAddressInTheInvariantFold() {
+        struct RestoreLocale {
+            QLocale previous = QLocale();
+            ~RestoreLocale() { QLocale::setDefault(previous); }
+        } restore;
+        QLocale::setDefault(QLocale(QLocale::Turkish, QLocale::Turkey));
+        QTemporaryDir dir;
+        Theme theme(dir.path());
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
+        QQmlComponent component(&engine, QUrl(QStringLiteral("qrc:/signin/SignInScreen.qml")));
+        QScopedPointer<QObject> root(component.create());
+        QVERIFY2(root, qPrintable(component.errorString()));
+        root->setProperty("step", QStringLiteral("linking"));
+        root->setProperty("linkingEmail", QStringLiteral("OLD@EXAMPLE.COM"));
+        QCOMPARE(item(root.data(), QStringLiteral("linkingEmailField"))->property("text").toString(),
+                 QStringLiteral("old@example.com"));
+        root->setProperty("linkingEmail", QStringLiteral("NICK@EXAMPLE.COM"));
+        QCOMPARE(item(root.data(), QStringLiteral("linkingEmailField"))->property("text").toString(),
+                 QStringLiteral("nick@example.com"));
+        QVERIFY(textOf(root.data(), QStringLiteral("linkingHint")).contains(QStringLiteral("nick@example.com")));
+        QVERIFY(!textOf(root.data(), QStringLiteral("linkingHint")).contains(QStringLiteral("n\u0131ck")));
+    }
+
+    void secondaryLinksAreInTheTabOrder() {
+        QTemporaryDir dir;
+        Theme theme(dir.path());
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
+        QQmlComponent component(&engine, QUrl(QStringLiteral("qrc:/signin/SignInScreen.qml")));
+        QScopedPointer<QObject> root(component.create());
+        QVERIFY2(root, qPrintable(component.errorString()));
+        const QStringList names{QStringLiteral("backButton"), QStringLiteral("createToggle"),
+                                QStringLiteral("forgotButton"), QStringLiteral("emailCodeToggle"),
+                                QStringLiteral("resendVerification"), QStringLiteral("skipForNow"),
+                                QStringLiteral("resendRecovery"), QStringLiteral("linkingForgot"),
+                                QStringLiteral("supportLink")};
+        root->setProperty("message", QStringLiteral("no"));
+        root->setProperty("supportUrl", QStringLiteral("mailto:contact@heykivi.ai"));
+        for (const QString &name : names) {
+            QQuickItem *link = item(root.data(), name);
+            QVERIFY2(link, qPrintable(name));
+            QVERIFY2(link->property("activeFocusOnTab").toBool()
+                         || link->property("focusPolicy").toInt() != int(Qt::NoFocus),
+                     qPrintable(name));
+        }
+    }
+
+    void focusesTheCodeWhenItsStepOpens() {
+        QTemporaryDir dir;
+        Theme theme(dir.path());
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
+        QQmlComponent component(&engine, QUrl(QStringLiteral("qrc:/signin/SignInScreen.qml")));
+        QScopedPointer<QObject> root(component.create());
+        QVERIFY2(root, qPrintable(component.errorString()));
+        auto *screen = qobject_cast<QQuickItem *>(root.data());
+        QVERIFY(screen);
+        QQuickWindow window;
+        window.resize(1180, 760);
+        screen->setParentItem(window.contentItem());
+        screen->setWidth(1180);
+        screen->setHeight(760);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        root->setProperty("step", QStringLiteral("verification"));
+        auto *input = item(root.data(), QStringLiteral("verificationCode"))->findChild<QQuickItem *>(QStringLiteral("codeInput"));
+        QTRY_VERIFY(input->hasActiveFocus());
+        root->setProperty("step", QStringLiteral("recoveryCode"));
+        auto *recovery = item(root.data(), QStringLiteral("recoveryCode"))->findChild<QQuickItem *>(QStringLiteral("codeInput"));
+        QTRY_VERIFY(recovery->hasActiveFocus());
+        root->setProperty("step", QStringLiteral("emailCode"));
+        auto *emailCode = item(root.data(), QStringLiteral("emailCodeBox"))->findChild<QQuickItem *>(QStringLiteral("codeInput"));
+        QTRY_VERIFY(emailCode->hasActiveFocus());
+    }
+
+    void primaryButtonsKeepTheirHeightAndRadius() {
+        QTemporaryDir dir;
+        Theme theme(dir.path());
+        theme.setAppearance(QStringLiteral("light"));
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
+        QQmlComponent component(&engine, QUrl(QStringLiteral("qrc:/signin/SignInScreen.qml")));
+        QScopedPointer<QObject> root(component.create());
+        QVERIFY2(root, qPrintable(component.errorString()));
+        const QStringList names{QStringLiteral("signInButton"), QStringLiteral("verifyEmailButton"),
+                                QStringLiteral("setPasswordButton"), QStringLiteral("googleButton")};
+        root->setProperty("step", QStringLiteral("verification"));
+        for (const QString &name : names) {
+            if (name == QLatin1String("verifyEmailButton"))
+                root->setProperty("step", QStringLiteral("verification"));
+            else if (name == QLatin1String("setPasswordButton"))
+                root->setProperty("step", QStringLiteral("recoveryNewPassword"));
+            else
+                root->setProperty("step", QStringLiteral("signIn"));
+            QQuickItem *button = item(root.data(), name);
+            QVERIFY2(button, qPrintable(name));
+            QCOMPARE(button->property("topInset").toInt(), 0);
+            QCOMPARE(button->property("bottomInset").toInt(), 0);
+            auto *fill = button->property("background").value<QQuickItem *>();
+            QVERIFY2(fill, qPrintable(name));
+            QTRY_COMPARE(fill->height(), 52.0);
+            QCOMPARE(fill->property("radius").toDouble(), 26.0);
+        }
+    }
+
+    void signOutDisarmsBeforeConfirmAndOnAnOutsidePress() {
+        QTemporaryDir dir;
+        Theme theme(dir.path());
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
+        QQmlComponent component(&engine, QUrl(QStringLiteral("qrc:/signin/SignOutConfirm.qml")));
+        QScopedPointer<QObject> root(component.create());
+        QVERIFY2(root, qPrintable(component.errorString()));
+        root->setProperty("armMs", 60000);
+        auto *screen = qobject_cast<QQuickItem *>(root.data());
+        auto *button = item(root.data(), QStringLiteral("signOutButton"));
+        QVERIFY(screen && button);
+        QQuickWindow window;
+        window.resize(640, 240);
+        screen->setParentItem(window.contentItem());
+        screen->setWidth(640);
+        screen->setHeight(80);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+        m_armedAtConfirm = true;
+        connect(root.data(), SIGNAL(confirmed()), this, SLOT(noteArmed()));
+        QVERIFY(QMetaObject::invokeMethod(button, "clicked"));
+        QCOMPARE(root->property("armed").toBool(), true);
+        QVERIFY(root->property("outsideGuard").value<QObject *>());
+        QSignalSpy confirmed(root.data(), SIGNAL(confirmed()));
+        QVERIFY(QMetaObject::invokeMethod(button, "clicked"));
+        QCOMPARE(confirmed.size(), 1);
+        QVERIFY(!m_armedAtConfirm);
+        QVERIFY(QMetaObject::invokeMethod(button, "clicked"));
+        QCOMPARE(confirmed.size(), 1);
+        QCOMPARE(root->property("armed").toBool(), true);
+
+        button->forceActiveFocus();
+        QTRY_VERIFY(button->hasActiveFocus());
+        QQuickItem sink(window.contentItem());
+        sink.setWidth(20);
+        sink.setHeight(20);
+        sink.forceActiveFocus();
+        QTRY_VERIFY(!button->hasActiveFocus());
+        QCOMPARE(root->property("armed").toBool(), false);
+
+        QVERIFY(QMetaObject::invokeMethod(button, "clicked"));
+        QCOMPARE(root->property("armed").toBool(), true);
+        QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, QPoint(4, 4));
+        QTRY_COMPARE(root->property("armed").toBool(), false);
+        disconnect(root.data(), SIGNAL(confirmed()), this, SLOT(noteArmed()));
+    }
+
+private:
+    bool m_armedAtConfirm = true;
+
+private slots:
+    void noteArmed() {
+        if (QObject *who = sender())
+            m_armedAtConfirm = who->property("armed").toBool();
     }
 };
 

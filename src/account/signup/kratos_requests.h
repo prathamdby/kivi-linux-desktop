@@ -37,6 +37,7 @@ public:
     ResponseTrace lastResponse() const { return m_lastResponse; }
 
     void cancel();
+    void finishOutstanding();
     void reset();
 
 private:

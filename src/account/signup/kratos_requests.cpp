@@ -66,7 +66,7 @@ AuthResult unusable(const HttpReply &reply, const QString &message) {
 } // namespace
 
 KratosRequests::KratosRequests(const QUrl &kratosBase, int timeoutMs, QObject *parent)
-    : QObject(parent), m_base(kratosBase), m_http(timeoutMs, this), m_recovery(timeoutMs, this) {}
+    : QObject(parent), m_base(kratosBase), m_http(timeoutMs, false, this), m_recovery(timeoutMs, true, this) {}
 
 void KratosRequests::setUserAgent(const QByteArray &userAgent) {
     m_http.setUserAgent(userAgent);
@@ -96,6 +96,11 @@ void KratosRequests::post(HttpTransport &http, const QUrl &url, const QJsonObjec
 void KratosRequests::cancel() {
     m_http.abortAll();
     m_recovery.abortAll();
+}
+
+void KratosRequests::finishOutstanding() {
+    m_http.finishOutstanding();
+    m_recovery.finishOutstanding();
 }
 
 void KratosRequests::reset() {
