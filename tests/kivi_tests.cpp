@@ -178,6 +178,15 @@ QQuickItem *item(QQuickItem *from, const QString &name) {
     return nullptr;
 }
 
+// What wtype gets to press Return alone.
+QString returnKeyArgs() {
+    QStringList args;
+    for (int placeholder = 0x2460; placeholder <= 0x247a; ++placeholder)
+        args << QStringLiteral("-p U%1").arg(placeholder, 0, 16);
+    args << QStringLiteral("-k Return -p VoidSymbol");
+    return args.join(' ');
+}
+
 class FakeJsonServer : public QObject {
 public:
     struct Request {
@@ -3025,7 +3034,7 @@ private slots:
         QVERIFY(currentState().value(QStringLiteral("outputWarning")).toString().isEmpty());
         QCOMPARE(wtypeLines().size(), 2);
         QVERIFY(wtypeLines().at(0).contains(QStringLiteral("-k v")));
-        QCOMPARE(wtypeLines().at(1), QStringLiteral("-k Return"));
+        QCOMPARE(wtypeLines().at(1), returnKeyArgs());
         QCOMPARE(readText(clipboardFile), QStringLiteral("previous"));
         response = KiviControl::requestSync(QStringLiteral("history_list"), {}, &ok, 1500);
         QVERIFY(ok);
@@ -3084,7 +3093,7 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(currentState().value(QStringLiteral("lastText")).toString(),
                                   QStringLiteral("Done"), 4000);
         QCOMPARE(wtypeLines().size(), 2);
-        QCOMPARE(wtypeLines().at(1), QStringLiteral("-k Return"));
+        QCOMPARE(wtypeLines().at(1), returnKeyArgs());
         QCOMPARE(readText(clipboardFile), QStringLiteral("previous"));
 
         response = KiviControl::requestSync(
@@ -3138,7 +3147,7 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(currentState().value(QStringLiteral("lastText")).toString(),
                                   QStringLiteral("Term2"), 4000);
         QCOMPARE(wtypeLines().size(), 2);
-        QCOMPARE(wtypeLines().at(1), QStringLiteral("-k Return"));
+        QCOMPARE(wtypeLines().at(1), returnKeyArgs());
         QVERIFY(currentState().value(QStringLiteral("outputWarning")).toString().isEmpty());
         QCOMPARE(readText(clipboardFile), QStringLiteral("previous"));
         response = KiviControl::requestSync(
@@ -3196,7 +3205,7 @@ private slots:
                                   QStringLiteral("Unknown2"), 4000);
         QCOMPARE(wtypeLines().size(), 2);
         QVERIFY(wtypeLines().at(0).contains(QStringLiteral("-k v")));
-        QCOMPARE(wtypeLines().at(1), QStringLiteral("-k Return"));
+        QCOMPARE(wtypeLines().at(1), returnKeyArgs());
         QCOMPARE(readText(clipboardFile), QStringLiteral("previous"));
         atspi.mock.setFocused(true);
 
@@ -3219,7 +3228,7 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(currentState().value(QStringLiteral("phase")).toString(),
                                   QStringLiteral("idle"), 4000);
         QCOMPARE(wtypeLines().size(), 1);
-        QCOMPARE(wtypeLines().first(), QStringLiteral("-k Return"));
+        QCOMPARE(wtypeLines().first(), returnKeyArgs());
         QCOMPARE(currentState().value(QStringLiteral("lastText")).toString(), QString());
         QCOMPARE(readText(clipboardFile), QStringLiteral("previous"));
         response = KiviControl::requestSync(QStringLiteral("history_list"), {}, &ok, 1500);
@@ -3917,7 +3926,7 @@ private slots:
         wtypeLines = readText(wtypeLog).split('\n', Qt::SkipEmptyParts);
         QCOMPARE(wtypeLines.size(), 2);
         QVERIFY(wtypeLines.at(0).contains(QStringLiteral("-k v")));
-        QCOMPARE(wtypeLines.at(1), QStringLiteral("-k Return"));
+        QCOMPARE(wtypeLines.at(1), returnKeyArgs());
 
         clearWtype();
         QVERIFY(write(clipboardFile, "previous"));
@@ -3929,7 +3938,7 @@ private slots:
         QCOMPARE(readText(clipboardFile), QStringLiteral("previous"));
         wtypeLines = readText(wtypeLog).split('\n', Qt::SkipEmptyParts);
         QCOMPARE(wtypeLines.size(), 1);
-        QCOMPARE(wtypeLines.first(), QStringLiteral("-k Return"));
+        QCOMPARE(wtypeLines.first(), returnKeyArgs());
 
         clearWtype();
         QVERIFY(write(hyprFile, R"({"address":"0xdef","class":"firefox","title":"Chat","pid":4242})"));
@@ -3994,7 +4003,7 @@ private slots:
         QCOMPARE(readText(clipboardFile), QStringLiteral("previous"));
         wtypeLines = readText(wtypeLog).split('\n', Qt::SkipEmptyParts);
         QCOMPARE(wtypeLines.size(), 2);
-        QCOMPARE(wtypeLines.at(1), QStringLiteral("-k Return"));
+        QCOMPARE(wtypeLines.at(1), returnKeyArgs());
         clearWtype();
         result = pasteToActiveApp(QString(), true, target, false, unverifiedOptions);
         QVERIFY(result.ok);
@@ -4002,7 +4011,7 @@ private slots:
         QCOMPARE(result.code, QStringLiteral("sent"));
         wtypeLines = readText(wtypeLog).split('\n', Qt::SkipEmptyParts);
         QCOMPARE(wtypeLines.size(), 1);
-        QCOMPARE(wtypeLines.first(), QStringLiteral("-k Return"));
+        QCOMPARE(wtypeLines.first(), returnKeyArgs());
         atspi.mock.setFocused(true);
 
         clearWtype();
@@ -4061,7 +4070,7 @@ private slots:
         QCOMPARE(wtypeLines.size(), 2);
         QVERIFY(wtypeLines.at(0).contains(QStringLiteral("-M shift")));
         QVERIFY(wtypeLines.at(0).contains(QStringLiteral("-k v")));
-        QCOMPARE(wtypeLines.at(1), QStringLiteral("-k Return"));
+        QCOMPARE(wtypeLines.at(1), returnKeyArgs());
         resetTarget();
         target = activeWindow();
 
