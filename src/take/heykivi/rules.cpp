@@ -1,6 +1,7 @@
 #include "take/heykivi/rules.h"
 
 #include <QCryptographicHash>
+#include <QJsonArray>
 #include <QRegularExpression>
 #include <QStringList>
 
@@ -124,6 +125,31 @@ std::optional<UndoPlan> undoPlan(const QString &before, const QString &after, co
     if (original.isEmpty() || original == inserted)
         return std::nullopt;
     return UndoPlan{int(start), int(inserted.size()), original};
+}
+
+ScreenProjection projectScreen(const QJsonObject &frozenField, const QJsonObject &read) {
+    const QString field = QStringLiteral("focused_field"), nodes = QStringLiteral("screen_nodes");
+    const QJsonObject now = read.value(field).toObject();
+    ScreenProjection projection;
+    if (!frozenField.isEmpty())
+        projection.screen.insert(field, frozenField);
+    else if (!now.isEmpty())
+        projection.screen.insert(field, now);
+
+    if (frozenField.isEmpty() || now == frozenField) {
+        if (!read.value(nodes).toArray().isEmpty())
+            projection.screen.insert(nodes, read.value(nodes));
+        return projection;
+    }
+    if (now.isEmpty())
+        return projection;
+
+    QJsonObject before = frozenField, after = now;
+    const QString was = before.take(QStringLiteral("value")).toString();
+    const QString is = after.take(QStringLiteral("value")).toString();
+    const bool onlyCut = was.isEmpty() || is.isEmpty() || (was.size() > 2000 && is == was.left(2000));
+    projection.drifted = before != after || !onlyCut;
+    return projection;
 }
 
 QString keptStatus(Keep keep) {

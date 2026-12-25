@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QCoreApplication>
+#include <QJsonObject>
 #include <QList>
 #include <QString>
 #include <optional>
@@ -26,6 +27,14 @@ struct UndoPlan {
     QString original;
 };
 std::optional<UndoPlan> undoPlan(const QString &before, const QString &after, const QString &inserted);
+
+struct ScreenProjection {
+    QJsonObject screen;
+    bool drifted = false;
+};
+// What goes with a request: the field as it was at the press, and the nodes read
+// just before sending if the field has not changed in between.
+ScreenProjection projectScreen(const QJsonObject &frozenField, const QJsonObject &read);
 
 enum class Keep { Service, Selection, Nowhere, Password, SwitchedApp, TextChanged, CouldNotPut, Unconfirmed };
 QString keptStatus(Keep keep);
