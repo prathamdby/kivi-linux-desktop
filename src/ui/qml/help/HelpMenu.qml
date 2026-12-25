@@ -73,6 +73,8 @@ Popup {
     dim: false
     focus: true
     closePolicy: Popup.CloseOnPressOutside
+    enter: null
+    exit: null
     background: Item {}
 
     onOpened: {
@@ -88,7 +90,7 @@ Popup {
         id: content
 
         implicitWidth: 272
-        implicitHeight: card.height + 12
+        implicitHeight: card.height
         focus: true
 
         Keys.onPressed: function(event) {
@@ -118,9 +120,7 @@ Popup {
         Rectangle {
             id: card
             objectName: "kshell.help"
-            x: 6
-            y: 6
-            width: 260
+            width: 272
             height: contentColumn.implicitHeight + 12
             radius: Math.min(14, theme.radius)
             color: theme.colors.surface1 || theme.background
@@ -132,7 +132,7 @@ Popup {
 
             ColumnLayout {
                 id: contentColumn
-                x: 0
+                x: 6
                 y: 6
                 width: 260
                 spacing: 0

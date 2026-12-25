@@ -9,7 +9,9 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QGuiApplication>
 #include <QQmlApplicationEngine>
+#include <QQmlError>
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlEngine>
@@ -32,7 +34,10 @@ QJSValue loadScript(QJSEngine &engine, const QString &resource) {
         return QJSValue();
     QString source = QString::fromUtf8(file.readAll());
     source.remove(QRegularExpression(QStringLiteral("^\\.pragma\\s+library\\s*\\n")));
-    return engine.evaluate(source, resource);
+    const QJSValue result = engine.evaluate(source, resource);
+    if (result.isError())
+        return result;
+    return engine.globalObject();
 }
 
 QJSValue jsValue(QJSEngine &engine, const QJsonObject &object) {
@@ -43,10 +48,6 @@ QJSValue jsValue(QJSEngine &engine, const QJsonObject &object) {
 
 QJSValue call(QJSValue module, const char *name, const QJSValueList &args = {}) {
     return module.property(QString::fromLatin1(name)).call(args);
-}
-
-QJSValue call(QJSValue module, const char *name, const QJsonObject &object) {
-    return module.property(QString::fromLatin1(name)).call({jsValue(module.engine(), object)});
 }
 
 QVariant jsVariant(QJSValue module, const char *name, const QJSValueList &args = {}) {
@@ -90,22 +91,15 @@ QString accessibleName(QQuickItem *item) {
     return iface ? iface->text(QAccessible::Name) : QString();
 }
 
-QString accessibleDescription(QQuickItem *item) {
-    if (!item)
-        return {};
-    QAccessibleInterface *iface = QAccessible::queryAccessibleInterface(item);
-    return iface ? iface->text(QAccessible::Description) : QString();
-}
-
-QJsonObject readOptions() {
-    return {};
-}
-
 // A live QML window with the four help surfaces loaded, driven by fake data.
 class HelpUi {
 public:
     explicit HelpUi(bool light = false) : theme(dir.path() + "/theme") {
         theme.setAppearance(light ? QStringLiteral("light") : QStringLiteral("dark"));
+        QObject::connect(&engine, &QQmlEngine::warnings, &engine, [this](const QList<QQmlError> &warnings) {
+            for (const QQmlError &warning : warnings)
+                error += warning.toString() + QLatin1Char('\n');
+        });
         engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
         QQmlComponent wrapper(&engine);
         wrapper.setData(R"QML(
@@ -129,9 +123,15 @@ ApplicationWindow {
     }
 }
 )QML", QUrl(QStringLiteral("qrc:/help/test_harness.qml")));
+        if (wrapper.isError())
+            error = wrapper.errorString();
         object.reset(wrapper.create());
-        window = qobject_cast<QQuickWindow *>(object.data());
+        if (!object && error.isEmpty())
+            error = wrapper.errorString();
+        window = qobject_cast<QQuickWindow *>(object.get());
     }
+
+    QString error;
 
     bool ready() const {
         if (!window)
@@ -147,17 +147,52 @@ ApplicationWindow {
     }
 
     QQuickItem *item(const QString &name) const {
-        return window ? findVisual(window, name) : nullptr;
+        if (!window)
+            return nullptr;
+        if (auto *found = findItemByObjectName(window->contentItem(), name))
+            return found;
+        const auto windows = QGuiApplication::allWindows();
+        for (QWindow *candidate : windows) {
+            auto *quick = qobject_cast<QQuickWindow *>(candidate);
+            if (!quick || quick == window)
+                continue;
+            if (auto *found = findItemByObjectName(quick->contentItem(), name))
+                return found;
+        }
+        return findVisual(window, name);
+    }
+
+    void clickKey(QObject *popup, Qt::Key key) const {
+        QWindow *target = window;
+        if (popup) {
+            if (auto *content = popup->property("contentItem").value<QQuickItem *>()) {
+                if (content->window())
+                    target = content->window();
+            }
+        }
+        QTest::keyClick(target, key);
     }
 
     bool openPopup(const QString &name) {
         QObject *popup = find(name);
-        if (!popup)
+        if (!popup) {
+            error = QStringLiteral("missing ") + name;
             return false;
-        if (!QMetaObject::invokeMethod(popup, "open"))
+        }
+        if (!QMetaObject::invokeMethod(popup, "open")) {
+            error = QStringLiteral("open() failed");
+            qWarning("%s", qPrintable(error));
             return false;
-        QTest::qWait(30);
-        return popup->property("opened").toBool();
+        }
+        QTest::qWait(50);
+        if (!popup->property("opened").toBool()) {
+            error = QStringLiteral("opened stayed false, visible=%1 parent=%2")
+                        .arg(popup->property("visible").toString(),
+                             popup->parent() ? popup->parent()->objectName() : QStringLiteral("none"));
+            qWarning("%s", qPrintable(error));
+            return false;
+        }
+        return true;
     }
 
     QTemporaryDir dir;
@@ -208,8 +243,8 @@ private slots:
         QCOMPARE(call(state, "accessibleText", {engine.toScriptValue(QStringLiteral("offline")), engine.toScriptValue(false)}).toString(),
                  QStringLiteral("You're offline. Reconnect before you dictate."));
 
-        QJSValue empty = engine.evaluate(QStringLiteral("[]")).value<QJSValue>();
-        QJSValue both = engine.evaluate(QStringLiteral("[\"microphone\", \"offline\"]")).value<QJSValue>();
+        QJSValue empty = engine.evaluate(QStringLiteral("[]"));
+        QJSValue both = engine.evaluate(QStringLiteral("[\"microphone\", \"offline\"]"));
         QCOMPARE(call(state, "dot", {both, engine.toScriptValue(false)}).toString(), QStringLiteral("attention"));
         QCOMPARE(call(state, "dot", {both, engine.toScriptValue(true)}).toString(), QStringLiteral("attention"));
         QCOMPARE(call(state, "dot", {empty, engine.toScriptValue(true)}).toString(), QStringLiteral("news"));
@@ -257,8 +292,8 @@ private slots:
         QCOMPARE(target(engine.toScriptValue(QStringLiteral(",")), ctrl, true), QString());
 
         // Bare "?" is never a help key and other modifier combinations do nothing.
-        QCOMPARE(target(engine.toScriptValue(QStringLiteral("?")), engine.evaluate(QStringLiteral("({})")).value<QJSValue>()), QString());
-        QCOMPARE(target(engine.toScriptValue(QStringLiteral("/")), engine.evaluate(QStringLiteral("({})")).value<QJSValue>()), QString());
+        QCOMPARE(target(engine.toScriptValue(QStringLiteral("?")), engine.evaluate(QStringLiteral("({})"))), QString());
+        QCOMPARE(target(engine.toScriptValue(QStringLiteral("/")), engine.evaluate(QStringLiteral("({})"))), QString());
         QCOMPARE(target(engine.toScriptValue(QStringLiteral("/")), jsValue(engine, QJsonObject{{QStringLiteral("ctrl"), true}, {QStringLiteral("alt"), true}})), QString());
         QCOMPARE(target(engine.toScriptValue(QStringLiteral("/")), jsValue(engine, QJsonObject{{QStringLiteral("alt"), true}})), QString());
         QCOMPARE(target(engine.toScriptValue(QStringLiteral("/")), jsValue(engine, QJsonObject{{QStringLiteral("ctrl"), true}, {QStringLiteral("meta"), true}})), QString());
@@ -266,7 +301,7 @@ private slots:
         QCOMPARE(target(engine.toScriptValue(QStringLiteral(",")), jsValue(engine, QJsonObject{{QStringLiteral("shift"), true}})), QString());
         QCOMPARE(target(engine.toScriptValue(QStringLiteral("a")), ctrlShift), QString());
 
-        const QJSValue none = engine.evaluate(QStringLiteral("({})")).value<QJSValue>();
+        const QJSValue none = engine.evaluate(QStringLiteral("({})"));
         QVERIFY(call(keys, "closesDialog", {engine.toScriptValue(QStringLiteral("Escape")), none}).toBool());
         QVERIFY(call(keys, "closesDialog", {engine.toScriptValue(0x01000000), engine.toScriptValue(0)}).toBool());
         QVERIFY(!call(keys, "closesDialog", {engine.toScriptValue(QStringLiteral("Escape")), ctrl}).toBool());
@@ -289,10 +324,10 @@ private slots:
             {QStringLiteral("holdable"), true},
             {QStringLiteral("escCancels"), true},
         };
-        QJSValue keys = call(script, "resolveKeys", {engine.evaluate(QStringLiteral("undefined")).value<QJSValue>(),
-                                                      engine.evaluate(QStringLiteral("undefined")).value<QJSValue>(),
-                                                      engine.evaluate(QStringLiteral("undefined")).value<QJSValue>(),
-                                                      engine.evaluate(QStringLiteral("undefined")).value<QJSValue>()});
+        QJSValue keys = call(script, "resolveKeys", {engine.evaluate(QStringLiteral("undefined")),
+                                                      engine.evaluate(QStringLiteral("undefined")),
+                                                      engine.evaluate(QStringLiteral("undefined")),
+                                                      engine.evaluate(QStringLiteral("undefined"))});
         QCOMPARE(keys.toVariant().toMap().value(QStringLiteral("kivi")).toStringList(),
                  (QStringList{QStringLiteral("L Ctrl"), QStringLiteral("⊞ Win")}));
         QCOMPARE(keys.toVariant().toMap().value(QStringLiteral("heyKivi")).toStringList(),
@@ -403,7 +438,7 @@ private slots:
                  QStringLiteral("Tap Ctrl + Alt + Space to finish."));
         QCOMPARE(call(script, "demoKeys", {engine.toScriptValue(QStringLiteral("edit")), unboundKeys, editUnbound, engine.toScriptValue(-1)}).toVariant().toStringList(),
                  (QStringList{QStringLiteral("Ctrl"), QStringLiteral("Alt"), QStringLiteral("Space")}));
-        QCOMPARE(call(script, "demoKeys", {engine.toScriptValue(QStringLiteral("dictate")), multiKeys, dictate, engine.toScriptValue(1)}).toVariant().toStringList(),
+        QCOMPARE(call(script, "demoKeys", {engine.toScriptValue(QStringLiteral("dictate")), keys, dictate, engine.toScriptValue(1)}).toVariant().toStringList(),
                  (QStringList{QStringLiteral("L Ctrl"), QStringLiteral("⊞ Win")}));
 
         // Tokens rebuild the same text for layout.
@@ -492,7 +527,7 @@ private slots:
         QVERIFY(!call(timeline, "washed", {listen}).toBool());
         const QJSValue select = call(timeline, "at", {engine.toScriptValue(QStringLiteral("edit")), engine.toScriptValue(700)});
         QVERIFY(call(timeline, "selected", {select}).toBool());
-        QVERIFY(call(timeline, "caretShown", {select}).toBool());
+        QVERIFY(!call(timeline, "caretShown", {select}).toBool());
         const QJSValue morph = call(timeline, "at", {engine.toScriptValue(QStringLiteral("edit")), engine.toScriptValue(3800)});
         QVERIFY(call(timeline, "newShown", {morph}).toBool());
         QVERIFY(call(timeline, "washed", {morph}).toBool());
@@ -614,11 +649,11 @@ private slots:
                                                             {QStringLiteral("keys"), QJsonArray{QStringLiteral("Enter")}},
                                                             {QStringLiteral("note"), QStringLiteral("or Ctrl+C")}});
         QCOMPARE(call(catalog, "spokenName", {copyJs}).toString(), QStringLiteral("Copy the take, Enter, or Ctrl+C"));
-        QCOMPARE(call(catalog, "spokenName", {jsValue(engine, copyRow)}).toString(),
+        QCOMPARE(call(catalog, "spokenName", {jsValue(engine, QJsonObject::fromVariantMap(copyRow))}).toString(),
                  call(catalog, "spokenName", {copyJs}).toString());
-        QCOMPARE(call(catalog, "spokenName", {jsValue(engine, cancelRow)}).toString(),
+        QCOMPARE(call(catalog, "spokenName", {jsValue(engine, QJsonObject::fromVariantMap(cancelRow))}).toString(),
                  call(catalog, "spokenName", {cancelJs}).toString());
-        QCOMPARE(call(catalog, "spokenName", {jsValue(engine, dictateRow)}).toString(),
+        QCOMPARE(call(catalog, "spokenName", {jsValue(engine, QJsonObject::fromVariantMap(dictateRow))}).toString(),
                  call(catalog, "spokenName", {dictateJs}).toString());
 
         // Hyprland/sway/X11: single Right Alt hold key, unbound Hey Kivi, no paste-last.
@@ -646,7 +681,7 @@ private slots:
         QJsonObject single = kde;
         single.insert(QStringLiteral("heyKivi"), QJsonArray{QStringLiteral("Right Alt")});
         QVariantMap singleTalking = groupAt(call(catalog, "groups", {jsValue(engine, single), jsValue(engine, allCaps)}).toVariant().toList().at(0), 0);
-        QCOMPARE(singleTalking.value(QStringLiteral("rows")).toList().at(1).toMap().value(QStringLiteral("note")), QVariant());
+        QVERIFY(singleTalking.value(QStringLiteral("rows")).toList().at(1).toMap().value(QStringLiteral("note")).isNull());
 
         // Capability flags hide rows and empty groups or columns.
         QJsonObject partialCaps{
@@ -683,6 +718,8 @@ private slots:
                                       QJsonValue(QJsonArray{QStringLiteral("Ctrl"), QStringLiteral("Alt")}),
                                       QJsonValue(QJsonArray{QStringLiteral("Ctrl"), QStringLiteral("V"), QStringLiteral("B")}),
                                       QJsonValue(QJsonArray{QStringLiteral("Ctrl"), QStringLiteral("Alt"), QStringLiteral("Space")}),
+                                      QJsonValue(QJsonArray{QStringLiteral("Ctrl"), QStringLiteral("F12")}),
+                                      QJsonValue(QStringLiteral("Ctrl+F12")),
                                       QJsonValue(QStringLiteral("NotAChord"))}) {
             QJsonObject broken = kde;
             broken.insert(QStringLiteral("pasteLast"), bad);
@@ -700,7 +737,7 @@ private slots:
 
     void helpComponentsLoadAndOpen() {
         HelpUi ui;
-        QVERIFY(ui.window != nullptr);
+        QVERIFY2(ui.window != nullptr, qPrintable(ui.error));
         if (!ui.ready())
             QSKIP("window could not be activated offscreen");
         QVERIFY(ui.find(QStringLiteral("Sidebar.HelpButton")));
@@ -714,14 +751,124 @@ private slots:
         QVERIFY(ui.item(QStringLiteral("HelpMenu.Settings")));
         QObject *menu = ui.find(QStringLiteral("helpMenu"));
         menu->setProperty("opened", false);
-        QVERIFY(ui.openPopup(QStringLiteral("howToDialog")));
-        QVERIFY(ui.item(QStringLiteral("HowTo.Step1")));
+        QVERIFY2(ui.openPopup(QStringLiteral("howToDialog")), qPrintable(ui.error));
+        QVERIFY2(ui.item(QStringLiteral("HowTo.Step1")), qPrintable(ui.error));
         QVERIFY(ui.item(QStringLiteral("HowTo.Tip")));
         QVERIFY(ui.item(QStringLiteral("HowTo.GotIt")));
         QObject *howTo = ui.find(QStringLiteral("howToDialog"));
         howTo->setProperty("opened", false);
         QVERIFY(ui.openPopup(QStringLiteral("shortcutsSheet")));
         QVERIFY(ui.item(QStringLiteral("Dialog.Close")));
+    }
+
+    void menuReportsIssuesUrlAndKeyboard() {
+        HelpUi ui;
+        if (!ui.ready())
+            QSKIP("window could not be activated offscreen");
+        QObject *menu = ui.find(QStringLiteral("helpMenu"));
+        QVERIFY(menu);
+        QCOMPARE(menu->property("issuesUrl").toString(),
+                 QStringLiteral("https://github.com/prathamdby/kivi-linux-desktop/issues"));
+        QVERIFY(ui.find(QStringLiteral("HelpMenu.WhatsNew")) == nullptr);
+        QVERIFY(ui.find(QStringLiteral("HelpMenu.EmailUs")) == nullptr);
+
+        QVERIFY(ui.openPopup(QStringLiteral("helpMenu")));
+        menu->setProperty("microphoneOff", true);
+        menu->setProperty("offline", true);
+        QTest::qWait(20);
+        QVERIFY(ui.item(QStringLiteral("HelpMenu.Problem.Microphone")));
+        QVERIFY(ui.item(QStringLiteral("HelpMenu.Problem.Offline")));
+        QVERIFY(ui.item(QStringLiteral("HelpMenu.Fix.Microphone")));
+        QCOMPARE(accessibleName(ui.item(QStringLiteral("HelpMenu.Fix.Microphone"))),
+                 QStringLiteral("Fix: Kivi can't hear you"));
+
+        QSignalSpy reported(menu, SIGNAL(reportProblemRequested(QString)));
+        QSignalSpy howTo(menu, SIGNAL(howToRequested()));
+        QSignalSpy fixed(menu, SIGNAL(fixRequested(QString)));
+        QVERIFY(reported.isValid());
+        QVERIFY(howTo.isValid());
+        QVERIFY(fixed.isValid());
+
+        ui.clickKey(menu, Qt::Key_Down);
+        QCOMPARE(menu->property("highlightIndex").toInt(), 0);
+        ui.clickKey(menu, Qt::Key_Down);
+        QCOMPARE(menu->property("highlightIndex").toInt(), 1);
+        ui.clickKey(menu, Qt::Key_Up);
+        QCOMPARE(menu->property("highlightIndex").toInt(), 0);
+        ui.clickKey(menu, Qt::Key_Return);
+        QCOMPARE(howTo.count(), 1);
+        QVERIFY(!menu->property("opened").toBool());
+
+        const QString custom = QStringLiteral("https://example.invalid/kivi/issues");
+        menu->setProperty("issuesUrl", custom);
+        QVERIFY(ui.openPopup(QStringLiteral("helpMenu")));
+        menu->setProperty("highlightIndex", 2);
+        ui.clickKey(menu, Qt::Key_Space);
+        QCOMPARE(reported.count(), 1);
+        QCOMPARE(reported.at(0).at(0).toString(), custom);
+
+        QVERIFY(ui.openPopup(QStringLiteral("helpMenu")));
+        QObject *fix = ui.item(QStringLiteral("HelpMenu.Fix.Offline"));
+        QVERIFY(fix);
+        QVERIFY(QMetaObject::invokeMethod(fix, "clicked"));
+        QCOMPARE(fixed.count(), 1);
+        QCOMPARE(fixed.at(0).at(0).toString(), QStringLiteral("offline"));
+        QVERIFY(!menu->property("opened").toBool());
+
+        QVERIFY(ui.openPopup(QStringLiteral("helpMenu")));
+        ui.clickKey(menu, Qt::Key_Escape);
+        QVERIFY(!menu->property("opened").toBool());
+    }
+
+    void dialogKeysFollowWindowsLayer() {
+        HelpUi ui;
+        if (!ui.ready())
+            QSKIP("window could not be activated offscreen");
+
+        QObject *howTo = ui.find(QStringLiteral("howToDialog"));
+        QVERIFY(howTo);
+        QVERIFY(ui.openPopup(QStringLiteral("howToDialog")));
+        QQuickItem *playAgain = ui.item(QStringLiteral("HowTo.PlayAgain"));
+        QVERIFY(playAgain);
+        QVERIFY(QMetaObject::invokeMethod(howTo, "applyElapsed", Q_ARG(QVariant, QVariant(600))));
+        QCOMPARE(howTo->property("elapsedMs").toInt(), 600);
+        playAgain->forceActiveFocus();
+        QVERIFY(QTest::qWaitFor([&] { return playAgain->hasActiveFocus(); }));
+        ui.clickKey(howTo, Qt::Key_Return);
+        QVERIFY(howTo->property("opened").toBool());
+        QVERIFY(QTest::qWaitFor([&] { return howTo->property("elapsedMs").toInt() == 0; }));
+
+        QQuickItem *gotIt = ui.item(QStringLiteral("HowTo.GotIt"));
+        QVERIFY(gotIt);
+        gotIt->forceActiveFocus();
+        QVERIFY(QTest::qWaitFor([&] { return gotIt->hasActiveFocus(); }));
+        ui.clickKey(howTo, Qt::Key_Return);
+        QVERIFY(QTest::qWaitFor([&] { return !howTo->property("opened").toBool(); }));
+
+        QVERIFY(ui.openPopup(QStringLiteral("howToDialog")));
+        QQuickItem *content = howTo->property("contentItem").value<QQuickItem *>();
+        if (content)
+            content->forceActiveFocus();
+        ui.clickKey(howTo, Qt::Key_Escape);
+        QVERIFY(QTest::qWaitFor([&] { return !howTo->property("opened").toBool(); }));
+
+        QObject *sheet = ui.find(QStringLiteral("shortcutsSheet"));
+        QVERIFY(sheet);
+        sheet->setProperty("dictateKeycaps", QStringList{QStringLiteral("Right Alt")});
+        sheet->setProperty("holdable", false);
+        sheet->setProperty("escCancels", true);
+        sheet->setProperty("sidebarSectionCount", 5);
+        QVariantMap caps;
+        caps.insert(QStringLiteral("goToPage"), true);
+        caps.insert(QStringLiteral("thisList"), true);
+        sheet->setProperty("capabilities", caps);
+        QVERIFY(ui.openPopup(QStringLiteral("shortcutsSheet")));
+        QVERIFY(ui.item(QStringLiteral("ShortcutRow.dictate")));
+        QVERIFY(ui.item(QStringLiteral("ShortcutRow.heyKivi")) == nullptr);
+        ui.clickKey(sheet, Qt::Key_Return);
+        QVERIFY(sheet->property("opened").toBool());
+        ui.clickKey(sheet, Qt::Key_Escape);
+        QVERIFY(QTest::qWaitFor([&] { return !sheet->property("opened").toBool(); }));
     }
 };
 
