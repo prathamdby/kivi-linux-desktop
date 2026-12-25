@@ -60,12 +60,12 @@ public:
         selections.post(context, [this, done] { done(selected); });
     }
     void screenContext(const std::optional<FocusedWindow> &, int budgetMs, QObject *context,
-                       std::function<void(ScreenContext)> done) override {
+                       std::function<void(Kivi::ScreenContext)> done) override {
         screenBudgetMs = budgetMs;
         screens.post(context, [this, done] { done(screen); });
     }
     void sensitivity(const std::optional<FocusedWindow> &, int, QObject *context,
-                     std::function<void(SensitiveFocus)> done) override {
+                     std::function<void(Kivi::SensitiveFocus)> done) override {
         focuses.post(context, [this, done] { done(focus); });
     }
     void deliver(const Delivery &delivery, std::function<void(DeliveryResult)> done) override {
@@ -78,15 +78,15 @@ public:
     }
     void copy(const QString &, std::function<void(bool)> done) override { done(true); }
     bool wroteToClipboard(const QString &) const override { return false; }
-    void watchClipboard(bool) override {}
+    void watchClipboard(bool, QObject *, std::function<void(QString, Message)>) override {}
     bool isTerminal(const FocusedWindow &window) const override { return window.appId == QLatin1String("kitty"); }
     bool isSensitive(const FocusedWindow &window) const override { return window.appId == QLatin1String("keepassxc"); }
     bool isKivi(const FocusedWindow &window) const override { return window.appId == QLatin1String("kivi"); }
 
     std::optional<FocusedWindow> window = FocusedWindow{"firefox", "Chat", "0xabc", 4242};
     Selection selected{false, "selected words"};
-    ScreenContext screen;
-    SensitiveFocus focus = SensitiveFocus::Clear;
+    Kivi::ScreenContext screen;
+    Kivi::SensitiveFocus focus = Kivi::SensitiveFocus::Clear;
     DeliveryResult pasteResult{true, true, {}};
     QList<Delivery> deliveries;
     int selectionReads = 0;
@@ -106,18 +106,21 @@ public:
     struct ApiAnswer {
         bool ok = true;
         QJsonObject json;
-        Message error;
+        QString error;
     };
 
     std::optional<AccountScope> scope() const override { return current; }
     void bearer(QObject *context, BearerCallback done) override {
         ++bearerRequests;
-        const Message refusal = bearerError;
+        const QString refusal = bearerError;
         bearers.post(context, [done, refusal] { done(refusal.isEmpty(), "org-jwt", refusal); });
     }
     void refreshBearer(QObject *context, BearerCallback done) override {
         ++refreshes;
         bearers.post(context, [done] { done(true, "fresh-jwt", {}); });
+    }
+    void get(const QString &, QObject *context, ApiCallback done) override {
+        api.post(context, [done] { done(false, 0, {}, "not faked"); });
     }
     void post(const QString &path, const QJsonObject &body, QObject *context, ApiCallback done) override {
         posts.append({path, body});
@@ -134,7 +137,7 @@ public:
     }
 
     std::optional<AccountScope> current = AccountScope{"user-1", "org-1", "workspace-1"};
-    Message bearerError;
+    QString bearerError;
     QHash<QString, ApiAnswer> answers;
     QList<Post> posts;
     int bearerRequests = 0;
@@ -165,7 +168,7 @@ public:
     QString takeId() const override { return id; }
     void start() override { started = true; }
     void stopCapture() override { captureStopped = true; }
-    void finish(const ScreenContext &context) override {
+    void finish(const Kivi::ScreenContext &context) override {
         finished = true;
         screen = context;
     }
@@ -183,13 +186,13 @@ public:
     }
     void fail(const QString &code, const QString &message) {
         ended = true;
-        emit failed({code, Message::fromServer(message)});
+        emit failed({code, Message::text(message)});
     }
 
     const kivi::take::SessionConfig config;
     QString id;
     QByteArray recorded = QByteArray(640, 'a');
-    ScreenContext screen;
+    Kivi::ScreenContext screen;
     bool started = false;
     bool captureStopped = false;
     bool finished = false;

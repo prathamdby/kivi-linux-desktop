@@ -28,7 +28,7 @@ public:
     QString takeId() const override { return idText(m_takeId); }
     void start() override;
     void stopCapture() override;
-    void finish(const ScreenContext &screen) override;
+    void finish(const Kivi::ScreenContext &screen) override;
     void cancel(const QString &reason) override;
     QByteArray pcm() const override { return m_audio.pcm(); }
     qint64 elapsedMs() const override { return m_clock.isValid() ? m_clock.elapsed() : 0; }
@@ -66,7 +66,7 @@ private:
     QString m_traceId;
     QString m_traceparent;
     TakeAudio m_audio;
-    ScreenContext m_screen;
+    Kivi::ScreenContext m_screen;
     QString m_partial;
     quint32 m_generation = 0;
     int m_reconnects = 0;

@@ -204,7 +204,7 @@ QJsonObject contextMessage(const ContextInfo &info) {
 }
 
 QJsonObject endOfSpeechMessage(const QString &traceId, const QString &stylePreset, const QString &languageHint,
-                               const QJsonObject &audioManifest, const ScreenContext &screen) {
+                               const QJsonObject &audioManifest, const Kivi::ScreenContext &screen) {
     QJsonObject message = screenContextJson(screen);
     message.insert("type"_L1, "end_of_speech"_L1);
     message.insert("evidence_capture_enabled"_L1, false);

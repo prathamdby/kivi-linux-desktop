@@ -1,6 +1,6 @@
 #pragma once
 
-#include "core/message.h"
+#include "core/types.h"
 
 #include <QString>
 
@@ -45,12 +45,6 @@ struct VoiceSendDecision {
     bool terminalWithheld = false;
     QString text;
 };
-
-// Trims, collapses whitespace, and strips surrounding punctuation.
-QString normalizeVoiceSendTrigger(const QString &value);
-
-// 1 to 64 code points with at least one letter or number.
-bool isValidVoiceSendTrigger(const QString &value);
 
 // Matches the phrase as whole words at the end of the text, ignoring case and
 // trailing punctuation.

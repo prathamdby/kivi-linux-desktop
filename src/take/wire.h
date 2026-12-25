@@ -1,6 +1,6 @@
 #pragma once
 
-#include "core/screen_context.h"
+#include "core/screen.h"
 
 #include <QByteArray>
 #include <QCryptographicHash>
@@ -18,12 +18,6 @@ inline constexpr int kSampleRate = 16000;
 inline constexpr int kFrameBytes = 640; // 20 ms of 16 kHz mono PCM16
 inline constexpr int kMaxFramesPerPacket = 256;
 inline constexpr char kAudioProtocol[] = "addressed_pcm_v1";
-// The shipped Windows client identifies itself with these values. The hosted
-// service is built for that client, so the Linux client presents the same
-// identity until Sarvam offers a documented desktop protocol.
-inline constexpr char kClientPlatform[] = "windows";
-inline constexpr char kClientVersion[] = "1.9.9";
-inline constexpr char kClientBuild[] = "f3b93a688b94";
 
 QString idText(const QUuid &id);
 QString randomHex(int bytes);
@@ -82,7 +76,7 @@ struct ContextInfo {
 
 QJsonObject contextMessage(const ContextInfo &info);
 QJsonObject endOfSpeechMessage(const QString &traceId, const QString &stylePreset, const QString &languageHint,
-                               const QJsonObject &audioManifest, const ScreenContext &screen);
+                               const QJsonObject &audioManifest, const Kivi::ScreenContext &screen);
 
 struct ServerMessage {
     enum class Kind {

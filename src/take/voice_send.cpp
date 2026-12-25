@@ -1,24 +1,13 @@
 #include "take/voice_send.h"
 
+#include "core/trigger.h"
 #include "store/settings.h"
-
-#include <algorithm>
 
 using namespace Qt::StringLiterals;
 
 namespace kivi::take {
 
 namespace {
-
-constexpr int kTriggerMaxCodePoints = 64;
-
-QString withoutPunctuation(QStringView text) {
-    while (!text.isEmpty() && text.front().isPunct())
-        text = text.sliced(1);
-    while (!text.isEmpty() && text.back().isPunct())
-        text.chop(1);
-    return text.toString();
-}
 
 QStringView withoutTrailingNoise(QStringView text) {
     while (!text.isEmpty() && (text.back().isSpace() || text.back().isPunct()))
@@ -38,18 +27,8 @@ QString folded(QStringView text) {
 
 } // namespace
 
-QString normalizeVoiceSendTrigger(const QString &value) {
-    return withoutPunctuation(value.simplified());
-}
-
-bool isValidVoiceSendTrigger(const QString &value) {
-    const QString trigger = normalizeVoiceSendTrigger(value);
-    return trigger.toUcs4().size() <= kTriggerMaxCodePoints
-           && std::any_of(trigger.begin(), trigger.end(), [](QChar c) { return c.isLetterOrNumber(); });
-}
-
 VoiceSendMatch stripVoiceSendTrigger(const QString &text, const QString &trigger) {
-    const QString phrase = folded(normalizeVoiceSendTrigger(trigger));
+    const QString phrase = folded(Kivi::normalizeVoiceSendTrigger(trigger));
     if (phrase.isEmpty())
         return {};
     const QStringView spoken = withoutTrailingNoise(text);
@@ -90,14 +69,14 @@ Message voiceSendWarning(const VoiceSendDecision &decision, const QString &forma
         return {};
     if (decision.terminalWithheld) {
         return decision.text.isEmpty()
-                   ? Message{QT_TRANSLATE_NOOP("take", "The trigger left no text to paste, and Kivi didn't press Enter in a terminal.")}
-                   : Message{QT_TRANSLATE_NOOP("take", "Kivi pasted the text without pressing Enter in a terminal. Turn on Enter in terminals in Settings to allow it.")};
+                   ? Message{QT_TRANSLATE_NOOP("Kivi", "The trigger left no text to paste, and Kivi didn't press Enter in a terminal.")}
+                   : Message{QT_TRANSLATE_NOOP("Kivi", "Kivi pasted the text without pressing Enter in a terminal. Turn on Enter in terminals in Settings to allow it.")};
     }
     if (decision.emptyNoEnter)
-        return Message{QT_TRANSLATE_NOOP("take", "Voice send is set not to press Enter, and the trigger left no text to paste.")};
+        return Message{QT_TRANSLATE_NOOP("Kivi", "Voice send is set not to press Enter, and the trigger left no text to paste.")};
     if (formatted.trimmed().isEmpty())
-        return Message{QT_TRANSLATE_NOOP("take", "Kivi stopped on the send word, but the final text was empty. Nothing was sent.")};
-    return Message{QT_TRANSLATE_NOOP("take", "Kivi stopped on the send word, but the final transcript did not end with it. Nothing was sent.")};
+        return Message{QT_TRANSLATE_NOOP("Kivi", "Kivi stopped on the send word, but the final text was empty. Nothing was sent.")};
+    return Message{QT_TRANSLATE_NOOP("Kivi", "Kivi stopped on the send word, but the final transcript did not end with it. Nothing was sent.")};
 }
 
 VoiceSend::VoiceSend(const Settings &settings, const VoiceSendTarget &target)
@@ -105,8 +84,8 @@ VoiceSend::VoiceSend(const Settings &settings, const VoiceSendTarget &target)
                  settings.voiceSendAutoStop,     settings.voiceSendPressEnter,
                  settings.voiceSendAllowTerminals, settings.voiceSendAllowUnverifiedFocus},
       m_target(target) {
-    if (isValidVoiceSendTrigger(settings.voiceSendTrigger))
-        m_trigger = normalizeVoiceSendTrigger(settings.voiceSendTrigger);
+    if (Kivi::isValidVoiceSendTrigger(settings.voiceSendTrigger))
+        m_trigger = Kivi::normalizeVoiceSendTrigger(settings.voiceSendTrigger);
     const bool possible = !m_trigger.isEmpty() && voiceSendEligible(m_settings, m_target);
     m_needsFocusCheck = possible && !m_target.terminal;
     m_eligible = possible && m_target.terminal;

@@ -1,5 +1,7 @@
 #include "take/server_link.h"
 
+#include "core/client.h"
+
 #include <QJsonDocument>
 #include <QNetworkRequest>
 #include <QTimeZone>
@@ -13,7 +15,7 @@ ServerLink::ServerLink(Setup setup, const Kivi::Timings &timings, QObject *paren
       m_socket(new QWebSocket(QString(), QWebSocketProtocol::VersionLatest, this)) {
     connect(m_socket, &QWebSocket::connected, this, [this] {
         m_handshakeExpired = [this] {
-            emit lost(u"ACK_TIMEOUT"_s, {QT_TRANSLATE_NOOP("take", "Kivi did not acknowledge the connection.")});
+            emit lost(u"ACK_TIMEOUT"_s, {QT_TRANSLATE_NOOP("Kivi", "Kivi did not acknowledge the connection.")});
         };
         m_handshakeTimer.start(m_timings.dictation.ack);
     });
@@ -21,8 +23,8 @@ ServerLink::ServerLink(Setup setup, const Kivi::Timings &timings, QObject *paren
     connect(m_socket, &QWebSocket::errorOccurred, this, &ServerLink::onSocketError);
     connect(m_socket, &QWebSocket::disconnected, this, [this] {
         const QString why = m_socket->errorString();
-        emit lost(u"CLOSED"_s, why.isEmpty() ? Message{QT_TRANSLATE_NOOP("take", "Kivi closed the connection.")}
-                                             : Message::fromServer(why));
+        emit lost(u"CLOSED"_s, why.isEmpty() ? Message{QT_TRANSLATE_NOOP("Kivi", "Kivi closed the connection.")}
+                                             : Message::text(why));
     });
 
     m_handshakeTimer.setSingleShot(true);
@@ -36,7 +38,7 @@ ServerLink::ServerLink(Setup setup, const Kivi::Timings &timings, QObject *paren
     m_renewAckTimer.setSingleShot(true);
     connect(&m_renewAckTimer, &QTimer::timeout, this, [this] {
         emit failed(u"AUTH_REFRESH_TIMEOUT"_s,
-                    {QT_TRANSLATE_NOOP("take", "Kivi did not confirm your session refresh. Sign in again.")});
+                    {QT_TRANSLATE_NOOP("Kivi", "Kivi did not confirm your session refresh. Sign in again.")});
     });
 }
 
@@ -48,13 +50,13 @@ ServerLink::~ServerLink() {
 void ServerLink::open() {
     QNetworkRequest request(m_setup.url);
     request.setRawHeader("Authorization", "Bearer " + m_setup.bearer.toUtf8());
-    request.setRawHeader("X-Client-Platform", kClientPlatform);
-    request.setRawHeader("X-Client-Version", kClientVersion);
-    request.setRawHeader("X-Client-Build", kClientBuild);
+    request.setRawHeader("X-Client-Platform", Kivi::kClientPlatform);
+    request.setRawHeader("X-Client-Version", Kivi::kClientVersion);
+    request.setRawHeader("X-Client-Build", Kivi::kClientBuild);
     request.setRawHeader("X-Client-Timezone", QTimeZone::systemTimeZoneId());
-    request.setRawHeader("User-Agent", QByteArray("Kivi/") + kClientVersion);
+    request.setRawHeader("User-Agent", QByteArray("Kivi/") + Kivi::kClientVersion);
     m_handshakeExpired = [this] {
-        emit lost(u"CONNECT_TIMEOUT"_s, {QT_TRANSLATE_NOOP("take", "Kivi took too long to connect.")});
+        emit lost(u"CONNECT_TIMEOUT"_s, {QT_TRANSLATE_NOOP("Kivi", "Kivi took too long to connect.")});
     };
     m_handshakeTimer.start(m_timings.dictation.connect);
     m_socket->open(request);
@@ -102,7 +104,7 @@ void ServerLink::onText(const QString &text) {
         m_renewAckTimer.stop();
         if (received.refused)
             emit failed(u"UNAUTHORIZED"_s,
-                        {QT_TRANSLATE_NOOP("take", "Your Sarvam session expired. Sign in again.")});
+                        {QT_TRANSLATE_NOOP("Kivi", "Your Sarvam session expired. Sign in again.")});
         break;
     default:
         emit message(received);
@@ -116,12 +118,12 @@ void ServerLink::onAck(const ServerMessage &ack) {
     m_handshakeTimer.stop();
     if (!ack.audioProtocols.contains(QLatin1StringView(kAudioProtocol))) {
         emit failed(u"UNSUPPORTED_AUDIO"_s,
-                    {QT_TRANSLATE_NOOP("take", "Kivi did not offer the streaming audio protocol.")});
+                    {QT_TRANSLATE_NOOP("Kivi", "Kivi did not offer the streaming audio protocol.")});
         return;
     }
     send(m_setup.context(ack.sessionId));
     m_handshakeExpired = [this] {
-        emit lost(u"READY_TIMEOUT"_s, {QT_TRANSLATE_NOOP("take", "Kivi did not confirm the audio session.")});
+        emit lost(u"READY_TIMEOUT"_s, {QT_TRANSLATE_NOOP("Kivi", "Kivi did not confirm the audio session.")});
     };
     m_handshakeTimer.start(m_timings.dictation.ready);
     m_pingTimer.start();
@@ -132,14 +134,14 @@ void ServerLink::onReady(const ServerMessage &confirmed) {
     if (m_ready)
         return;
     if (!m_acknowledged) {
-        emit failed(u"PROTOCOL_ERROR"_s, {QT_TRANSLATE_NOOP("take", "Kivi sent an unexpected ready message.")});
+        emit failed(u"PROTOCOL_ERROR"_s, {QT_TRANSLATE_NOOP("Kivi", "Kivi sent an unexpected ready message.")});
         return;
     }
     m_handshakeTimer.stop();
     if (confirmed.audioProtocol != QLatin1StringView(kAudioProtocol)
         || confirmed.socketGeneration != m_setup.generation || confirmed.replayFromSequence != 0) {
         emit failed(u"ADDRESSED_READY_MISMATCH"_s,
-                    {QT_TRANSLATE_NOOP("take", "Kivi did not confirm the streaming audio session.")});
+                    {QT_TRANSLATE_NOOP("Kivi", "Kivi did not confirm the streaming audio session.")});
         return;
     }
     m_ready = true;
@@ -153,10 +155,10 @@ void ServerLink::onSocketError() {
                          || why.contains("Forbidden"_L1, Qt::CaseInsensitive);
     if (refused)
         emit failed(u"UNAUTHORIZED"_s,
-                    {QT_TRANSLATE_NOOP("take", "Your Sarvam session was rejected. Sign in again.")});
+                    {QT_TRANSLATE_NOOP("Kivi", "Your Sarvam session was rejected. Sign in again.")});
     else
-        emit lost(u"WS_ERROR"_s, why.isEmpty() ? Message{QT_TRANSLATE_NOOP("take", "Could not connect to Kivi.")}
-                                               : Message::fromServer(why));
+        emit lost(u"WS_ERROR"_s, why.isEmpty() ? Message{QT_TRANSLATE_NOOP("Kivi", "Could not connect to Kivi.")}
+                                               : Message::text(why));
 }
 
 void ServerLink::ping() {
@@ -166,15 +168,15 @@ void ServerLink::ping() {
 
 void ServerLink::onPongMissing() {
     if (++m_missedPongs >= 2)
-        emit lost(u"PONG_TIMEOUT"_s, {QT_TRANSLATE_NOOP("take", "Kivi stopped answering.")});
+        emit lost(u"PONG_TIMEOUT"_s, {QT_TRANSLATE_NOOP("Kivi", "Kivi stopped answering.")});
     else
         ping();
 }
 
 void ServerLink::renewToken() {
-    m_setup.refreshBearer(this, [this](bool ok, const QString &bearer, const Message &error) {
+    m_setup.refreshBearer(this, [this](bool ok, const QString &bearer, const QString &error) {
         if (!ok) {
-            emit failed(u"UNAUTHORIZED"_s, error);
+            emit failed(u"UNAUTHORIZED"_s, Message::text(error));
             return;
         }
         send(QJsonObject{{"type"_L1, "auth_refresh"_L1}, {"token"_L1, bearer}});

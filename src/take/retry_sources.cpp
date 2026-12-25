@@ -100,29 +100,29 @@ QStringList RetrySources::all() const {
 std::optional<RetrySource> RetrySources::load(const QString &takeId, Message *whyNot) const {
     const std::optional<AccountScope> scope = m_account.scope();
     if (!scope) {
-        *whyNot = {QT_TRANSLATE_NOOP("take", "Sign in to retry a failed dictation.")};
+        *whyNot = {QT_TRANSLATE_NOOP("Kivi", "Sign in to retry a failed dictation.")};
         return std::nullopt;
     }
     RetrySource source;
     if (m_recordings.contains(takeId)) {
         QJsonObject meta;
         if (!m_recordings.load(takeId, &source.pcm, &meta) || source.pcm.isEmpty()) {
-            *whyNot = {QT_TRANSLATE_NOOP("take", "This recording could not be loaded for retry.")};
+            *whyNot = {QT_TRANSLATE_NOOP("Kivi", "This recording could not be loaded for retry.")};
             return std::nullopt;
         }
         if (!belongsTo(*scope, meta)) {
-            *whyNot = {QT_TRANSLATE_NOOP("take", "This failed dictation is no longer available to retry.")};
+            *whyNot = {QT_TRANSLATE_NOOP("Kivi", "This failed dictation is no longer available to retry.")};
             return std::nullopt;
         }
         source.original = recordFrom(takeId, meta);
     } else {
         const std::optional<TakeRecord> record = m_history.find(takeId);
         if (!record || !inWorkspace(*scope, record->orgId, record->workspaceId)) {
-            *whyNot = {QT_TRANSLATE_NOOP("take", "This failed dictation is no longer available to retry.")};
+            *whyNot = {QT_TRANSLATE_NOOP("Kivi", "This failed dictation is no longer available to retry.")};
             return std::nullopt;
         }
         if (record->rawText.trimmed().isEmpty()) {
-            *whyNot = {QT_TRANSLATE_NOOP("take", "There is no recording or text to retry for this take.")};
+            *whyNot = {QT_TRANSLATE_NOOP("Kivi", "There is no recording or text to retry for this take.")};
             return std::nullopt;
         }
         source.original = *record;
