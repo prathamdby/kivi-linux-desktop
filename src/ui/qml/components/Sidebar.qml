@@ -126,6 +126,7 @@ Rectangle {
             font.pixelSize: 13
         }
         RowLayout {
+            visible: !serviceLink.outdated
             Layout.fillWidth: true
             spacing: 6
             Rectangle {

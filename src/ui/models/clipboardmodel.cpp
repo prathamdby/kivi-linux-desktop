@@ -27,9 +27,8 @@ void ClipboardModel::refresh() {
         emit changed();
         return;
     }
-    if (!client()->connected()) {
+    if (unavailable(m_error)) {
         m_loading = false;
-        m_error = tr("Kivi is not running.");
         emit changed();
         return;
     }
@@ -100,8 +99,7 @@ void ClipboardModel::mutate(const QString &command, const QJsonObject &params,
         emit changed();
         return;
     }
-    if (!client()->connected()) {
-        m_error = tr("Kivi is not running.");
+    if (unavailable(m_error)) {
         emit changed();
         return;
     }

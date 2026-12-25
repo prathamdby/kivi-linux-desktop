@@ -22,9 +22,8 @@ void ShortcutsModel::refresh() {
         emit changed();
         return;
     }
-    if (!client()->connected()) {
+    if (unavailable(m_error)) {
         m_loading = false;
-        m_error = tr("Kivi is not running.");
         emit changed();
         return;
     }
@@ -59,8 +58,7 @@ int ShortcutsModel::updateShortcut(const QString &itemId, const QString &trigger
 
 void ShortcutsModel::deleteShortcut(const QString &itemId) {
     m_error.clear();
-    if (!client()->connected()) {
-        m_error = tr("Kivi is not running.");
+    if (unavailable(m_error)) {
         emit changed();
         return;
     }
@@ -78,8 +76,7 @@ void ShortcutsModel::deleteShortcut(const QString &itemId) {
 
 int ShortcutsModel::mutation(const QString &command, const QJsonObject &params) {
     m_error.clear();
-    if (!client()->connected()) {
-        m_error = tr("Kivi is not running.");
+    if (unavailable(m_error)) {
         emit changed();
         return -1;
     }

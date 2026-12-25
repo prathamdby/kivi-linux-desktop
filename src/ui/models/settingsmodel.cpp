@@ -44,8 +44,9 @@ void SettingsModel::applyState(const QJsonObject &state) {
 }
 
 void SettingsModel::sendSetting(const QString &key, const QJsonValue &value) {
-    if (!client()->connected()) {
-        reportNotice(tr("Kivi is not running."));
+    QString offline;
+    if (unavailable(offline)) {
+        reportNotice(offline);
         return;
     }
     request(QStringLiteral("settings_set"), {{QStringLiteral("settings"), QJsonObject{{key, value}}}},

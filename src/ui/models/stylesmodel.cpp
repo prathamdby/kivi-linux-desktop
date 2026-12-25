@@ -33,10 +33,9 @@ void StylesModel::applyEvent(const QJsonObject &payload) {
 
 void StylesModel::refresh() {
     m_error.clear();
-    if (!client()->connected()) {
+    if (unavailable(m_error)) {
         m_loaded = false;
         m_loading = false;
-        m_error = tr("Kivi is not running.");
         emit changed();
         return;
     }
@@ -61,8 +60,7 @@ void StylesModel::refresh() {
 
 bool StylesModel::prepareMutation() {
     m_error.clear();
-    if (!client()->connected()) {
-        m_error = tr("Kivi is not running.");
+    if (unavailable(m_error)) {
         emit changed();
         return false;
     }

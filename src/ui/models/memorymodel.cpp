@@ -33,9 +33,8 @@ void MemoryModel::refresh() {
         emit changed();
         return;
     }
-    if (!client()->connected()) {
+    if (unavailable(m_error)) {
         m_loading = false;
-        m_error = tr("Kivi is not running.");
         emit changed();
         return;
     }
@@ -71,8 +70,12 @@ void MemoryModel::restore(const QString &itemId) {
 
 bool MemoryModel::prepareMutation() {
     m_error.clear();
-    if (!signedIn() || !client()->connected()) {
-        m_error = client()->connected() ? tr("Sign in to manage memory.") : tr("Kivi is not running.");
+    if (unavailable(m_error)) {
+        emit changed();
+        return false;
+    }
+    if (!signedIn()) {
+        m_error = tr("Sign in to manage memory.");
         emit changed();
         return false;
     }

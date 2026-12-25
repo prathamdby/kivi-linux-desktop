@@ -24,7 +24,7 @@ Item {
 
         Label {
             objectName: "serviceStatus"
-            visible: !serviceLink.connected
+            visible: !serviceLink.connected && !serviceLink.outdated
             Layout.fillWidth: true
             text: serviceLink.serviceFailed
                   ? qsTr("The Kivi service could not be started. Trying again…")

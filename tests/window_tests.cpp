@@ -838,6 +838,14 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(banner->isVisible(), 1000);
         QVERIFY(findLabelByText(banner,
                                 QStringLiteral("Kivi was updated. Close this window and open it again.")));
+        auto *status = item(ui.window->contentItem(), QStringLiteral("serviceStatus"));
+        QVERIFY(status);
+        QVERIFY(!status->isVisible());
+        auto *starting = findItemByText(ui.window->contentItem(), QStringLiteral("starting service…"));
+        QVERIFY(!starting || !starting->isVisible());
+        auto *startingLong = findLabelByText(ui.window->contentItem(),
+                                              QStringLiteral("Starting the Kivi service…"));
+        QVERIFY(!startingLong || !startingLong->isVisible());
         const int before = ui.service.requests.size();
         ui.models.settingsModel()->setSounds(false);
         ui.models.historyModel()->refresh();

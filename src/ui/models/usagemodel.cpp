@@ -14,9 +14,13 @@ UsageModel::UsageModel(kivi::ipc::Client &client, QObject *parent) : Model(clien
 }
 
 void UsageModel::refresh() {
-    if (!client()->connected()) {
+    QString offline;
+    if (unavailable(offline)) {
         m_planUsage.insert(QStringLiteral("loading"), false);
-        m_planUsage.insert(QStringLiteral("error"), tr("Kivi is not running."));
+        if (offline.isEmpty())
+            m_planUsage.remove(QStringLiteral("error"));
+        else
+            m_planUsage.insert(QStringLiteral("error"), offline);
         emit changed();
         return;
     }

@@ -29,6 +29,9 @@ protected:
     bool signedIn() const { return m_signedIn; }
     void request(const QString &command, const QJsonObject &params = {}, Reply reply = {});
     void reportNotice(const QString &text);
+    // True when a command must not be sent. `error` is the down-service sentence
+    // only when the service is down. An outdated window leaves it empty.
+    bool unavailable(QString &error) const;
     QJsonObject unwrapEvent(const QJsonObject &payload) const;
     QJsonObject stateFrom(const QJsonObject &payload) const;
 

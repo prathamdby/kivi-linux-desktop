@@ -1020,6 +1020,37 @@ private slots:
         }
         QVERIFY(own && shared);
     }
+
+    void anOutdatedWindowDoesNotSayTheServiceIsDown() {
+        Service service;
+        QVERIFY(service.ready);
+        kivi::ui::Models models(service.client);
+        service.publish(QStringLiteral("state"), state(true));
+        QTRY_VERIFY(models.accountModel()->signedIn());
+        QVERIFY(service.listenNewer());
+        QTRY_VERIFY_WITH_TIMEOUT(service.client.outdated(), 3000);
+        QVERIFY(models.accountModel()->signedIn());
+
+        QStringList notices;
+        QObject::connect(models.settingsModel(), &kivi::ui::SettingsModel::notice, &models,
+                         [&](const QString &text) { notices.append(text); });
+        models.settingsModel()->setSounds(false);
+        models.stylesModel()->refresh();
+        models.privacyModel()->refresh();
+        models.usageModel()->refresh();
+        models.dictionaryModel()->refresh();
+        models.memoryModel()->refresh();
+        models.shortcutsModel()->refresh();
+        models.clipboardModel()->refresh();
+        QCOMPARE(notices, QStringList());
+        QCOMPARE(models.stylesModel()->error(), QString());
+        QCOMPARE(models.privacyModel()->error(), QString());
+        QCOMPARE(models.usageModel()->planUsage().value(QStringLiteral("error")).toString(), QString());
+        QCOMPARE(models.dictionaryModel()->error(), QString());
+        QCOMPARE(models.memoryModel()->error(), QString());
+        QCOMPARE(models.shortcutsModel()->error(), QString());
+        QCOMPARE(models.clipboardModel()->error(), QString());
+    }
 };
 
 QTEST_MAIN(WindowModelTests)

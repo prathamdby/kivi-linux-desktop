@@ -39,6 +39,18 @@ void Model::reportNotice(const QString &text) {
         emit notice(text);
 }
 
+bool Model::unavailable(QString &error) const {
+    if (m_client->outdated()) {
+        error.clear();
+        return true;
+    }
+    if (!m_client->connected()) {
+        error = tr("Kivi is not running.");
+        return true;
+    }
+    return false;
+}
+
 QJsonObject Model::unwrapEvent(const QJsonObject &payload) const {
     QJsonObject object = payload;
     object.remove(QStringLiteral("event"));
