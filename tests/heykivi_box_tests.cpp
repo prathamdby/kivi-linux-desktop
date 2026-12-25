@@ -1,6 +1,8 @@
 // The answer box draws what Hey Kivi hands it and reports what the person asks for.
 
 #include <QAccessible>
+#include <QGuiApplication>
+#include <QInputMethodEvent>
 #include <QQmlContext>
 #include <QQmlError>
 #include <QQuickItem>
@@ -136,6 +138,13 @@ struct Box {
     }
 };
 
+QRectF endOf(QQuickItem *text) {
+    QRectF rect;
+    const int length = text->property("length").toInt();
+    QMetaObject::invokeMethod(text, "positionToRectangle", Q_RETURN_ARG(QRectF, rect), Q_ARG(int, qMax(0, length - 1)));
+    return rect;
+}
+
 } // namespace
 
 class HeyKiviBoxTests : public QObject {
@@ -187,6 +196,37 @@ private slots:
         QTRY_VERIFY(box.find("answerField"));
         QTRY_COMPARE(box.find("answerField")->property("text").toString(), "S");
         QTRY_VERIFY(box.find("answerField")->hasActiveFocus());
+    }
+
+    void aLinkedAnswerKeepsItsLinesAndSpaces() {
+        const QString linked = "See [docs](https://example.com/docs).\nNext  line";
+        const QString flat = "See [docs](https://example.com/docs). Next  line";
+        const QString tight = "See [docs](https://example.com/docs).\nNext line";
+        Box lines;
+        Box oneLine;
+        Box oneSpace;
+        QVERIFY(lines.show(boxOf(oneAnswer(linked))));
+        QVERIFY(oneLine.show(boxOf(oneAnswer(flat))));
+        QVERIFY(oneSpace.show(boxOf(oneAnswer(tight))));
+        QQuickItem *tall = lines.find("answerText");
+        QQuickItem *shortText = oneLine.find("answerText");
+        QQuickItem *narrow = oneSpace.find("answerText");
+        QTRY_VERIFY(tall->property("text").toString().contains("<a href"));
+        QTRY_VERIFY(tall->height() > shortText->height() + 8);
+        QTRY_VERIFY(endOf(tall).x() > endOf(narrow).x() + 2);
+    }
+
+    void theBoxKeepsAnEightPointCorner() {
+        Box box;
+        QVERIFY(box.show(boxOf(oneQuestion())));
+        QCOMPARE(box.theme.radius(), 0);
+        QCOMPARE(box.view.rootObject()->property("radius").toInt(), 8);
+        QQuickItem *followUp = box.find("followUpButton")->property("background").value<QQuickItem *>();
+        QVERIFY(followUp);
+        QCOMPARE(followUp->property("radius").toInt(), 8);
+        QQuickItem *field = box.find("answerField")->property("background").value<QQuickItem *>();
+        QVERIFY(field);
+        QCOMPARE(field->property("radius").toInt(), 8);
     }
 
     void aButtonBackgroundFillsItsHeight() {
@@ -264,6 +304,26 @@ private slots:
         QCOMPARE(committed.count(), 0);
         QCOMPARE(edited.count(), 1);
         QCOMPARE(edited.constFirst().constFirst().toString(), "shorter");
+        QVERIFY(!box.view.rootObject()->property("editing").toBool());
+    }
+
+    void anotherWindowCommitsTheEdit() {
+        Box box;
+        QVERIFY(box.show(plainBox("Paris.")));
+        QSignalSpy committed(box.view.rootObject(), SIGNAL(textCommitted(QString)));
+        QVERIFY(box.doubleClick("answerText"));
+        QTRY_VERIFY(box.view.rootObject()->property("editing").toBool());
+        QQuickItem *editor = box.find("boxEditor");
+        editor->forceActiveFocus();
+        editor->setProperty("cursorPosition", editor->property("text").toString().size());
+        QTest::keyClick(&box.view, 'X');
+        QTRY_COMPARE(editor->property("text").toString(), "Paris.X");
+        QQuickView other;
+        other.resize(200, 200);
+        other.show();
+        QVERIFY(QTest::qWaitForWindowActive(&other));
+        QTRY_COMPARE(committed.count(), 1);
+        QCOMPARE(committed.constFirst().constFirst().toString(), "Paris.X");
         QVERIFY(!box.view.rootObject()->property("editing").toBool());
     }
 
@@ -349,15 +409,17 @@ private slots:
         QVERIFY(box.click("answerField"));
         QTest::keyClick(&box.view, 'S');
         QSignalSpy answers(box.view.rootObject(), SIGNAL(answerSubmitted(QString)));
-        QVariant handled = true;
-        QVERIFY(QMetaObject::invokeMethod(box.view.rootObject(), "handleAnswerKey", Q_RETURN_ARG(QVariant, handled),
-                                           Q_ARG(QVariant, int(Qt::Key_Return)), Q_ARG(QVariant, 0), Q_ARG(QVariant, true)));
-        QVERIFY(!handled.toBool());
+        QSignalSpy closed(box.view.rootObject(), SIGNAL(closeRequested()));
+        QInputMethodEvent preedit(QStringLiteral("ka"), {});
+        QCoreApplication::sendEvent(QGuiApplication::focusObject(), &preedit);
+        QTRY_VERIFY(box.find("answerField")->property("inputMethodComposing").toBool());
+        QTest::keyClick(&box.view, Qt::Key_Return);
         QCOMPARE(answers.count(), 0);
-        QVERIFY(QMetaObject::invokeMethod(box.view.rootObject(), "handleAnswerKey", Q_RETURN_ARG(QVariant, handled),
-                                           Q_ARG(QVariant, int(Qt::Key_Escape)), Q_ARG(QVariant, 0), Q_ARG(QVariant, true)));
-        QVERIFY(!handled.toBool());
-        QCOMPARE(box.find("answerField")->property("text").toString(), "S");
+        QTest::keyClick(&box.view, Qt::Key_Escape);
+        QCOMPARE(closed.count(), 0);
+        QCOMPARE(answers.count(), 0);
+        QTRY_VERIFY(box.find("answerField")->hasActiveFocus());
+        QVERIFY(box.find("answerField")->property("text").toString().startsWith("S"));
     }
 
     void theHeaderNamesTheAppAndTheCopy() {
@@ -409,6 +471,15 @@ private slots:
         QVERIFY(!box.view.rootObject()->property("editing").toBool());
     }
 
+    void aKeptAnswerDoesNotEditWhileKiviIsBusy() {
+        QVariantMap map = plainBox("Paris.");
+        map.insert("kiviBusy", true);
+        Box box;
+        QVERIFY(box.show(map));
+        QVERIFY(box.doubleClick("answerText"));
+        QVERIFY(!box.view.rootObject()->property("editing").toBool());
+    }
+
     void aPlainBoxClickCopiesAndADoubleClickEdits() {
         Box box;
         QVERIFY(box.show(plainBox("Paris.")));
@@ -444,6 +515,14 @@ private slots:
         QTest::mouseClick(&box.view, Qt::LeftButton, {}, link);
         QCOMPARE(copied.count(), 0);
         QTRY_COMPARE(box.view.rootObject()->property("openedLink").toString(), "https://example.com/docs");
+        box.view.rootObject()->setProperty("box", boxOf(oneAnswer("See [local](file:///etc/passwd) and [run](javascript:alert(1)).")));
+        QTRY_VERIFY(box.find("answerText"));
+        const QString shown = box.find("answerText")->property("text").toString();
+        QVERIFY(!shown.contains("href=\"file:"));
+        QVERIFY(!shown.contains("href=\"javascript:"));
+        QMetaObject::invokeMethod(box.view.rootObject(), "openLink", Q_ARG(QVariant, QStringLiteral("file:///etc/passwd")));
+        QMetaObject::invokeMethod(box.view.rootObject(), "openLink", Q_ARG(QVariant, QStringLiteral("javascript:alert(1)")));
+        QCOMPARE(box.view.rootObject()->property("openedLink").toString(), "https://example.com/docs");
     }
 
     void aSelectionOffersCopySelection() {
@@ -496,9 +575,8 @@ private slots:
         Box box;
         QVERIFY(box.show(boxOf(twoAnswers())));
         QSignalSpy pages(box.view.rootObject(), SIGNAL(eventSelected(int)));
-        QVERIFY(box.find("thread"));
-        QTest::mouseMove(&box.view, box.centreOf("thread"));
-        QTRY_VERIFY(box.view.rootObject()->property("bodyHovered").toBool());
+        QVERIFY(box.find("copyButton"));
+        QTest::mouseMove(&box.view, box.centreOf("copyButton"));
         QTest::keyClick(&box.view, Qt::Key_Left);
         QCOMPARE(pages.count(), 1);
         QCOMPARE(pages.constFirst().constFirst().toInt(), 0);

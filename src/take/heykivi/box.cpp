@@ -68,6 +68,7 @@ QVariantMap boxMap(const BoxView &view, const Conversation &conversation, const 
             {u"editText"_s, view.shownText(conversation)},
             {u"followUp"_s, !gone && !status.busy && !status.writing && (plain || turn)},
             {u"busy"_s, status.requesting},
+            {u"kiviBusy"_s, status.busy},
             {u"banner"_s, view.banner}};
 }
 

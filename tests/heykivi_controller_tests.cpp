@@ -659,6 +659,19 @@ private slots:
         QCOMPARE(finished.count(), 2);
     }
 
+    void listeningMarksAKeptAnswerBusy() {
+        Rig rig;
+        rig.kivi.showKeptText("Paris.", {});
+        QCOMPARE(rig.kivi.box().value("editText").toString(), "Paris.");
+        QCOMPARE(rig.kivi.box().value("kiviBusy").toBool(), false);
+        rig.kivi.keyDown();
+        QVERIFY(rig.kivi.isListening());
+        QCOMPARE(rig.kivi.box().value("busy").toBool(), false);
+        QCOMPARE(rig.kivi.box().value("kiviBusy").toBool(), true);
+        QCOMPARE(rig.kivi.box().value("editText").toString(), "Paris.");
+        rig.kivi.cancel();
+    }
+
     void askingKiviToEditItsTextUsesThePlainEditRequest() {
         Rig rig;
         rig.kivi.showKeptText("Hello there", {});

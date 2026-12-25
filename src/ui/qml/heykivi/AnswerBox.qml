@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
+import QtQuick.Window
 
 // Kivi's box: the conversation or a kept result.
 // It draws what `box` says and reports what the person asks for. Its window must
@@ -19,13 +20,13 @@ Rectangle {
     property bool discardingEdit: false
     property bool copied: false
     property string openedLink: ""
-    property bool bodyHovered: false
     readonly property var sections: box.sections || []
     readonly property int count: box.count || 0
     readonly property int selected: box.selected || 0
     readonly property bool bigger: box.expanded === true
     readonly property string appName: box.appName || ""
-    readonly property bool pageByArrow: visible && bodyHovered && count > 1 && !typing && !editing
+    property bool pointerOver: false
+    readonly property bool pageByArrow: visible && pointerOver && count > 1 && !typing && !editing
 
     Material.theme: theme.light ? Material.Light : Material.Dark
     Material.accent: theme.accent
@@ -49,7 +50,7 @@ Rectangle {
     color: theme.colors.surface1 || theme.background
     border.width: 1
     border.color: theme.colors.border1 || theme.colors.hairline || theme.accent
-    radius: Math.min(14, theme.radius)
+    radius: 8
 
     function inputIdentity(rows) {
         const list = rows || sections;
@@ -101,7 +102,7 @@ Rectangle {
     }
 
     function startEdit() {
-        if (count !== 0 || !box.editText || box.busy)
+        if (count !== 0 || !box.editText || box.busy || box.kiviBusy)
             return;
         discardingEdit = false;
         editor.text = box.editText;
@@ -129,6 +130,10 @@ Rectangle {
         return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
     }
 
+    function keepLayout(value) {
+        return escapeRich(value).replace(/ {2,}/g, match => "&nbsp;".repeat(match.length)).replace(/\n/g, "<br>");
+    }
+
     function richAnswer(source) {
         if (!source)
             return "";
@@ -139,12 +144,12 @@ Rectangle {
         let match = pattern.exec(source);
         while (match) {
             const safe = safeLink(String(match[2]).trim());
-            out += escapeRich(source.slice(last, match.index));
+            out += keepLayout(source.slice(last, match.index));
             if (safe) {
                 found = true;
-                out += "<a href=\"" + escapeRich(safe) + "\">" + escapeRich(match[1]) + "</a>";
+                out += "<a href=\"" + escapeRich(safe) + "\">" + keepLayout(match[1]) + "</a>";
             } else {
-                out += escapeRich(match[0]);
+                out += keepLayout(match[0]);
             }
             last = match.index + match[0].length;
             if (match[0].length === 0)
@@ -153,7 +158,7 @@ Rectangle {
         }
         if (!found)
             return "";
-        return out + escapeRich(source.slice(last));
+        return out + keepLayout(source.slice(last));
     }
 
     function openLink(url) {
@@ -230,7 +235,19 @@ Rectangle {
     }
 
     HoverHandler {
-        onHoveredChanged: root.pointerChanged(hovered)
+        onHoveredChanged: {
+            root.pointerOver = hovered
+            root.pointerChanged(hovered)
+        }
+    }
+
+    Connections {
+        target: root.Window.window
+        function onActiveChanged() {
+            const window = root.Window.window
+            if (window && !window.active && root.editing && !root.discardingEdit)
+                root.commitEdit()
+        }
     }
 
     MouseArea {
@@ -300,7 +317,8 @@ Rectangle {
                             height: 5
                             radius: 3
                             color: index === root.selected ? theme.accent
-                                                           : (theme.colors.border2 || theme.colors.border1 || theme.foreground)
+                                   : (theme.colors.border2 || theme.colors.border1
+                                      || theme.foreground)
                         }
                     }
                 }
@@ -369,10 +387,6 @@ Rectangle {
             onContentHeightChanged: pinToBottom()
             onHeightChanged: pinToBottom()
 
-            HoverHandler {
-                onHoveredChanged: root.bodyHovered = hovered
-            }
-
             Column {
                 id: threadColumn
                 width: thread.width
@@ -400,48 +414,68 @@ Rectangle {
             onClicked: root.commitEdit()
         }
 
-        ColumnLayout {
+        FocusScope {
             id: editorColumn
             Layout.fillWidth: true
+            Layout.preferredHeight: editorLayout.implicitHeight
             visible: root.editing
-            spacing: 8
             onActiveFocusChanged: {
                 if (!activeFocus && root.editing && !root.discardingEdit)
-                    root.commitEdit();
+                    root.commitEdit()
             }
 
-            ScrollView {
-                Layout.fillWidth: true
-                Layout.preferredHeight: Math.min(220, editor.implicitHeight)
-                TextArea {
-                    id: editor
-                    objectName: "boxEditor"
-                    wrapMode: TextEdit.Wrap
-                    font.pixelSize: root.bigger ? 17 : 15
-                    color: theme.foreground
-                    Keys.onPressed: event => {
-                        if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
-                                && !(event.modifiers & Qt.ShiftModifier)) {
-                            event.accepted = true;
-                            root.commitEdit();
+            ColumnLayout {
+                id: editorLayout
+                width: parent.width
+                spacing: 8
+
+                ScrollView {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: Math.min(220, editor.implicitHeight)
+                    TextArea {
+                        id: editor
+                        objectName: "boxEditor"
+                        wrapMode: TextEdit.Wrap
+                        font.pixelSize: root.bigger ? 17 : 15
+                        color: theme.foreground
+                        Keys.onPressed: event => {
+                            if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
+                                    && !(event.modifiers & Qt.ShiftModifier)) {
+                                event.accepted = true;
+                                root.commitEdit();
+                            }
+                        }
+                        background: Rectangle {
+                            radius: 8
+                            color: "transparent"
+                            border.width: 1
+                            border.color: editor.activeFocus ? theme.accent
+                                          : (theme.colors.border1 || theme.colors.hairline || theme.foreground)
                         }
                     }
                 }
-            }
-            TextField {
-                id: instructionField
-                objectName: "instructionField"
-                Layout.fillWidth: true
-                placeholderText: qsTr("ask kivi to edit — enter to send")
-                placeholderTextColor: theme.colors.inkTertiary || theme.foreground
-                Accessible.name: placeholderText
-                onAccepted: {
-                    if (text.trim() === "")
-                        return;
-                    const instruction = text;
-                    text = "";
-                    root.discardEdit();
-                    root.editRequested(instruction);
+                TextField {
+                    id: instructionField
+                    objectName: "instructionField"
+                    Layout.fillWidth: true
+                    placeholderText: qsTr("ask kivi to edit — enter to send")
+                    placeholderTextColor: theme.colors.inkTertiary || theme.foreground
+                    Accessible.name: placeholderText
+                    onAccepted: {
+                        if (text.trim() === "")
+                            return;
+                        const instruction = text;
+                        text = "";
+                        root.discardEdit();
+                        root.editRequested(instruction);
+                    }
+                    background: Rectangle {
+                        radius: 8
+                        color: "transparent"
+                        border.width: 1
+                        border.color: instructionField.activeFocus ? theme.accent
+                                      : (theme.colors.border1 || theme.colors.hairline || theme.foreground)
+                    }
                 }
             }
         }
@@ -645,6 +679,13 @@ Rectangle {
                     Keys.onPressed: event => {
                         if (root.handleAnswerKey(event.key, event.modifiers, inputMethodComposing))
                             event.accepted = true;
+                    }
+                    background: Rectangle {
+                        radius: 8
+                        color: "transparent"
+                        border.width: 1
+                        border.color: answer.activeFocus ? theme.accent
+                                      : (theme.colors.border1 || theme.colors.hairline || theme.foreground)
                     }
                 }
                 BoxButton {
