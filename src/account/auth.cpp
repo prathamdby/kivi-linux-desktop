@@ -2,7 +2,7 @@
 
 #include "core/endpoints.h"
 #include "core/paths.h"
-#include "take/protocol.h"
+#include "core/client.h"
 #include "store/securestore.h"
 
 #include <QCryptographicHash>

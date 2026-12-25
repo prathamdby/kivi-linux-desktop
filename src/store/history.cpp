@@ -107,9 +107,10 @@ bool HistoryStore::add(const TakeRecord &record) {
     query.addBindValue(record.stylePreset);
     query.addBindValue(record.durationMs);
     query.addBindValue(record.error);
-    const QString owner = record.ownerId.isEmpty() ? m_owner : record.ownerId;
-    const QString org = record.orgId.isEmpty() ? m_orgId : record.orgId;
-    const QString workspace = record.workspaceId.isEmpty() ? m_workspaceId : record.workspaceId;
+    const bool unowned = record.ownerId.isEmpty();
+    const QString owner = unowned ? m_owner : record.ownerId;
+    const QString org = unowned && record.orgId.isEmpty() ? m_orgId : record.orgId;
+    const QString workspace = unowned && record.workspaceId.isEmpty() ? m_workspaceId : record.workspaceId;
     query.addBindValue(owner.isNull() ? QStringLiteral("") : owner);
     query.addBindValue(org.isNull() ? QStringLiteral("") : org);
     query.addBindValue(workspace.isNull() ? QStringLiteral("") : workspace);
@@ -143,6 +144,36 @@ QVariantList HistoryStore::list(int limit, const QString &queryText) const {
     while (query.next())
         rows.append(rowFromQuery(query));
     return rows;
+}
+
+std::optional<TakeRecord> HistoryStore::find(const QString &id) const {
+    if (!m_valid)
+        return std::nullopt;
+    QSqlQuery query(m_db);
+    query.prepare(QStringLiteral(
+        "SELECT created_at, mode, status, raw_text, formatted_text, app_name, app_class, language_hint, "
+        "style_preset, duration_ms, error, org_id, workspace_id FROM takes WHERE id = ? AND owner_id = ?"));
+    query.addBindValue(id);
+    query.addBindValue(m_owner.isNull() ? QStringLiteral("") : m_owner);
+    if (!query.exec() || !query.next())
+        return std::nullopt;
+    TakeRecord record;
+    record.id = id;
+    record.createdAt = QDateTime::fromString(query.value(0).toString(), Qt::ISODateWithMs);
+    record.mode = query.value(1).toString();
+    record.status = query.value(2).toString();
+    record.rawText = query.value(3).toString();
+    record.formattedText = query.value(4).toString();
+    record.appName = query.value(5).toString();
+    record.appClass = query.value(6).toString();
+    record.languageHint = query.value(7).toString();
+    record.stylePreset = query.value(8).toString();
+    record.durationMs = query.value(9).toLongLong();
+    record.error = query.value(10).toString();
+    record.ownerId = m_owner;
+    record.orgId = query.value(11).toString();
+    record.workspaceId = query.value(12).toString();
+    return record;
 }
 
 QVariantList HistoryStore::listForOwner(const QString &ownerId, int limit) const {

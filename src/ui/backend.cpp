@@ -1,11 +1,12 @@
 #include "ui/backend.h"
+#include "audio/devices.h"
 #include "audio/playback.h"
 
 #include "account/memory.h"
 #include "core/paths.h"
 #include "account/styles.h"
 #include "desktop/platform.h"
-#include "take/voicetrigger.h"
+#include "core/trigger.h"
 
 #include <QClipboard>
 #include <QGuiApplication>

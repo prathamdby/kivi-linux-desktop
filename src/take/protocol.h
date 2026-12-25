@@ -9,7 +9,8 @@
 #include <QStringList>
 #include <QUuid>
 
-#include "desktop/screencontext.h"
+#include "core/client.h"
+#include "core/screen.h"
 
 namespace Kivi {
 
@@ -19,9 +20,6 @@ inline constexpr int kMaxFramesPerPacket = 256;
 // The shipped Windows client identifies itself with these values. The hosted
 // service is built for that client, so the Linux client presents the same
 // identity until Sarvam offers a documented desktop protocol.
-inline constexpr char kClientPlatform[] = "windows";
-inline constexpr char kClientVersion[] = "1.9.9";
-inline constexpr char kClientBuild[] = "f3b93a688b94";
 
 QString randomHex(int bytes);
 QString traceparentFor(const QString &traceId);

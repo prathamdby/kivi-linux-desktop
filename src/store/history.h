@@ -6,6 +6,8 @@
 #include <QStringList>
 #include <QVariantList>
 
+#include <optional>
+
 struct TakeRecord {
     QString id;
     QDateTime createdAt;
@@ -35,7 +37,11 @@ public:
     HistoryStore &operator=(const HistoryStore &) = delete;
 
     bool isValid() const { return m_valid; }
+    // A record with an owner keeps its org and workspace as given; one without
+    // takes the active scope.
     bool add(const TakeRecord &record);
+    // The active owner's row, with the org and workspace list() leaves out.
+    std::optional<TakeRecord> find(const QString &id) const;
 
     // Active account scope. list()/remove()/clear() only touch rows owned by
     // this account; the default empty owner preserves standalone usage.

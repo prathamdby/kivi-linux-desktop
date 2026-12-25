@@ -14,7 +14,7 @@
 #include "service/daemon.h"
 #include "audio/muffle_dsp.h"
 #include "audio/playback.h"
-#include "desktop/platform.h"
+#include "audio/devices.h"
 
 #include "support/fake_servers.h"
 #include "support/files.h"

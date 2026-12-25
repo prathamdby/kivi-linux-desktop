@@ -19,6 +19,7 @@
 #include "store/retainedaudio.h"
 #include "store/securestore.h"
 #include "store/settings.h"
+#include "store/settings_store.h"
 
 #include "support/fake_servers.h"
 #include "support/files.h"
@@ -531,6 +532,59 @@ private slots:
         QVERIFY(!QFile::exists(path));
         QCOMPARE(reloaded.count(), 0);
     }
+    void settingsStoreChangesOnlyTheKeysGiven() {
+        QTemporaryDir dir;
+        ScopedEnv config("KIVI_CONFIG_DIR", dir.path().toUtf8());
+        Settings saved;
+        saved.stylePreset = QStringLiteral("formal");
+        saved.incognito = true;
+        QVERIFY(saved.save());
+
+        SettingsStore store;
+        QVERIFY(!store.current().incognito);
+        QList<Settings> before;
+        connect(&store, &SettingsStore::changed, this, [&](const Settings &was) { before << was; });
+
+        store.apply({{QStringLiteral("sounds"), false}});
+        QVERIFY(!store.current().sounds);
+        QCOMPARE(store.current().stylePreset, QStringLiteral("formal"));
+        QCOMPARE(before.size(), 1);
+        QVERIFY(before.first().sounds);
+        QVERIFY(!Settings::load().sounds);
+
+        store.apply({{QStringLiteral("voiceSendTrigger"), QStringLiteral("!!!")},
+                     {QStringLiteral("voiceSendEnabled"), true}});
+        QCOMPARE(store.current().voiceSendTrigger, QStringLiteral("send"));
+        QVERIFY(store.current().voiceSendEnabled);
+        store.apply({{QStringLiteral("voiceSendTrigger"), QStringLiteral("  Send  now. ")}});
+        QCOMPARE(store.current().voiceSendTrigger, QStringLiteral("Send now"));
+        QCOMPARE(before.size(), 3);
+    }
+
+    void historyKeepsTheWorkspaceItIsGiven() {
+        QTemporaryDir dir;
+        HistoryStore history(dir.path() + "/history.sqlite");
+        history.setOwner(QStringLiteral("user-1"), QStringLiteral("org-1"), QStringLiteral("workspace-1"));
+        TakeRecord current;
+        current.id = QStringLiteral("current");
+        QVERIFY(history.add(current));
+        TakeRecord owned;
+        owned.id = QStringLiteral("owned");
+        owned.ownerId = QStringLiteral("user-1");
+        owned.rawText = QStringLiteral("raw words");
+        QVERIFY(history.add(owned));
+
+        const auto first = history.find(QStringLiteral("current"));
+        QVERIFY(first.has_value());
+        QCOMPARE(first->workspaceId, QStringLiteral("workspace-1"));
+        const auto second = history.find(QStringLiteral("owned"));
+        QVERIFY(second.has_value());
+        QCOMPARE(second->rawText, QStringLiteral("raw words"));
+        QVERIFY(second->orgId.isEmpty());
+        QVERIFY(second->workspaceId.isEmpty());
+        QVERIFY(!history.find(QStringLiteral("nothing")).has_value());
+    }
+
 };
 
 QTEST_GUILESS_MAIN(StoreTests)
