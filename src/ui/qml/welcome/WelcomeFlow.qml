@@ -246,7 +246,7 @@ Item {
 
         TextLink {
             objectName: "stageBack"
-            Accessible.name: "Onboarding.Back"
+            Accessible.name: "← Back"
             visible: flow.links.back && flow.screen !== "keys" && flow.screen !== "done"
             enabled: flow.navigable
             x: 0
@@ -257,7 +257,7 @@ Item {
         }
         TextLink {
             objectName: "stageSkip"
-            Accessible.name: "Onboarding.Skip"
+            Accessible.name: "Skip for now"
             visible: flow.screen === "permissions" ? !!(loader.item && loader.item.skipVisible)
                      : flow.links.skip && flow.screen !== "keys" && flow.screen !== "done"
             enabled: flow.navigable

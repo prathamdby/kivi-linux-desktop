@@ -125,6 +125,7 @@ Item {
         color: theme.colors.muted
         font.pixelSize: 16
         text: "“" + scene.group.spoken + "”"
+        Accessible.name: "You say: " + scene.group.spoken
     }
 
     Row {
@@ -147,8 +148,9 @@ Item {
                 enabled: !scene.saving && scene.present
                 onClicked: scene.choose(modelData.id)
                 Keys.onReturnPressed: scene.choose(modelData.id)
-                Accessible.name: modelData.title
-                Accessible.description: modelData.help
+                Accessible.name: modelData.title + " style"
+                Accessible.description: Data.spokenName(scene.ruled && picked
+                        ? modelData.ruled : modelData.example, scene.firstName).replace(/\[\[|\]\]|\*\*/g, "")
                 ToolTip.text: modelData.help
                 ToolTip.visible: hovered
                 ToolTip.delay: 500

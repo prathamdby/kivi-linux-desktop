@@ -110,9 +110,21 @@ private slots:
     void stageLinksKeepTheWindowsPlaceAndHideOnRoleAndStyles() {
         Walkthrough app;
         QVERIFY(app.active);
-        auto *back = findNamed(qobject_cast<QQuickItem *>(app.flow()), QStringLiteral("Onboarding.Back"));
-        auto *skip = findNamed(qobject_cast<QQuickItem *>(app.flow()), QStringLiteral("Onboarding.Skip"));
+        auto *flow = qobject_cast<QQuickItem *>(app.flow());
+        const auto flowLink = [](QQuickItem *root, const QString &name) -> QQuickItem * {
+            for (auto *child : root->childItems()) {
+                for (auto *nested : child->childItems()) {
+                    if (nested->objectName() == name)
+                        return nested;
+                }
+            }
+            return nullptr;
+        };
+        auto *back = flowLink(flow, QStringLiteral("stageBack"));
+        auto *skip = flowLink(flow, QStringLiteral("stageSkip"));
         QVERIFY(back && skip);
+        QCOMPARE(accessibleName(back), QStringLiteral("← Back"));
+        QCOMPARE(accessibleName(skip), QStringLiteral("Skip for now"));
         QVERIFY(placed(back, 0, 700, 100, 36));
         QVERIFY(placed(skip, 1020, 700, 140, 36));
         QCOMPARE(back->property("text").toString(), QStringLiteral("← Back"));
@@ -235,6 +247,24 @@ private slots:
         QVERIFY(rule);
         QCOMPARE(QQmlProperty::read(rule, QStringLiteral("ToolTip.text"), qmlContext(rule)).toString(),
                  QStringLiteral("Shows this instruction on the style you picked. Add your own in Styles."));
+        QCOMPARE(app.warnings, QStringList());
+    }
+
+    void stylesSpeakTheCardAndTheLine() {
+        Walkthrough app;
+        QVERIFY(app.active);
+        app.go(QStringLiteral("Styles"));
+        QCOMPARE(app.scene(), QStringLiteral("Styles"));
+        auto *card = support::item(app.page(), QStringLiteral("styleCard standard"));
+        auto *spoken = support::item(app.page(), QStringLiteral("stylesSpoken"));
+        QVERIFY(card && spoken);
+        QCOMPARE(accessibleName(card), QStringLiteral("clear style"));
+        const QString shown = spoken->property("text").toString();
+        QCOMPARE(accessibleName(spoken), QStringLiteral("You say: ") + shown.mid(1, shown.size() - 2));
+        const QString description = QQmlProperty::read(card, QStringLiteral("Accessible.description"), qmlContext(card)).toString();
+        const QString tip = QQmlProperty::read(card, QStringLiteral("ToolTip.text"), qmlContext(card)).toString();
+        QVERIFY(!description.isEmpty());
+        QVERIFY(description != tip);
         QCOMPARE(app.warnings, QStringList());
     }
 };
