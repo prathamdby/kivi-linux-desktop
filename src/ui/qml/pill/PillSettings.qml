@@ -383,14 +383,38 @@ ColumnLayout {
                         textRole: "label"
                         valueRole: "value"
                         currentIndex: root.shownPosition === "top" ? 0 : 1
-                        Material.roundedScale: Corners.menu
                         background: Rectangle {
                             implicitWidth: 120
                             implicitHeight: 40
-                            radius: Corners.menu
+                            radius: height / 2
                             color: theme.colors.surface1 || theme.background
+                            border.width: positionBox.activeFocus ? 2 : 1
+                            border.color: positionBox.activeFocus ? theme.accent
+                                          : positionBox.hovered ? theme.foreground
+                                          : (theme.colors.border1 || theme.colors.hairline || theme.foreground)
+                        }
+                        popup.padding: 4
+                        popup.verticalPadding: 4
+                        popup.background: Rectangle {
+                            radius: Corners.menu
+                            color: theme.colors.surface2 || theme.background
                             border.width: 1
                             border.color: theme.colors.border1 || theme.colors.hairline || theme.foreground
+                        }
+                        delegate: MenuItem {
+                            id: choice
+                            required property var modelData
+                            required property int index
+                            width: ListView.view.width
+                            text: modelData.label
+                            highlighted: positionBox.highlightedIndex === index
+                            Material.foreground: positionBox.currentIndex === index
+                                                 ? positionBox.Material.accent : positionBox.Material.foreground
+                            background: Rectangle {
+                                implicitHeight: choice.Material.menuItemHeight
+                                radius: Corners.menu
+                                color: choice.highlighted ? choice.Material.listHighlightColor : "transparent"
+                            }
                         }
                         onActivated: {
                             const value = root.positionOptions[currentIndex].value;

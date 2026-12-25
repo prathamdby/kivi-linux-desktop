@@ -1173,6 +1173,52 @@ private slots:
         QVERIFY2(qml.warnings.isEmpty(), qPrintable(qml.warnings.join('\n')));
     }
 
+    void aFocusedPositionListShowsIt() {
+        QTemporaryDir dir;
+        Theme theme(dir.path() + "/theme");
+        QmlView settings(theme);
+        QVERIFY2(settings.load(QUrl(QStringLiteral("qrc:/pill/PillSettings.qml"))),
+                 qPrintable(settings.warnings.join('\n')));
+        settings.view.resize(720, qCeil(settings.root()->implicitHeight()));
+        QQuickItem *control = settings.item("positionBox");
+        QVERIFY(control);
+        const QImage opened = grab(settings.view, QColor("#FFFFFF"));
+        const QRect around = control->mapRectToScene(control->boundingRect()).toRect();
+        settings.view.requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(&settings.view));
+        control->forceActiveFocus(Qt::TabFocusReason);
+        QTRY_VERIFY(settings.view.grabWindow().copy(around) != opened.copy(around));
+    }
+
+    void thePositionListAndItsMenuKeepTheirCorners() {
+        QTemporaryDir dir;
+        Theme theme(dir.path() + "/theme");
+        QmlView settings(theme);
+        QVERIFY2(settings.load(QUrl(QStringLiteral("qrc:/pill/PillSettings.qml"))),
+                 qPrintable(settings.warnings.join('\n')));
+        QQuickItem *control = settings.item("positionBox");
+        QVERIFY(control);
+        QQuickItem *face = control->property("background").value<QQuickItem *>();
+        QVERIFY(face);
+        QCOMPARE(face->property("radius").toDouble(), face->height() / 2.0);
+        QObject *popup = control->property("popup").value<QObject *>();
+        QVERIFY(popup);
+        QObject *menu = popup->property("background").value<QObject *>();
+        QVERIFY(menu);
+        QCOMPARE(menu->property("radius").toDouble(), 8.0);
+        QVERIFY(!grab(settings.view).isNull());
+        QVERIFY(popup->setProperty("visible", true));
+        QQuickItem *list = popup->property("contentItem").value<QQuickItem *>();
+        QVERIFY(list);
+        QQuickItem *row = nullptr;
+        QTRY_VERIFY(QMetaObject::invokeMethod(list, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, row), Q_ARG(int, 0))
+                    && row);
+        QQuickItem *fill = row->property("background").value<QQuickItem *>();
+        QVERIFY(fill);
+        QCOMPARE(fill->property("radius").toDouble(), 8.0);
+        QVERIFY2(settings.warnings.isEmpty(), qPrintable(settings.warnings.join('\n')));
+    }
+
     void aFocusedSwitchLightsItsHandle() {
         QTemporaryDir dir;
         Theme theme(dir.path() + "/theme");
@@ -1219,7 +1265,7 @@ private slots:
         QCOMPARE(settings.item("stagePlate")->property("radius").toDouble(), 16.0);
         QQuickItem *menu = settings.item("positionBox")->property("background").value<QQuickItem *>();
         QVERIFY(menu);
-        QCOMPARE(menu->property("radius").toDouble(), 17.0);
+        QCOMPARE(menu->property("radius").toDouble(), menu->height() / 2.0);
         QQuickItem *track = settings.item("pasteVisibilityBoxSwitch")->property("indicator").value<QQuickItem *>();
         QVERIFY(track);
         QCOMPARE(track->property("radius").toDouble(), track->height() / 2.0);
