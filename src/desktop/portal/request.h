@@ -1,12 +1,11 @@
 #pragma once
 
+#include <QDBusConnection>
 #include <QString>
 #include <QVariantList>
 #include <QVariantMap>
 
 #include <optional>
-
-class QDBusConnection;
 
 // The request and response pattern of xdg-desktop-portal.
 namespace kivi::desktop::portal {
@@ -19,6 +18,10 @@ struct Response {
     QVariantMap results;
 };
 
+// Kivi's own session bus connection for portals, registered under its app id so
+// grants are stored under that name. Sessions and their signals belong to it.
+QDBusConnection bus();
+
 // The interface's `version` property, 0 when the portal lacks the interface.
 uint version(const QString &interface);
 
@@ -30,8 +33,5 @@ std::optional<Response> call(const QString &interface, const QString &method, co
 
 // A token for a session or request, unique in this process.
 QString token();
-
-// Tells the portal which app this is, once, so grants are stored under it.
-void registerApp();
 
 } // namespace kivi::desktop::portal
