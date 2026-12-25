@@ -801,6 +801,21 @@ private slots:
         QVERIFY(!app.shown(QStringLiteral("permissionsDevicesSearch")));
         QCOMPARE(app.warnings, QStringList());
     }
+    void micWarningRowsWaitForTheConnection() {
+        Walkthrough app(QVariantMap{{"settings", QVariantMap{{"onboardingScene", "Meet"}}},
+                                    {"reducedMotion", false},
+                                    {"micStatus", "allowed"},
+                                    {"micHint", "muted"},
+                                    {"micDevices", QVariantList{QVariantMap{{"id", "usb"}, {"name", "USB"}}}}});
+        QVERIFY(app.active);
+        QCOMPARE(app.text(QStringLiteral("permissionsStatus")), QStringLiteral("Connecting…"));
+        for (const char *row : {"permissionsHint", "permissionsDevices", "permissionsAction", "permissionsSound"})
+            QVERIFY2(!app.shown(QString::fromLatin1(row)), row);
+        QTRY_VERIFY_WITH_TIMEOUT(app.shown(QStringLiteral("permissionsAction")), 3000);
+        for (const char *row : {"permissionsHint", "permissionsDevices", "permissionsSound"})
+            QVERIFY2(app.shown(QString::fromLatin1(row)), row);
+        QCOMPARE(app.warnings, QStringList());
+    }
 };
 
 QTEST_MAIN(WelcomeTests)

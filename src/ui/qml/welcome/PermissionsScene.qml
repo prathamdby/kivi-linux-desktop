@@ -23,7 +23,7 @@ Item {
     readonly property bool checking: shownStatus === "checking"
     readonly property bool problem: !allowed && !checking
     readonly property bool skipVisible: problem || (checking && slow)
-    readonly property bool pickerVisible: devices.length > 0 && (allowed ? shownHint.length > 0 : problem)
+    readonly property bool pickerVisible: devices.length > 0 && (allowed ? connected && shownHint.length > 0 : problem)
     readonly property var options: {
         const system = devices.find(entry => entry.isDefault);
         return [{ id: "", name: system ? "System default (" + system.name + ")" : "System default" }].concat(devices);
@@ -39,7 +39,7 @@ Item {
         default: return "Checking your microphone.\nLet’s set up typing next.";
         }
     }
-    readonly property bool soundLink: shownStatus === "failed" || (allowed && waiting)
+    readonly property bool soundLink: shownStatus === "failed" || (allowed && connected && waiting)
 
     signal next()
     signal checkRequested()
@@ -63,8 +63,6 @@ Item {
         shownHint = status === "allowed" ? hint : "";
         if (!running && status !== "allowed")
             waiting = false;
-        else if (shownHint)
-            waiting = true;
         connected = false;
         slow = false;
         if (running)
@@ -78,6 +76,8 @@ Item {
     // Allowed and working goes on by itself; a warning waits for Continue.
     function settle() {
         connected = true;
+        if (shownHint)
+            waiting = true;
         if (waiting)
             return;
         advance.interval = reducedMotion ? 0 : Journey.TIMINGS.micAllowed;
@@ -89,7 +89,7 @@ Item {
         if (running || !allowed)
             return;
         shownHint = hint;
-        if (hint) {
+        if (hint && connected) {
             waiting = true;
             advance.stop();
         }
@@ -194,7 +194,7 @@ Item {
             }
             StageText {
                 objectName: "permissionsHint"
-                visible: scene.shownHint.length > 0
+                visible: scene.connected && scene.shownHint.length > 0
                 x: 40
                 width: parent.width - 80
                 color: theme.colors.orange
@@ -236,7 +236,7 @@ Item {
             }
             ActionButton {
                 objectName: "permissionsAction"
-                visible: !scene.running && (scene.problem || scene.waiting)
+                visible: !scene.running && (scene.problem || (scene.connected && scene.waiting))
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: 280
                 text: scene.allowed ? "Continue" : "Check again"
