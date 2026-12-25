@@ -3,8 +3,12 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QLocalServer>
+#include <QLocalSocket>
+#include <QPointer>
 #include <QTemporaryFile>
 #include <QTimer>
 #include <QtTest>
@@ -13,10 +17,12 @@
 #include <unistd.h>
 
 #include "app/cli.h"
-#include "ipc/server.h"
+#include "core/timings.h"
+#include "ipc/protocol.h"
 
 #include "support/files.h"
 
+using namespace Qt::StringLiterals;
 using namespace support;
 
 namespace {
@@ -125,12 +131,76 @@ Ran invoke(const QStringList &args, const kivi::app::Hooks &hooks = {}, const QB
     return ran;
 }
 
+// Records every JSON line, so an empty list can fail. Unknown commands are recorded too.
+class LineLog : public QObject {
+public:
+    struct Answer {
+        bool ok = true;
+        QJsonObject result;
+        QString error;
+        int delayMs = 0;
+    };
+
+    bool listen(const QString &path) {
+        QLocalServer::removeServer(path);
+        if (!m_server.listen(path))
+            return false;
+        QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner);
+        connect(&m_server, &QLocalServer::newConnection, this, [this] { accept(); });
+        return true;
+    }
+
+    void answer(const QString &command, bool ok = true, const QJsonObject &result = {}, const QString &error = {},
+                int delayMs = 0) {
+        m_answers.insert(command, Answer{ok, result, error, delayMs});
+    }
+
+    QList<QJsonObject> requests;
+
+private:
+    void accept() {
+        while (QLocalSocket *socket = m_server.nextPendingConnection()) {
+            connect(socket, &QLocalSocket::readyRead, this, [this, socket] { read(socket); });
+            connect(socket, &QLocalSocket::disconnected, socket, &QLocalSocket::deleteLater);
+        }
+    }
+
+    void read(QLocalSocket *socket) {
+        QByteArray &buffer = m_buffers[socket];
+        buffer.append(socket->readAll());
+        for (const QJsonObject &request : kivi::ipc::takeLines(buffer))
+            replyTo(socket, request);
+    }
+
+    void replyTo(QLocalSocket *socket, const QJsonObject &request) {
+        requests.append(request);
+        const Answer answer = m_answers.value(request.value(u"command"_s).toString());
+        const auto send = [socket = QPointer<QLocalSocket>(socket), request, answer] {
+            if (!socket)
+                return;
+            QJsonObject line{{u"id"_s, request.value(u"id"_s)}, {u"ok"_s, answer.ok}};
+            if (answer.ok)
+                line.insert(u"result"_s, answer.result);
+            else if (!answer.error.isEmpty())
+                line.insert(u"error"_s, answer.error);
+            kivi::ipc::writeLine(*socket, line);
+        };
+        if (answer.delayMs > 0)
+            QTimer::singleShot(answer.delayMs, this, send);
+        else
+            send();
+    }
+
+    QLocalServer m_server;
+    QHash<QLocalSocket *, QByteArray> m_buffers;
+    QHash<QString, Answer> m_answers;
+};
+
 struct Profile {
     QTemporaryDir dir;
     ScopedEnv runtime;
     ScopedEnv socket;
-    kivi::ipc::Server server;
-    QList<QJsonObject> requests;
+    LineLog log;
 
     Profile()
         : runtime("XDG_RUNTIME_DIR", (dir.path() + "/xdg").toUtf8()),
@@ -139,15 +209,7 @@ struct Profile {
         QFile::setPermissions(dir.path() + "/xdg", QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
     }
 
-    bool listen() { return server.listen(dir.path() + "/control.sock"); }
-
-    void on(const QString &command, bool ok = true, const QJsonObject &result = {}, const QString &error = {}) {
-        server.on(command, kivi::ipc::Access::Control,
-                  [this, ok, result, error](const QJsonObject &request, Reply reply) {
-                      requests.append(request);
-                      reply(ok, result, ok ? Message{} : Message::text(error));
-                  });
-    }
+    bool listen() { return log.listen(dir.path() + "/control.sock"); }
 };
 
 void expectSilent(const Ran &ran, std::optional<int> code) {
@@ -156,7 +218,17 @@ void expectSilent(const Ran &ran, std::optional<int> code) {
     QCOMPARE(ran.err, QByteArray());
 }
 
-QString commandOf(const QJsonObject &request) { return request.value(QStringLiteral("command")).toString(); }
+QString commandOf(const QJsonObject &request) { return request.value(u"command"_s).toString(); }
+
+void expectCommand(Profile &profile, const QStringList &args, const QString &command) {
+    profile.log.requests.clear();
+    const Ran ran = invoke(args);
+    expectSilent(ran, 0);
+    QCOMPARE(profile.log.requests.size(), 1);
+    QCOMPARE(commandOf(profile.log.requests.first()), command);
+    QCOMPARE(profile.log.requests.first().value(u"id"_s).toInt(), 1);
+    QCOMPARE(profile.log.requests.first().keys(), QStringList({u"command"_s, u"id"_s}));
+}
 
 } // namespace
 
@@ -165,113 +237,145 @@ class AppCliTests : public QObject {
 
 private slots:
     void initTestCase() {
-        QCoreApplication::setApplicationName(QStringLiteral("kivi"));
+        QCoreApplication::setApplicationName(u"kivi"_s);
         QCoreApplication::setApplicationVersion(QStringLiteral(KIVI_TEST_VERSION));
     }
 
-    void version() {
+    void versionPrintsTheVersion() {
         Profile profile;
+        QVERIFY(profile.listen());
         const Ran ran = invoke({"--version"});
         QCOMPARE(ran.code, 0);
         QCOMPARE(ran.out, QByteArray("kivi " KIVI_TEST_VERSION "\n"));
         QCOMPARE(ran.err, QByteArray());
-        QCOMPARE(profile.requests.size(), 0);
+        QCOMPARE(profile.log.requests.size(), 0);
     }
 
-    void help() {
+    void helpPrintsUsage() {
         Profile profile;
-        for (const char *flag : {"--help", "-h"}) {
-            const Ran ran = invoke({QString::fromLatin1(flag)});
+        QVERIFY(profile.listen());
+        for (const QString &flag : {u"--help"_s, u"-h"_s}) {
+            profile.log.requests.clear();
+            const Ran ran = invoke({flag});
             QCOMPARE(ran.code, 0);
             QCOMPARE(ran.out, usage());
             QCOMPARE(ran.err, QByteArray());
+            QCOMPARE(profile.log.requests.size(), 0);
         }
-        const Ran versionFirst = invoke({"--help", "--version"});
-        QCOMPARE(versionFirst.code, 0);
-        QCOMPARE(versionFirst.out, QByteArray("kivi " KIVI_TEST_VERSION "\n"));
-        QCOMPARE(profile.requests.size(), 0);
     }
 
-    void windowOrPill() {
+    void versionBeatsHelp() {
+        Profile profile;
+        QVERIFY(profile.listen());
+        const Ran ran = invoke({"--help", "--version"});
+        QCOMPARE(ran.code, 0);
+        QCOMPARE(ran.out, QByteArray("kivi " KIVI_TEST_VERSION "\n"));
+        QCOMPARE(ran.err, QByteArray());
+        QCOMPARE(profile.log.requests.size(), 0);
+    }
+
+    void windowAndPillArgumentsAreNotTheCommandLine() {
         for (const QStringList &args : {QStringList{}, QStringList{"--nope"}, QStringList{"--pill"},
                                         QStringList{"--pill", "--version"}, QStringList{"--pill", "--status"}})
             QVERIFY(!kivi::app::isCommandLine(args));
     }
 
-    void dictationAndEdit() {
+    void dictationVerbSendsThatCommand() {
         Profile profile;
         QVERIFY(profile.listen());
-        for (const char *command : {"start", "stop", "toggle", "cancel", "edit_start", "edit_stop", "edit_toggle",
-                                    "edit_cancel", "status"})
-            profile.on(QString::fromLatin1(command));
-
-        const auto sent = [&](const QStringList &args, const char *command) {
-            profile.requests.clear();
-            const Ran ran = invoke(args);
-            expectSilent(ran, 0);
-            QCOMPARE(profile.requests.size(), 1);
-            QCOMPARE(commandOf(profile.requests.first()), QString::fromLatin1(command));
-            QCOMPARE(profile.requests.first().value(QStringLiteral("id")).toInt(), 1);
-            QCOMPARE(profile.requests.first().keys(), QStringList({QStringLiteral("command"), QStringLiteral("id")}));
+        const QList<QPair<QString, QString>> verbs = {
+            {u"start"_s, u"start"_s},
+            {u"stop"_s, u"stop"_s},
+            {u"toggle"_s, u"toggle"_s},
+            {u"cancel"_s, u"cancel"_s},
         };
-        sent({"--dictation", "start"}, "start");
-        sent({"--dictation", "stop"}, "stop");
-        sent({"--dictation", "toggle"}, "toggle");
-        sent({"--dictation", "cancel"}, "cancel");
-        sent({"--edit", "start"}, "edit_start");
-        sent({"--edit", "stop"}, "edit_stop");
-        sent({"--edit", "toggle"}, "edit_toggle");
-        sent({"--edit", "cancel"}, "edit_cancel");
-        sent({"--edit"}, "edit_toggle");
+        for (const auto &verb : verbs)
+            expectCommand(profile, {"--dictation", verb.first}, verb.second);
     }
 
-    void badSubcommands() {
+    void editVerbSendsThatCommand() {
         Profile profile;
         QVERIFY(profile.listen());
-        const Ran missing = invoke({"--dictation"});
-        QCOMPARE(missing.code, 2);
-        QCOMPARE(missing.err, QByteArray("Usage: kivi --dictation <start|stop|toggle|cancel>\n"));
-        QCOMPARE(missing.out, QByteArray());
-        const Ran bogus = invoke({"--dictation", "bogus"});
-        QCOMPARE(bogus.code, 2);
-        QCOMPARE(bogus.err, missing.err);
-        const Ran editBogus = invoke({"--edit", "bogus"});
-        QCOMPARE(editBogus.code, 2);
-        QCOMPARE(editBogus.err, QByteArray("Usage: kivi --edit [start|stop|toggle|cancel]\n"));
-        QCOMPARE(editBogus.out, QByteArray());
-        QCOMPARE(profile.requests.size(), 0);
+        const QList<QPair<QString, QString>> verbs = {
+            {u"start"_s, u"edit_start"_s},
+            {u"stop"_s, u"edit_stop"_s},
+            {u"toggle"_s, u"edit_toggle"_s},
+            {u"cancel"_s, u"edit_cancel"_s},
+        };
+        for (const auto &verb : verbs)
+            expectCommand(profile, {"--edit", verb.first}, verb.second);
+    }
+
+    void editWithoutAVerbSendsToggle() {
+        Profile profile;
+        QVERIFY(profile.listen());
+        expectCommand(profile, {"--edit"}, u"edit_toggle"_s);
+    }
+
+    void dictationWithoutAVerbPrintsUsage() {
+        Profile profile;
+        QVERIFY(profile.listen());
+        const Ran ran = invoke({"--dictation"});
+        QCOMPARE(ran.code, 2);
+        QCOMPARE(ran.err, QByteArray("Usage: kivi --dictation <start|stop|toggle|cancel>\n"));
+        QCOMPARE(ran.out, QByteArray());
+        QCOMPARE(profile.log.requests.size(), 0);
+    }
+
+    void dictationBogusVerbPrintsUsage() {
+        Profile profile;
+        QVERIFY(profile.listen());
+        const Ran ran = invoke({"--dictation", "bogus"});
+        QCOMPARE(ran.code, 2);
+        QCOMPARE(ran.err, QByteArray("Usage: kivi --dictation <start|stop|toggle|cancel>\n"));
+        QCOMPARE(ran.out, QByteArray());
+        QCOMPARE(profile.log.requests.size(), 0);
+    }
+
+    void editBogusVerbPrintsUsage() {
+        Profile profile;
+        QVERIFY(profile.listen());
+        const Ran ran = invoke({"--edit", "bogus"});
+        QCOMPARE(ran.code, 2);
+        QCOMPARE(ran.err, QByteArray("Usage: kivi --edit [start|stop|toggle|cancel]\n"));
+        QCOMPARE(ran.out, QByteArray());
+        QCOMPARE(profile.log.requests.size(), 0);
     }
 
     void refusedStartPrintsTheReason() {
         Profile profile;
         QVERIFY(profile.listen());
-        const QString reason = QStringLiteral("Sign in with your Sarvam account first.");
-        for (const char *command : {"start", "toggle", "edit_start", "edit_toggle"})
-            profile.on(QString::fromLatin1(command), false, {}, reason);
+        const QString reason = u"Sign in with your Sarvam account first."_s;
+        for (const QString &command : {u"start"_s, u"toggle"_s, u"edit_start"_s, u"edit_toggle"_s})
+            profile.log.answer(command, false, {}, reason);
         for (const QStringList &args : {QStringList{"--dictation", "start"}, QStringList{"--dictation", "toggle"},
                                         QStringList{"--edit", "start"}, QStringList{"--edit", "toggle"},
                                         QStringList{"--edit"}}) {
-            profile.requests.clear();
+            profile.log.requests.clear();
             const Ran ran = invoke(args);
             QCOMPARE(ran.code, 1);
             QCOMPARE(ran.out, QByteArray());
             QCOMPARE(ran.err, QByteArray("Sign in with your Sarvam account first.\n"));
-            QCOMPARE(profile.requests.size(), 1);
+            QCOMPARE(profile.log.requests.size(), 1);
         }
     }
 
     void missingErrorPrintsRequestFailed() {
         Profile profile;
         QVERIFY(profile.listen());
-        profile.on(QStringLiteral("start"), false);
+        profile.log.answer(u"start"_s, false);
         const Ran ran = invoke({"--dictation", "start"});
         QCOMPARE(ran.code, 1);
         QCOMPARE(ran.err, QByteArray("Request failed.\n"));
         QCOMPARE(ran.out, QByteArray());
+        QCOMPARE(profile.log.requests.size(), 1);
     }
 
+    // stop and cancel use requestSync, so a missing service is still success.
+    // The runtime dir stays set so QStandardPaths does not warn into the captured stdout.
     void stopAndCancelNeedNoService() {
         Profile profile;
+        QVERIFY(profile.dir.isValid());
         for (const QStringList &args : {QStringList{"--dictation", "stop"}, QStringList{"--dictation", "cancel"},
                                         QStringList{"--edit", "stop"}, QStringList{"--edit", "cancel"}}) {
             QElapsedTimer timer;
@@ -280,31 +384,30 @@ private slots:
             expectSilent(ran, 0);
             QVERIFY2(timer.elapsed() < 2000, qPrintable(args.join(' ')));
         }
-        QCOMPARE(profile.requests.size(), 0);
     }
 
     void statusPrintsTheResult() {
         Profile profile;
         QVERIFY(profile.listen());
-        const QJsonObject result{{QStringLiteral("signedIn"), false},
-                                 {QStringLiteral("email"), QString()},
-                                 {QStringLiteral("name"), QString()},
-                                 {QStringLiteral("phase"), QStringLiteral("idle")},
-                                 {QStringLiteral("partial"), QString()},
-                                 {QStringLiteral("lastText"), QString()},
-                                 {QStringLiteral("lastRaw"), QString()},
-                                 {QStringLiteral("error"), QString()},
-                                 {QStringLiteral("outputWarning"), QString()},
-                                 {QStringLiteral("lastTakeStatus"), QString()},
-                                 {QStringLiteral("lastTakeRetryable"), false},
-                                 {QStringLiteral("lastTakeId"), QString()},
-                                 {QStringLiteral("retrying"), false},
-                                 {QStringLiteral("pendingEmail"), QString()},
-                                 {QStringLiteral("otpSent"), false},
-                                 {QStringLiteral("busy"), false},
-                                 {QStringLiteral("oauthPending"), false},
-                                 {QStringLiteral("settings"), QJsonObject{{QStringLiteral("appearance"), QStringLiteral("system")}}}};
-        profile.on(QStringLiteral("status"), true, result);
+        const QJsonObject result{{u"signedIn"_s, false},
+                                 {u"email"_s, QString()},
+                                 {u"name"_s, QString()},
+                                 {u"phase"_s, u"idle"_s},
+                                 {u"partial"_s, QString()},
+                                 {u"lastText"_s, QString()},
+                                 {u"lastRaw"_s, QString()},
+                                 {u"error"_s, QString()},
+                                 {u"outputWarning"_s, QString()},
+                                 {u"lastTakeStatus"_s, QString()},
+                                 {u"lastTakeRetryable"_s, false},
+                                 {u"lastTakeId"_s, QString()},
+                                 {u"retrying"_s, false},
+                                 {u"pendingEmail"_s, QString()},
+                                 {u"otpSent"_s, false},
+                                 {u"busy"_s, false},
+                                 {u"oauthPending"_s, false},
+                                 {u"settings"_s, QJsonObject{{u"appearance"_s, u"system"_s}}}};
+        profile.log.answer(u"status"_s, true, result);
         const Ran ran = invoke({"--status"});
         QCOMPARE(ran.code, 0);
         QCOMPARE(ran.err, QByteArray());
@@ -330,106 +433,163 @@ private slots:
                                      "    },\n"
                                      "    \"signedIn\": false\n"
                                      "}\n"));
-        QCOMPARE(profile.requests.size(), 1);
-        QCOMPARE(commandOf(profile.requests.first()), QStringLiteral("status"));
+        QCOMPARE(profile.log.requests.size(), 1);
+        QCOMPARE(commandOf(profile.log.requests.first()), u"status"_s);
     }
 
     void helpBeatsACommand() {
         Profile profile;
         QVERIFY(profile.listen());
-        profile.on(QStringLiteral("start"));
         const Ran ran = invoke({"--dictation", "start", "--help"});
         QCOMPARE(ran.code, 0);
         QCOMPARE(ran.out, usage());
-        QCOMPARE(profile.requests.size(), 0);
+        QCOMPARE(ran.err, QByteArray());
+        QCOMPARE(profile.log.requests.size(), 0);
     }
 
-    void previews() {
+    void selectionPreviewPrintsTheHook() {
         Profile profile;
-        QStringList seen;
+        QVERIFY(profile.listen());
         int selections = 0;
         kivi::app::Hooks hooks;
-        const QJsonObject selected{{QStringLiteral("app"), QStringLiteral("firefox")},
-                                   {QStringLiteral("selected"), QStringLiteral("selected words\n")}};
+        const QJsonObject selected{{u"app"_s, u"firefox"_s}, {u"selected"_s, u"selected words\n"_s}};
         hooks.selectionPreview = [&] {
             ++selections;
             return selected;
         };
-        hooks.contextPreview = [&](const QStringList &args) {
-            seen = args;
-            return QJsonObject{{QStringLiteral("screen_nodes"), QJsonArray()}};
-        };
-        const Ran selection = invoke({"--selection-preview"}, hooks);
-        QCOMPARE(selection.code, 0);
-        QCOMPARE(selection.err, QByteArray());
-        QCOMPARE(selection.out, QByteArray("{\n"
-                                           "    \"app\": \"firefox\",\n"
-                                           "    \"selected\": \"selected words\\n\"\n"
-                                           "}\n"));
+        const Ran ran = invoke({"--selection-preview"}, hooks);
+        QCOMPARE(ran.code, 0);
+        QCOMPARE(ran.err, QByteArray());
+        QCOMPARE(ran.out, QByteArray("{\n"
+                                     "    \"app\": \"firefox\",\n"
+                                     "    \"selected\": \"selected words\\n\"\n"
+                                     "}\n"));
         QCOMPARE(selections, 1);
-
-        const QStringList withTarget{"--context-preview", "firefox", "Chat", "4242"};
-        const Ran context = invoke(withTarget, hooks);
-        QCOMPARE(context.code, 0);
-        QCOMPARE(context.err, QByteArray());
-        QCOMPARE(context.out, indented(QJsonObject{{QStringLiteral("screen_nodes"), QJsonArray()}}));
-        QCOMPARE(seen, withTarget);
-
-        const Ran bare = invoke({"--context-preview"}, hooks);
-        QCOMPARE(bare.code, 0);
-        QCOMPARE(seen, QStringList{"--context-preview"});
-        QCOMPARE(profile.requests.size(), 0);
-
-        const Ran both = invoke({"--selection-preview", "--context-preview"}, hooks);
-        QCOMPARE(both.out, selection.out);
-        QCOMPARE(selections, 2);
+        QCOMPARE(profile.log.requests.size(), 0);
     }
 
-    void clipboardCapture() {
+    void contextPreviewPassesTheTarget() {
         Profile profile;
         QVERIFY(profile.listen());
-        profile.on(QStringLiteral("clipboard_record"));
-        const auto capture = [&](const QByteArray &input, const char *state = nullptr) {
-            std::optional<ScopedEnv> clipboard;
-            if (state)
-                clipboard.emplace("CLIPBOARD_STATE", state);
-            profile.requests.clear();
-            return invoke({"--clipboard-capture"}, {}, &input);
+        QStringList seen;
+        kivi::app::Hooks hooks;
+        hooks.contextPreview = [&](const QStringList &args) {
+            seen = args;
+            return QJsonObject{{u"screen_nodes"_s, QJsonArray()}};
         };
+        const QStringList withTarget{"--context-preview", "firefox", "Chat", "4242"};
+        const Ran ran = invoke(withTarget, hooks);
+        QCOMPARE(ran.code, 0);
+        QCOMPARE(ran.err, QByteArray());
+        QCOMPARE(ran.out, indented(QJsonObject{{u"screen_nodes"_s, QJsonArray()}}));
+        QCOMPARE(seen, withTarget);
+        QCOMPARE(profile.log.requests.size(), 0);
+    }
 
-        expectSilent(capture("a password", "sensitive"), 0);
-        expectSilent(capture("a password", "clear"), 0);
-        expectSilent(capture("a password", "nil"), 0);
-        QCOMPARE(profile.requests.size(), 0);
-        expectSilent(capture("   \n"), 0);
-        expectSilent(capture(QByteArray(200001, 'a')), 0);
-        QCOMPARE(profile.requests.size(), 0);
+    void contextPreviewWithoutATargetPassesTheFlag() {
+        Profile profile;
+        QVERIFY(profile.listen());
+        QStringList seen;
+        kivi::app::Hooks hooks;
+        hooks.contextPreview = [&](const QStringList &args) {
+            seen = args;
+            return QJsonObject{};
+        };
+        const Ran ran = invoke({"--context-preview"}, hooks);
+        QCOMPARE(ran.code, 0);
+        QCOMPARE(seen, QStringList{"--context-preview"});
+        QCOMPARE(profile.log.requests.size(), 0);
+    }
 
-        const Ran kept = capture("copied elsewhere");
-        expectSilent(kept, 0);
-        QCOMPARE(profile.requests.size(), 1);
-        const QJsonObject request = profile.requests.first();
-        QCOMPARE(commandOf(request), QStringLiteral("clipboard_record"));
-        QCOMPARE(request.value(QStringLiteral("text")).toString(), QStringLiteral("copied elsewhere"));
-        QCOMPARE(request.value(QStringLiteral("source")).toString(), QStringLiteral("general"));
-        QCOMPARE(request.value(QStringLiteral("id")).toInt(), 1);
+    void selectionPreviewBeatsContextPreview() {
+        Profile profile;
+        QVERIFY(profile.listen());
+        int selections = 0;
+        bool contextCalled = false;
+        kivi::app::Hooks hooks;
+        const QJsonObject selected{{u"app"_s, u"firefox"_s}, {u"selected"_s, u"selected words\n"_s}};
+        hooks.selectionPreview = [&] {
+            ++selections;
+            return selected;
+        };
+        hooks.contextPreview = [&](const QStringList &) {
+            contextCalled = true;
+            return QJsonObject{{u"screen_nodes"_s, QJsonArray()}};
+        };
+        const Ran ran = invoke({"--selection-preview", "--context-preview"}, hooks);
+        QCOMPARE(ran.code, 0);
+        QCOMPARE(ran.out, QByteArray("{\n"
+                                     "    \"app\": \"firefox\",\n"
+                                     "    \"selected\": \"selected words\\n\"\n"
+                                     "}\n"));
+        QCOMPARE(selections, 1);
+        QVERIFY(!contextCalled);
+        QCOMPARE(profile.log.requests.size(), 0);
+    }
 
-        profile.requests.clear();
+    void clipboardCaptureSkipsSensitiveState() {
+        Profile profile;
+        QVERIFY(profile.listen());
+        const QByteArray input = "a password";
+        for (const char *state : {"sensitive", "clear", "nil"}) {
+            ScopedEnv clipboard("CLIPBOARD_STATE", state);
+            const Ran ran = invoke({"--clipboard-capture"}, {}, &input);
+            expectSilent(ran, 0);
+        }
+        QCOMPARE(profile.log.requests.size(), 0);
+    }
+
+    void clipboardCaptureSkipsBlankText() {
+        Profile profile;
+        QVERIFY(profile.listen());
+        const QByteArray input = "   \n";
+        expectSilent(invoke({"--clipboard-capture"}, {}, &input), 0);
+        QCOMPARE(profile.log.requests.size(), 0);
+    }
+
+    void clipboardCaptureSkipsOversizedText() {
+        Profile profile;
+        QVERIFY(profile.listen());
+        const QByteArray input(200001, 'a');
+        expectSilent(invoke({"--clipboard-capture"}, {}, &input), 0);
+        QCOMPARE(profile.log.requests.size(), 0);
+    }
+
+    void clipboardCaptureSendsTheText() {
+        Profile profile;
+        QVERIFY(profile.listen());
+        const QByteArray input = "copied elsewhere";
+        expectSilent(invoke({"--clipboard-capture"}, {}, &input), 0);
+        QCOMPARE(profile.log.requests.size(), 1);
+        const QJsonObject request = profile.log.requests.first();
+        QCOMPARE(commandOf(request), u"clipboard_record"_s);
+        QCOMPARE(request.value(u"text"_s).toString(), u"copied elsewhere"_s);
+        QCOMPARE(request.value(u"source"_s).toString(), u"general"_s);
+        QCOMPARE(request.value(u"id"_s).toInt(), 1);
+    }
+
+    void clipboardCaptureKeepsTwoHundredThousandBytes() {
+        Profile profile;
+        QVERIFY(profile.listen());
         const QByteArray full(200000, 'b');
-        expectSilent(capture(full), 0);
-        QCOMPARE(profile.requests.size(), 1);
-        QCOMPARE(profile.requests.first().value(QStringLiteral("text")).toString(), QString::fromUtf8(full));
+        expectSilent(invoke({"--clipboard-capture"}, {}, &full), 0);
+        QCOMPARE(profile.log.requests.size(), 1);
+        QCOMPARE(profile.log.requests.first().value(u"text"_s).toString(), QString::fromUtf8(full));
+    }
 
+    void clipboardCaptureWithPillStillSends() {
+        Profile profile;
+        QVERIFY(profile.listen());
         const QByteArray text = "kept";
-        profile.requests.clear();
-        const Ran first = invoke({"--clipboard-capture", "--pill"}, {}, &text);
-        expectSilent(first, 0);
-        QCOMPARE(commandOf(profile.requests.first()), QStringLiteral("clipboard_record"));
-        QCOMPARE(profile.requests.first().value(QStringLiteral("text")).toString(), QStringLiteral("kept"));
+        expectSilent(invoke({"--clipboard-capture", "--pill"}, {}, &text), 0);
+        QCOMPARE(profile.log.requests.size(), 1);
+        QCOMPARE(commandOf(profile.log.requests.first()), u"clipboard_record"_s);
+        QCOMPARE(profile.log.requests.first().value(u"text"_s).toString(), u"kept"_s);
     }
 
     void daemonWhenTheSocketIsTaken() {
         Profile profile;
+        QVERIFY(profile.listen());
         int calls = 0;
         kivi::app::Hooks hooks;
         hooks.daemon = [&] {
@@ -439,63 +599,72 @@ private slots:
         const Ran ran = invoke({"--daemon"}, hooks);
         expectSilent(ran, 0);
         QCOMPARE(calls, 1);
-        QCOMPARE(profile.requests.size(), 0);
+        QCOMPARE(profile.log.requests.size(), 0);
     }
 
-    void replyTimeouts() {
+    void dictationStartTimesOut() {
         Profile profile;
         QVERIFY(profile.listen());
-        const auto delay = [&](const char *command, int ms, bool ok = true) {
-            profile.server.on(QString::fromLatin1(command), kivi::ipc::Access::Control,
-                              [&profile, ms, ok](const QJsonObject &request, Reply reply) {
-                                  profile.requests.append(request);
-                                  QTimer::singleShot(ms, &profile.server, [reply, ok] {
-                                      reply(ok, {}, ok ? Message{} : Message::text(QStringLiteral("too late")));
-                                  });
-                              });
-        };
-
-        delay("start", 2600);
+        const int timeout = Kivi::kTimings.app.dictationReply;
+        profile.log.answer(u"start"_s, true, {}, {}, timeout + 100);
         QElapsedTimer timer;
         timer.start();
-        const Ran start = invoke({"--dictation", "start"});
-        const qint64 startWait = timer.elapsed();
-        QCOMPARE(start.code, 1);
-        QCOMPARE(start.err, QByteArray("Kivi did not answer.\n"));
-        QCOMPARE(start.out, QByteArray());
-        QVERIFY(startWait >= 2400);
-        QVERIFY(startWait < 3200);
+        const Ran ran = invoke({"--dictation", "start"});
+        const qint64 waited = timer.elapsed();
+        QCOMPARE(ran.code, 1);
+        QCOMPARE(ran.err, QByteArray("Kivi did not answer.\n"));
+        QCOMPARE(ran.out, QByteArray());
+        QVERIFY(waited >= timeout - 100);
+        QVERIFY(waited < timeout + 700);
+    }
 
-        delay("edit_start", 2600);
-        timer.restart();
-        const Ran edit = invoke({"--edit", "start"});
-        const qint64 editWait = timer.elapsed();
-        expectSilent(edit, 0);
-        QVERIFY(editWait >= 2500);
-        QVERIFY(editWait < 4000);
+    void editStartWaitsForTheReply() {
+        Profile profile;
+        QVERIFY(profile.listen());
+        constexpr int kDelayMs = 2600;
+        profile.log.answer(u"edit_start"_s, true, {}, {}, kDelayMs);
+        QElapsedTimer timer;
+        timer.start();
+        const Ran ran = invoke({"--edit", "start"});
+        const qint64 waited = timer.elapsed();
+        expectSilent(ran, 0);
+        QVERIFY(waited >= kDelayMs - 100);
+        QVERIFY(waited < Kivi::kTimings.app.editReply - 2000);
+    }
 
-        delay("stop", 2000, false);
-        timer.restart();
-        const Ran stop = invoke({"--dictation", "stop"});
-        const qint64 stopWait = timer.elapsed();
-        expectSilent(stop, 0);
-        QVERIFY(stopWait >= 400);
-        QVERIFY(stopWait < 1000);
+    void silentStopReturnsBeforeTheReply() {
+        Profile profile;
+        QVERIFY(profile.listen());
+        const int timeout = Kivi::kTimings.app.silentStop;
+        profile.log.answer(u"stop"_s, false, {}, u"too late"_s, 2000);
+        QElapsedTimer timer;
+        timer.start();
+        const Ran ran = invoke({"--dictation", "stop"});
+        const qint64 waited = timer.elapsed();
+        expectSilent(ran, 0);
+        QVERIFY(waited >= timeout - 100);
+        QVERIFY(waited < timeout + 500);
+    }
 
-        delay("clipboard_record", 2200);
-        timer.restart();
+    void clipboardCaptureReturnsBeforeTheReply() {
+        Profile profile;
+        QVERIFY(profile.listen());
+        const int timeout = Kivi::kTimings.app.clipboardCapture;
+        profile.log.answer(u"clipboard_record"_s, true, {}, {}, 2200);
+        QElapsedTimer timer;
+        timer.start();
         const QByteArray text = "copied elsewhere";
-        const Ran copy = invoke({"--clipboard-capture"}, {}, &text);
-        const qint64 copyWait = timer.elapsed();
-        expectSilent(copy, 0);
-        QVERIFY(copyWait >= 1400);
-        QVERIFY(copyWait < 2000);
+        const Ran ran = invoke({"--clipboard-capture"}, {}, &text);
+        const qint64 waited = timer.elapsed();
+        expectSilent(ran, 0);
+        QVERIFY(waited >= timeout - 100);
+        QVERIFY(waited < timeout + 500);
     }
 
     void quitSignalEndsTheProcess() {
         auto *app = QCoreApplication::instance();
         kivi::app::installQuitSignalHandlers(*app);
-        QTimer::singleShot(0, [] { ::raise(SIGTERM); });
+        QTimer::singleShot(0, app, [] { ::raise(SIGTERM); });
         QTimer::singleShot(2000, app, &QCoreApplication::quit);
         QElapsedTimer timer;
         timer.start();
