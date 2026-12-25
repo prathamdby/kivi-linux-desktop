@@ -511,6 +511,22 @@ private slots:
         QCOMPARE(app.warnings, QStringList());
     }
 
+    void clearedMicWarningWaitsForContinue() {
+        Walkthrough app(QVariantMap{{"settings", QVariantMap{{"onboardingScene", "Meet"}}},
+                                    {"micStatus", "allowed"},
+                                    {"micHint", "muted"}});
+        QVERIFY(app.active);
+        QVERIFY(app.shown(QStringLiteral("permissionsAction")));
+        QCOMPARE(app.text(QStringLiteral("permissionsAction")), QStringLiteral("Continue"));
+        app.flow()->setProperty("micHint", QString());
+        QTest::qWait(50);
+        QCOMPARE(app.screen(), QStringLiteral("permissions"));
+        QVERIFY(app.shown(QStringLiteral("permissionsAction")));
+        QVERIFY(!app.shown(QStringLiteral("permissionsHint")));
+        QCOMPARE(app.text(QStringLiteral("permissionsStatus")), QStringLiteral("✓ Microphone allowed"));
+        QCOMPARE(app.warnings, QStringList());
+    }
+
     void languageAndPermissionsEndTheRunningTake() {
         Walkthrough app(QVariantMap{{"settings", QVariantMap{{"onboardingScene", "Meet"}}}});
         QVERIFY(app.active);

@@ -14,6 +14,7 @@ Item {
 
     property bool connected: false
     property bool slow: false
+    property bool warned: false
 
     readonly property bool allowed: status === "allowed"
     readonly property bool checking: status === "checking"
@@ -48,6 +49,7 @@ Item {
         connect.stop();
         advance.stop();
         if (checking) {
+            warned = false;
             slowTimer.restart();
         } else {
             slowTimer.stop();
@@ -55,20 +57,26 @@ Item {
                 settle();
             else if (allowed)
                 connect.restart();
+            else
+                warned = false;
         }
     }
 
     // Allowed and working goes on by itself; a warning waits for Continue.
     function settle() {
         connected = true;
-        if (hint)
+        if (hint) {
+            warned = true;
+            return;
+        }
+        if (warned)
             return;
         advance.interval = reducedMotion ? 0 : Journey.TIMINGS.micAllowed;
         advance.restart();
     }
 
     onStatusChanged: follow()
-    onHintChanged: follow()
+    onHintChanged: if (!(allowed && connected)) follow()
     Component.onCompleted: {
         follow();
         checkRequested();
@@ -203,7 +211,7 @@ Item {
             }
             ActionButton {
                 objectName: "permissionsAction"
-                visible: !scene.checking && (!scene.allowed || scene.hint.length > 0)
+                visible: !scene.checking && (!scene.allowed || scene.hint.length > 0 || scene.warned)
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: 280
                 text: scene.allowed ? "Continue" : "Check again"
