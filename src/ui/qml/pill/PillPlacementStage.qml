@@ -186,6 +186,7 @@ Item {
 
     Item {
         id: orbButton
+        objectName: "placementOrb"
         width: 78
         height: 78
         x: root.width / 2 - width / 2

@@ -39,6 +39,55 @@ function processingColor() {
     return "#5E92FF";
 }
 
+function warmupColor() {
+    return "#ACB0A8";
+}
+
+function idleInk(light) {
+    return light ? "#747E8E" : "#D6DCE6";
+}
+
+function copiedInk() {
+    return "#BBD987";
+}
+
+var sweepAccents = [
+    [48, 188, 237],
+    [224, 210, 255],
+    [252, 81, 48],
+    [252, 252, 98],
+    [187, 217, 135]
+];
+
+function sweepRgb(p) {
+    const n = sweepAccents.length;
+    const base = Math.floor(p);
+    let t = p - base;
+    t = t * t * (3 - 2 * t);
+    const i = ((base % n) + n) % n;
+    const a = sweepAccents[i];
+    const b = sweepAccents[(i + 1) % n];
+    return [
+        Math.round(a[0] + (b[0] - a[0]) * t),
+        Math.round(a[1] + (b[1] - a[1]) * t),
+        Math.round(a[2] + (b[2] - a[2]) * t)
+    ];
+}
+
+function easeFactor(dtMs) {
+    const frames = Math.min(3, Math.max(0, dtMs / 16));
+    return 1 - Math.pow(1 - 0.18, frames);
+}
+
+function easeToward(current, target, dtMs, snap, reduceMotion) {
+    if (reduceMotion)
+        return target;
+    let next = current + (target - current) * easeFactor(dtMs);
+    if (Math.abs(target - next) < snap)
+        next = target;
+    return next;
+}
+
 function rgba(hex, alpha) {
     const value = String(hex).replace("#", "");
     const r = parseInt(value.substring(0, 2), 16);

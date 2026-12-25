@@ -66,6 +66,10 @@ struct Timings {
         int roundingProcessExit = 1000;
         int themeReconnect = 1000;
         int themeReconnectMax = 60000;
+        int pillDoubleClick = 400;
+        int pillDoubleClickFloor = 200;
+        int pillDockReturn = 200;
+        int pillMotionFrame = 16;
     } ui;
     struct {
         int busCall = 400;

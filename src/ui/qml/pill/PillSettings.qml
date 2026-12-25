@@ -167,7 +167,7 @@ ColumnLayout {
         onTriggered: root.pillWaveSpeedChangeRequested(speedSlider.value)
     }
 
-    OrbPlacementStage {
+    PillPlacementStage {
         id: stage
         objectName: "orbPlacementStage"
         Layout.fillWidth: true

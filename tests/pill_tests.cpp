@@ -14,6 +14,7 @@
 #include <QtTest>
 
 #include <cmath>
+#include <functional>
 
 #include "ui/pill/pillgeometry.h"
 #include "ui/pill/pillplacement.h"
@@ -72,6 +73,18 @@ struct QmlView {
     QQuickView view;
     QStringList warnings;
 };
+
+int countWhere(const QImage &image, const QRect &region, const std::function<bool(QColor)> &pred) {
+    int count = 0;
+    const QRect bounds = region.intersected(image.rect());
+    for (int y = bounds.top(); y <= bounds.bottom(); ++y) {
+        for (int x = bounds.left(); x <= bounds.right(); ++x) {
+            if (pred(image.pixelColor(x, y)))
+                ++count;
+        }
+    }
+    return count;
+}
 
 QImage grab(QQuickView &view, const QColor &background = Qt::transparent) {
     view.setColor(background);
@@ -255,6 +268,7 @@ private slots:
         placement.cancelDrag();
         placement.restoreOrigin(400, 300);
         cleared.clear();
+        placement.setReduceMotion(true);
         clock = 5000;
         placement.press(QPoint(400, 300), true);
         placement.release(QPoint(400, 300));
@@ -447,7 +461,7 @@ private slots:
         QTemporaryDir dir;
         Theme theme(dir.path() + "/theme");
         QmlView qml(theme);
-        QVERIFY2(qml.load(QUrl(QStringLiteral("qrc:/pill/OrbPlacementStage.qml"))),
+        QVERIFY2(qml.load(QUrl(QStringLiteral("qrc:/pill/PillPlacementStage.qml"))),
                  qPrintable(qml.warnings.join('\n')));
         QQuickItem *stage = qml.root();
         QVERIFY(stage);
@@ -705,6 +719,350 @@ private slots:
         QCOMPARE(requested.first().at(0).toString(), QStringLiteral("top"));
         QCOMPARE(settings->property("shownPosition").toString(), QStringLiteral("top"));
         QCOMPARE(qml.item("positionBox")->property("currentIndex").toInt(), 0);
+        QVERIFY2(qml.warnings.isEmpty(), qPrintable(qml.warnings.join('\n')));
+    }
+
+    void dragClearsTheHandlePress() {
+        const QRect workArea(0, 0, 1920, 1080);
+        PillPlacement placement;
+        placement.setWorkArea(workArea);
+        placement.setPosition(QStringLiteral("bottom"));
+        qint64 clock = 1000;
+        placement.setClock([&clock] { return clock; });
+        placement.restoreOrigin(500, 400);
+        const QPoint parked = placement.topLeft();
+        QSignalSpy cleared(&placement, &PillPlacement::originCleared);
+
+        placement.press(QPoint(500, 400), true);
+        placement.move(QPoint(520, 400));
+        QVERIFY(placement.dragging());
+        placement.release(QPoint(520, 400));
+        QVERIFY(placement.parked());
+        const QPoint dragged = placement.topLeft();
+        QVERIFY(dragged != parked);
+        clock = 1200;
+        placement.press(QPoint(520, 400), true);
+        QVERIFY(placement.parked());
+        QCOMPARE(cleared.count(), 0);
+        QCOMPARE(placement.topLeft(), dragged);
+        placement.release(QPoint(520, 400));
+
+        placement.restoreOrigin(500, 400);
+        placement.setReduceMotion(true);
+        clock = 3000;
+        placement.press(QPoint(500, 400), true);
+        placement.move(QPoint(504, 400));
+        QVERIFY(!placement.dragging());
+        placement.release(QPoint(504, 400));
+        QVERIFY(placement.parked());
+        clock = 3300;
+        placement.press(QPoint(504, 400), true);
+        QVERIFY(!placement.parked());
+        QCOMPARE(placement.topLeft(), dockWindowTopLeft(QStringLiteral("bottom"), workArea, 1.3));
+    }
+
+    void sameDockSideKeepsTheDraggedSpot() {
+        const QRect workArea(0, 0, 1920, 1080);
+        PillPlacement placement;
+        placement.setWorkArea(workArea);
+        placement.setPosition(QStringLiteral("bottom"));
+        placement.restoreOrigin(500, 400);
+        const QPoint parked = placement.topLeft();
+        QSignalSpy cleared(&placement, &PillPlacement::originCleared);
+        placement.setPosition(QStringLiteral("bottom"));
+        placement.setPosition(QStringLiteral("nonsense"));
+        QVERIFY(placement.parked());
+        QCOMPARE(placement.topLeft(), parked);
+        QCOMPARE(placement.position(), QStringLiteral("bottom"));
+        QCOMPARE(cleared.count(), 0);
+
+        placement.press(QPoint(500, 400), true);
+        placement.move(QPoint(540, 400));
+        QVERIFY(placement.dragging());
+        const QPoint mid = placement.topLeft();
+        placement.setPosition(QStringLiteral("bottom"));
+        QVERIFY(placement.dragging());
+        QCOMPARE(placement.topLeft(), mid);
+        placement.move(QPoint(541, 400));
+        QCOMPARE(placement.topLeft().x(), mid.x() + 1);
+    }
+
+    void scaleAndWorkAreaKeepADrag() {
+        const QRect workArea(0, 0, 1920, 1080);
+        PillPlacement placement;
+        placement.setWorkArea(workArea);
+        placement.setPosition(QStringLiteral("bottom"));
+        const QPoint docked = placement.topLeft();
+        placement.press(QPoint(960, 1000), true);
+        placement.move(QPoint(1100, 700));
+        QVERIFY(placement.dragging());
+        const QPoint dragged = placement.topLeft();
+        QVERIFY(dragged != docked);
+        const QPointF center = placement.orbCenter();
+
+        placement.setScale(1.0);
+        QVERIFY(placement.dragging());
+        const QPointF kept = clampOrbCenter(center, workArea, 1.0);
+        QCOMPARE(placement.topLeft(), windowTopLeftForCenter(kept, 1.0));
+        QVERIFY(placement.topLeft() != dockWindowTopLeft(QStringLiteral("bottom"), workArea, 1.0));
+        const QPoint afterScale = placement.topLeft();
+        placement.move(QPoint(1101, 700));
+        QCOMPARE(placement.topLeft().x(), afterScale.x() + 1);
+        QCOMPARE(placement.topLeft().y(), afterScale.y());
+
+        const QPointF beforeArea = placement.orbCenter();
+        const QRect shrunk(0, 0, 400, 300);
+        placement.setWorkArea(shrunk);
+        QVERIFY(placement.dragging());
+        QCOMPARE(placement.topLeft(),
+                 windowTopLeftForCenter(clampOrbCenter(beforeArea, shrunk, 1.0), 1.0));
+        QVERIFY(placement.topLeft() != dockWindowTopLeft(QStringLiteral("bottom"), shrunk, 1.0));
+    }
+
+    void doubleClickGlidesBackToTheDock() {
+        const QRect workArea(0, 0, 1920, 1080);
+        PillPlacement placement;
+        placement.setWorkArea(workArea);
+        placement.setPosition(QStringLiteral("bottom"));
+        placement.setReduceMotion(false);
+        qint64 clock = 1000;
+        placement.setClock([&clock] { return clock; });
+        placement.restoreOrigin(400, 300);
+        const QPoint from = placement.topLeft();
+        const QPoint to = dockWindowTopLeft(QStringLiteral("bottom"), workArea, 1.3);
+        QVERIFY(from != to);
+
+        QSignalSpy cleared(&placement, &PillPlacement::originCleared);
+        placement.press(QPoint(400, 300), true);
+        placement.release(QPoint(400, 300));
+        QVERIFY(placement.parked());
+        clock = 1200;
+        placement.press(QPoint(400, 300), true);
+        QVERIFY(!placement.parked());
+        QCOMPARE(cleared.count(), 1);
+        QCOMPARE(placement.topLeft(), from);
+
+        clock = 1250;
+        const double eased = 0.25 * 0.25 * (3.0 - 2.0 * 0.25);
+        QCOMPARE(eased, 0.15625);
+        const QPoint mid(qRound(from.x() + (to.x() - from.x()) * eased),
+                         qRound(from.y() + (to.y() - from.y()) * eased));
+        QTRY_COMPARE(placement.topLeft(), mid);
+        const QPoint linear(qRound(from.x() + (to.x() - from.x()) * 0.25),
+                            qRound(from.y() + (to.y() - from.y()) * 0.25));
+        QVERIFY(placement.topLeft() != linear);
+        QVERIFY(placement.topLeft() != to);
+
+        clock = 1400;
+        QTRY_COMPARE(placement.topLeft(), to);
+
+        placement.restoreOrigin(400, 300);
+        placement.setReduceMotion(true);
+        clock = 2000;
+        placement.press(QPoint(400, 300), true);
+        placement.release(QPoint(400, 300));
+        clock = 2200;
+        placement.press(QPoint(400, 300), true);
+        QCOMPARE(placement.topLeft(), to);
+    }
+
+    void speakingSweepAndWarmupAreDrawable() {
+        QTemporaryDir dir;
+        Theme theme(dir.path() + "/theme");
+        theme.setAppearance(QStringLiteral("dark"));
+        QmlView qml(theme);
+        QVERIFY2(qml.load(QUrl(QStringLiteral("qrc:/pill/PillOrb.qml"))), qPrintable(qml.warnings.join('\n')));
+        QQuickItem *orb = qml.root();
+        QVERIFY(orb);
+        orb->setProperty("pauseMotion", true);
+        orb->setProperty("reduceMotion", true);
+        orb->setProperty("accent", QStringLiteral("paper"));
+        orb->setProperty("speaking", true);
+        QVariantList history;
+        for (int i = 0; i < 15; ++i)
+            history << 1.0;
+        orb->setProperty("waveHistory", history);
+        orb->setProperty("waveSlot", 0);
+        orb->setProperty("wavePhase", 0);
+        orb->setProperty("live", true);
+
+        QImage speaking = grab(qml.view, QColor("#FFFFFF"));
+        const int sweep = countWhere(speaking, speaking.rect(), [](QColor pixel) {
+            return pixel.blue() > pixel.red() + 25 && pixel.blue() > 120 && pixel.blue() > pixel.green();
+        });
+        QVERIFY2(sweep > 8, qPrintable(QStringLiteral("sweep pixels %1").arg(sweep)));
+
+        orb->setProperty("speaking", false);
+        orb->setProperty("talking", false);
+        orb->setProperty("warming", true);
+        orb->setProperty("micLevel", 0);
+        QImage warming = grab(qml.view, QColor("#FFFFFF"));
+        const int gray = countWhere(warming, warming.rect(), [](QColor pixel) {
+            return pixel.red() > 120 && pixel.red() < 200 && pixel.green() > 120 && pixel.green() < 200
+                   && pixel.blue() > 110 && pixel.blue() < 190 && qAbs(pixel.red() - pixel.green()) < 30
+                   && qAbs(pixel.green() - pixel.blue()) < 30;
+        });
+        const int processing = countWhere(warming, warming.rect(), [](QColor pixel) {
+            return pixel.blue() > 180 && pixel.blue() > pixel.red() + 40;
+        });
+        QVERIFY2(gray > 4, qPrintable(QStringLiteral("warmup pixels %1").arg(gray)));
+        QCOMPARE(processing, 0);
+        QVERIFY2(qml.warnings.isEmpty(), qPrintable(qml.warnings.join('\n')));
+    }
+
+    void copyEndDrawsDividesAndSignals() {
+        QTemporaryDir dir;
+        Theme theme(dir.path() + "/theme");
+        theme.setAppearance(QStringLiteral("dark"));
+        QmlView qml(theme);
+        QVERIFY2(qml.load(QUrl(QStringLiteral("qrc:/pill/PillOrb.qml"))), qPrintable(qml.warnings.join('\n')));
+        QQuickItem *orb = qml.root();
+        QVERIFY(orb);
+        orb->setProperty("pauseMotion", true);
+        orb->setProperty("reduceMotion", true);
+        orb->setProperty("light", false);
+        orb->setProperty("copyShown", true);
+        QCOMPARE(orb->property("extraWidth").toDouble(), 22.0 * 1.3);
+        QCOMPARE(orb->property("copyFocus").toDouble(), 0.0);
+
+        QImage copiedIdle = grab(qml.view, QColor("#FFFFFF"));
+        const QRect right(copiedIdle.width() * 6 / 10, 0, copiedIdle.width() * 4 / 10, copiedIdle.height());
+        const int ink = countWhere(copiedIdle, right, [](QColor pixel) {
+            return pixel.red() > 180 && pixel.green() > 180 && pixel.blue() > 190;
+        });
+        QVERIFY2(ink > 4, qPrintable(QStringLiteral("copy ink pixels %1").arg(ink)));
+
+        orb->setProperty("copied", true);
+        QImage checked = grab(qml.view, QColor("#FFFFFF"));
+        const int green = countWhere(checked, right, [](QColor pixel) {
+            return pixel.green() > pixel.red() + 15 && pixel.green() > pixel.blue() + 30 && pixel.green() > 140;
+        });
+        QVERIFY2(green > 4, qPrintable(QStringLiteral("copied ink pixels %1").arg(green)));
+
+        QCOMPARE(orb->property("drawnBodyWidth").toDouble(), 39.0 * 1.3 + 22.0 * 1.3);
+        orb->setProperty("hovered", true);
+        QCOMPARE(orb->property("extraWidth").toDouble(), 36.0 * 1.3);
+        QCOMPARE(orb->property("copyFocus").toDouble(), 1.0);
+        QCOMPARE(orb->property("drawnBodyWidth").toDouble(), 30.0 * 1.3 + 36.0 * 1.3);
+
+        QSignalSpy requested(orb, SIGNAL(copyRequested()));
+        QQuickItem *segment = qml.item("copySegment");
+        QVERIFY(segment);
+        QVERIFY(segment->isEnabled());
+        const QPoint pos = segment->mapToScene(QPointF(segment->width() / 2.0, segment->height() / 2.0)).toPoint();
+        QTest::mouseClick(&qml.view, Qt::LeftButton, Qt::NoModifier, pos);
+        QCOMPARE(requested.count(), 1);
+        QVERIFY2(qml.warnings.isEmpty(), qPrintable(qml.warnings.join('\n')));
+    }
+
+    void signEasesAndFades() {
+        QTemporaryDir dir;
+        Theme theme(dir.path() + "/theme");
+        theme.setAppearance(QStringLiteral("dark"));
+        QmlView qml(theme);
+        QVERIFY2(qml.load(QUrl(QStringLiteral("qrc:/pill/PillOrb.qml"))), qPrintable(qml.warnings.join('\n')));
+        QQuickItem *orb = qml.root();
+        QVERIFY(orb);
+        orb->setProperty("pauseMotion", true);
+        orb->setProperty("reduceMotion", false);
+        orb->setProperty("sign", QStringLiteral("mic"));
+        QCOMPARE(orb->property("extraWidth").toDouble(), 0.0);
+        QVERIFY(QMetaObject::invokeMethod(orb, "stepMotion", Q_ARG(QVariant, 33)));
+        const double target = 16.0 * 1.3;
+        const double frames = std::min(3.0, 33.0 / 16.0);
+        const double factor = 1.0 - std::pow(0.82, frames);
+        const double expected = target * factor;
+        QCOMPARE(orb->property("extraWidth").toDouble(), expected);
+        QVERIFY(orb->property("extraWidth").toDouble() < target - 1.0);
+        QCOMPARE(orb->property("signOpacity").toDouble(), expected / target);
+
+        orb->setProperty("reduceMotion", true);
+        QCOMPARE(orb->property("extraWidth").toDouble(), target);
+        QCOMPARE(orb->property("signOpacity").toDouble(), 1.0);
+        QImage full = grab(qml.view, QColor("#101010"));
+        const auto orange = [](QColor pixel) {
+            return pixel.red() > 160 && pixel.red() > pixel.green() + 40 && pixel.red() > pixel.blue() + 40;
+        };
+        const int fullInk = countWhere(full, full.rect(), orange);
+        QVERIFY2(fullInk > 8, qPrintable(QStringLiteral("sign pixels %1").arg(fullInk)));
+
+        orb->setProperty("reduceMotion", false);
+        orb->setProperty("pauseMotion", true);
+        orb->setProperty("extraWidth", target * 0.25);
+        QCOMPARE(orb->property("signOpacity").toDouble(), 0.25);
+        QImage faint = grab(qml.view, QColor("#101010"));
+        QVERIFY(countWhere(faint, faint.rect(), orange) < fullInk / 2);
+        QVERIFY2(qml.warnings.isEmpty(), qPrintable(qml.warnings.join('\n')));
+    }
+
+    void processingBarsAndHandleDotsAreDrawn() {
+        QTemporaryDir dir;
+        Theme theme(dir.path() + "/theme");
+        theme.setAppearance(QStringLiteral("dark"));
+        QmlView qml(theme);
+        QVERIFY2(qml.load(QUrl(QStringLiteral("qrc:/pill/PillOrb.qml"))), qPrintable(qml.warnings.join('\n')));
+        QQuickItem *orb = qml.root();
+        QVERIFY(orb);
+        orb->setProperty("pauseMotion", true);
+        orb->setProperty("reduceMotion", true);
+        orb->setProperty("talking", true);
+        orb->setProperty("live", false);
+        orb->setProperty("lastVoiceHeight", 1.0);
+        QImage bars = grab(qml.view, QColor("#FFFFFF"));
+        const int blue = countWhere(bars, bars.rect(), [](QColor pixel) {
+            return pixel.blue() > 180 && pixel.blue() > pixel.red() + 40 && pixel.red() < 160;
+        });
+        QVERIFY2(blue > 20, qPrintable(QStringLiteral("processing pixels %1").arg(blue)));
+
+        QmlView surface(theme);
+        QVERIFY2(surface.load(QUrl(QStringLiteral("qrc:/pill/PillSurface.qml"))),
+                 qPrintable(surface.warnings.join('\n')));
+        QQuickItem *pill = surface.root();
+        QVERIFY(pill);
+        pill->setProperty("reduceMotion", true);
+        pill->setProperty("hovered", true);
+        pill->setProperty("handleHovered", true);
+        QImage handle = grab(surface.view, QColor("#101010"));
+        const QRect grip(0, 0, handle.width(), 16);
+        const int dots = countWhere(handle, grip, [](QColor pixel) {
+            return pixel.red() > 80 && pixel.green() > 80 && pixel.blue() > 70;
+        });
+        QVERIFY2(dots > 12, qPrintable(QStringLiteral("handle pixels %1").arg(dots)));
+        pill->setProperty("hovered", false);
+        pill->setProperty("handleHovered", false);
+        QImage hidden = grab(surface.view, QColor("#101010"));
+        QCOMPARE(countWhere(hidden, grip, [](QColor pixel) {
+                     return pixel.red() > 80 && pixel.green() > 80 && pixel.blue() > 70;
+                 }),
+                 0);
+        QVERIFY2(surface.warnings.isEmpty(), qPrintable(surface.warnings.join('\n')));
+    }
+
+    void stageDragFollowsTheMouse() {
+        QTemporaryDir dir;
+        Theme theme(dir.path() + "/theme");
+        QmlView qml(theme);
+        QVERIFY2(qml.load(QUrl(QStringLiteral("qrc:/pill/PillPlacementStage.qml"))),
+                 qPrintable(qml.warnings.join('\n')));
+        QQuickItem *stage = qml.root();
+        QVERIFY(stage);
+        qml.view.resize(700, 325);
+        qml.view.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&qml.view));
+        stage->setProperty("reduceMotion", true);
+        stage->setProperty("position", QStringLiteral("bottom"));
+        QTRY_COMPARE(stage->property("orbY").toDouble(), stage->property("bottomRestY").toDouble());
+        QQuickItem *button = qml.item("placementOrb");
+        QVERIFY(button);
+        const QPoint start = button->mapToScene(QPointF(button->width() / 2.0, button->height() / 2.0)).toPoint();
+        QSignalSpy requested(stage, SIGNAL(positionChangeRequested(QString)));
+        QTest::mousePress(&qml.view, Qt::LeftButton, Qt::NoModifier, start);
+        QVERIFY(stage->property("dragging").toBool());
+        const QPoint end(start.x(), 24);
+        QTest::mouseMove(&qml.view, end);
+        QTest::mouseRelease(&qml.view, Qt::LeftButton, Qt::NoModifier, end);
+        QCOMPARE(requested.count(), 1);
+        QCOMPARE(requested.first().at(0).toString(), QStringLiteral("top"));
         QVERIFY2(qml.warnings.isEmpty(), qPrintable(qml.warnings.join('\n')));
     }
 };

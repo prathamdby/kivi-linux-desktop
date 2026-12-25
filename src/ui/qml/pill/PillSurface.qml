@@ -6,6 +6,8 @@ Item {
 
     property real pillScale: 1.3
     property bool talking: false
+    property bool speaking: false
+    property bool warming: false
     property bool live: false
     property real micLevel: 0
     property string accent: "paper"
@@ -14,9 +16,13 @@ Item {
     property bool handleHovered: false
     property bool pressed: false
     property string sign: ""
+    property bool copyShown: false
+    property bool copied: false
     property bool movable: true
     property bool reduceMotion: false
     property bool light: theme.light
+
+    signal copyRequested()
 
     readonly property real uiScale: PillLook.clampScale(pillScale)
     property real handleReveal: (movable && hovered) ? 1 : 0
@@ -42,6 +48,8 @@ Item {
         height: root.height - 17
         pillScale: root.pillScale
         talking: root.talking
+        speaking: root.speaking
+        warming: root.warming
         live: root.live
         micLevel: root.micLevel
         accent: root.accent
@@ -49,8 +57,11 @@ Item {
         hovered: root.hovered || root.handleHovered
         pressed: root.pressed
         sign: root.sign
+        copyShown: root.copyShown
+        copied: root.copied
         reduceMotion: root.reduceMotion
         light: root.light
+        onCopyRequested: root.copyRequested()
     }
 
     Canvas {

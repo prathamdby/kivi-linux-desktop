@@ -6,8 +6,10 @@
 #include <QRect>
 #include <QSize>
 #include <QString>
+#include <QTimer>
 
 #include <functional>
+#include <optional>
 
 // Where the pill's window sits: docked to the top or bottom of the work area,
 // or parked where the drag handle left it. The window follows the geometry
@@ -23,6 +25,7 @@ class PillPlacement : public QObject {
     Q_PROPERTY(QPointF orbCenter READ orbCenter NOTIFY geometryChanged)
     Q_PROPERTY(bool parked READ parked NOTIFY parkedChanged)
     Q_PROPERTY(bool dragging READ dragging NOTIFY draggingChanged)
+    Q_PROPERTY(bool reduceMotion READ reduceMotion WRITE setReduceMotion NOTIFY reduceMotionChanged)
     Q_PROPERTY(int doubleClickMs READ doubleClickMs WRITE setDoubleClickMs NOTIFY doubleClickMsChanged)
 
 public:
@@ -35,14 +38,16 @@ public:
     QSize windowSize() const;
     QPoint topLeft() const { return m_topLeft; }
     QPointF orbCenter() const;
-    bool parked() const { return m_parked; }
-    bool dragging() const { return m_dragging; }
+    bool parked() const;
+    bool dragging() const;
+    bool reduceMotion() const { return m_reduceMotion; }
     int doubleClickMs() const { return m_doubleClickMs; }
 
     void setPosition(const QString &position);
     void setMovable(bool movable);
     void setScale(double scale);
     void setWorkArea(const QRect &workArea);
+    void setReduceMotion(bool reduceMotion);
     void setDoubleClickMs(int milliseconds);
 
     // Restores a saved orb center. Ignored when the orb is pinned.
@@ -69,29 +74,51 @@ signals:
     void geometryChanged();
     void parkedChanged();
     void draggingChanged();
+    void reduceMotionChanged();
     void doubleClickMsChanged();
     void originSaved(int x, int y);
     void originCleared();
 
 private:
+    enum class Hold {
+        Docked,
+        Pressed,
+        Parked,
+        ParkedPressed,
+        Dragging,
+        ParkedDragging,
+        Returning
+    };
+
+    struct Gesture {
+        QPoint pressStart;
+        QPoint dragStartTopLeft;
+        QPoint returnFrom;
+        qint64 returnStartMs = 0;
+        std::optional<qint64> handlePressAt;
+    };
+
     qint64 nowMs() const;
+    bool pressed() const;
+    void setHold(Hold hold);
     void dock();
     void setTopLeft(const QPoint &topLeft);
     void clampParked();
+    void holdWhereItIs();
     void applyDrag(const QPoint &globalPos);
+    void beginDockReturn(bool animate);
+    void stopReturn();
+    void sampleReturn();
 
     QString m_position = QStringLiteral("bottom");
     bool m_movable = true;
     double m_scale = 1.3;
     QRect m_workArea;
     QPoint m_topLeft;
-    bool m_parked = false;
-    bool m_dragging = false;
-    bool m_pressed = false;
-    QPoint m_pressStart;
-    QPoint m_dragStartTopLeft;
-    int m_doubleClickMs = 400;
-    qint64 m_lastHandlePressMs = 0;
-    bool m_lastHandlePressValid = false;
+    Hold m_hold = Hold::Docked;
+    bool m_reduceMotion = false;
+    Gesture m_gesture;
+    int m_doubleClickMs = 0;
+    QTimer m_returnTimer;
     std::function<qint64()> m_clock;
 };
