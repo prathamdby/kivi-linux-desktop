@@ -45,5 +45,10 @@
         <file alias="history/HistoryPager.qml">qml/history/HistoryPager.qml</file>
         <file alias="history/HistoryRow.qml">qml/history/HistoryRow.qml</file>
         <file alias="history/HistoryUndoToast.qml">qml/history/HistoryUndoToast.qml</file>
+        <file alias="record/RecordSpaceSection.qml">qml/record/RecordSpaceSection.qml</file>
+        <file alias="record/RecordVoiceCard.qml">qml/record/RecordVoiceCard.qml</file>
+        <file alias="record/RecordDictionaryCard.qml">qml/record/RecordDictionaryCard.qml</file>
+        <file alias="record/RecordStylesCard.qml">qml/record/RecordStylesCard.qml</file>
+        <file alias="record/RecordSpaceFixRow.qml">qml/record/RecordSpaceFixRow.qml</file>
     </qresource>
 </RCC>
