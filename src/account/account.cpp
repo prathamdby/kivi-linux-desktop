@@ -1,5 +1,8 @@
 #include "account/account.h"
 
+#include "core/paths.h"
+#include "store/deletion.h"
+
 namespace kivi::account {
 
 namespace {
@@ -18,10 +21,12 @@ KiviApi::Callback objectReply(ApiCallback callback) {
 
 } // namespace
 
-Account::Account(const Stores &stores, Notices &notices, const QString &sessionFile,
-                 const Kivi::Endpoints &endpoints, const Kivi::Timings &timings, QObject *parent)
-    : AccountModule(parent), m_endpoints(endpoints), m_timings(timings), m_stores(stores), m_notices(notices),
-      m_auth(endpoints, sessionFile, timings),
+Account::Account(const Kivi::Endpoints &endpoints, const Kivi::Timings &timings, HistoryStore &history,
+                 Kivi::RetainedAudioStore &recordings, Kivi::ClipboardHistory &clipboard, Notices &notices,
+                 QObject *parent)
+    : AccountModule(parent), m_endpoints(endpoints), m_timings(timings), m_history(history),
+      m_recordings(recordings), m_clipboard(clipboard), m_notices(notices),
+      m_auth(endpoints, KiviPaths::credentialsFile(), timings),
       m_api([this](QObject *context, BearerCallback callback) { m_auth.bearer(context, std::move(callback)); },
             [this](QObject *context, BearerCallback callback) { m_auth.refreshBearer(context, std::move(callback)); },
             endpoints.rest, timings.account.request) {
@@ -32,8 +37,9 @@ Account::~Account() = default;
 
 void Account::start() {
     Q_ASSERT(m_take);
-    m_deletions = std::make_unique<DeletionCoordinator>(m_stores.deletions, m_stores.history, m_stores.recordings,
-                                                        m_stores.clipboard, *m_take);
+    m_ledger = std::make_unique<DeletionLedger>(KiviPaths::dataDir() + QStringLiteral("/deletion.sqlite"),
+                                                KiviPaths::dataDir() + QStringLiteral("/wipe-owed.json"));
+    m_deletions = std::make_unique<DeletionCoordinator>(*m_ledger, m_history, m_recordings, m_clipboard, *m_take);
     connect(m_deletions.get(), &DeletionCoordinator::historyChanged, this, &Account::historyChanged);
     connect(m_deletions.get(), &DeletionCoordinator::warningChanged, this,
             [this] { publish(QStringLiteral("privacy")); });
@@ -44,8 +50,8 @@ void Account::start() {
     });
     connect(&m_auth, &AuthSession::scopeChanged, this, &Account::applyScope);
 
+    // The service has already given history and the clipboard to this scope.
     enter(m_auth.scope());
-    emit scopeChanged();
     m_deletions->retryOwed();
     m_deletions->reconcile();
     if (m_scope) {
@@ -58,7 +64,7 @@ void Account::enter(const std::optional<AccountScope> &scope) {
     m_scope = scope;
     m_deletions->setScope(scope);
     m_data = std::make_unique<Data>(scope.value_or(AccountScope()), m_api, m_endpoints.auth,
-                                    m_timings.account.usageRetry, m_stores.deletions, *m_deletions);
+                                    m_timings.account.usageRetry, *m_ledger, *m_deletions);
     for (const QString &topic : topics())
         connect(resource(topic), &Resource::changed, this, [this, topic] { publish(topic); });
 }
@@ -78,11 +84,10 @@ void Account::applyScope() {
     if (!moved)
         m_deletions->clearWarning();
     enter(now);
+    // The service moves history, the clipboard and the take over.
     emit scopeChanged();
-    m_take->scopeChanged();
     for (const QString &topic : topics())
         publish(topic);
-    emit historyChanged();
 
     if (arrived) {
         m_deletions->retryOwed();

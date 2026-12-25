@@ -91,6 +91,8 @@ struct AccountRig {
     QString root() const { return profile.dir.path(); }
     QString dataDir() const { return root() + "/data"; }
     QString sessionFile() const { return dataDir() + "/session.json"; }
+    QString ledgerFile() const { return dataDir() + "/deletion.sqlite"; }
+    QString wipeOwedFile() const { return dataDir() + "/wipe-owed.json"; }
 
     bool seedSession(const QString &orgId = QStringLiteral("org-1"),
                      const QString &workspaceId = QStringLiteral("workspace-1"), int expiresInSecs = 3600) {
@@ -127,7 +129,6 @@ struct AccountRig {
     std::unique_ptr<HistoryStore> history;
     std::unique_ptr<Kivi::RetainedAudioStore> recordings;
     std::unique_ptr<Kivi::ClipboardHistory> clipboard;
-    std::unique_ptr<DeletionLedger> deletions;
     FakeTake take;
     FakeNotices notices;
     FakeCommands commands;
@@ -148,10 +149,8 @@ private:
         history = std::make_unique<HistoryStore>(dataDir() + "/history.sqlite");
         recordings = std::make_unique<Kivi::RetainedAudioStore>(dataDir() + "/retained-audio");
         clipboard = std::make_unique<Kivi::ClipboardHistory>(dataDir() + "/clipboard-history.json");
-        deletions = std::make_unique<DeletionLedger>(dataDir() + "/deletion.sqlite", dataDir() + "/wipe-owed.json");
-        account = std::make_unique<kivi::account::Account>(
-            kivi::account::Stores{*history, *recordings, *clipboard, *deletions}, notices, sessionFile(),
-            Kivi::kEndpoints, timings);
+        account = std::make_unique<kivi::account::Account>(Kivi::kEndpoints, timings, *history, *recordings,
+                                                           *clipboard, notices);
         commands.statusOf = [this] {
             const SignInState state = account->signInState();
             return QJsonObject{{"signedIn", state.signedIn}, {"email", state.email},
@@ -159,9 +158,13 @@ private:
                                {"otpSent", state.otpSent},   {"busy", state.busy},
                                {"oauthPending", state.oauthPending}};
         };
-        QObject::connect(account.get(), &AccountModule::scopeChanged, account.get(), [this] { followScope(); });
+        QObject::connect(account.get(), &AccountModule::scopeChanged, account.get(), [this] {
+            followScope();
+            take.scopeChanged();
+        });
         account->setTake(take);
         account->registerCommands(commands);
+        followScope();
         account->start();
     }
 };

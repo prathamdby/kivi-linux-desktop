@@ -7,7 +7,6 @@
 
 #include <memory>
 
-class DeletionLedger;
 class HistoryStore;
 namespace Kivi {
 class ClipboardHistory;
@@ -16,13 +15,6 @@ class RetainedAudioStore;
 
 namespace kivi::account {
 
-struct Stores {
-    HistoryStore &history;
-    Kivi::RetainedAudioStore &recordings;
-    Kivi::ClipboardHistory &clipboard;
-    DeletionLedger &deletions;
-};
-
 // The account as the rest of the service sees it: who is signed in, tokens and
 // requests for a take, what the account keeps on the server, and the removal of
 // its data from this machine.
@@ -30,8 +22,9 @@ class Account : public AccountModule {
     Q_OBJECT
 
 public:
-    Account(const Stores &stores, Notices &notices, const QString &sessionFile,
-            const Kivi::Endpoints &endpoints = Kivi::kEndpoints, const Kivi::Timings &timings = Kivi::kTimings,
+    // The sign-in and the deletion ledger live where KiviPaths says.
+    Account(const Kivi::Endpoints &endpoints, const Kivi::Timings &timings, HistoryStore &history,
+            Kivi::RetainedAudioStore &recordings, Kivi::ClipboardHistory &clipboard, Notices &notices,
             QObject *parent = nullptr);
     ~Account() override;
 
@@ -62,12 +55,15 @@ private:
 
     Kivi::Endpoints m_endpoints;
     Kivi::Timings m_timings;
-    Stores m_stores;
+    HistoryStore &m_history;
+    Kivi::RetainedAudioStore &m_recordings;
+    Kivi::ClipboardHistory &m_clipboard;
     Notices &m_notices;
     AuthSession m_auth;
     KiviApi m_api;
     TakePort *m_take = nullptr;
     Commands *m_commands = nullptr;
+    std::unique_ptr<DeletionLedger> m_ledger;
     std::unique_ptr<DeletionCoordinator> m_deletions;
     std::unique_ptr<Data> m_data;
     std::optional<AccountScope> m_scope;
