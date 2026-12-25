@@ -318,12 +318,21 @@ qint64 pidFrom(const QString &path) {
     return file.open(QIODevice::ReadOnly) ? file.readAll().trimmed().toLongLong() : 0;
 }
 
+// An exited process nobody has reaped yet still has a /proc entry.
+bool running(qint64 pid) {
+    QFile file(u"/proc/%1/stat"_s.arg(pid));
+    if (!file.open(QIODevice::ReadOnly))
+        return false;
+    const QByteArray stat = file.readAll();
+    return !stat.mid(stat.lastIndexOf(')') + 2).startsWith('Z');
+}
+
 void stopPid(const QString &path) {
     const qint64 pid = pidFrom(path);
     if (pid <= 1)
         return;
     ::kill(static_cast<pid_t>(pid), SIGTERM);
-    QTRY_VERIFY_WITH_TIMEOUT(!QFile::exists(u"/proc/%1"_s.arg(pid)), 2000);
+    QTRY_VERIFY_WITH_TIMEOUT(!running(pid), 2000);
 }
 
 std::unique_ptr<kivi::ipc::Server> listening(const QString &path) {
@@ -729,6 +738,32 @@ private slots:
         QCOMPARE(pipe.lines.at(before).value(u"n"_s).toInt(), 2);
         QVERIFY(stayedQuiet(quiet));
         QCOMPARE(quiet.lines.size(), 0);
+    }
+
+    void clientThatLeftIsNotGreetedBack() {
+        Home home;
+        QVERIFY(home.ok());
+        kivi::ipc::Server server;
+        server.topic(u"state"_s, [] { return QJsonObject{}; });
+        int answered = 0;
+        server.on(u"status"_s, kivi::ipc::Access::Control, [&answered](const QJsonObject &, const Reply &reply) {
+            ++answered;
+            reply(true, {}, {});
+        });
+        QVERIFY(server.listen(home.path));
+
+        // Both lines and the hang-up reach the server before it reads either.
+        QLocalSocket client;
+        client.connectToServer(home.path);
+        QCOMPARE(client.state(), QLocalSocket::ConnectedState);
+        client.write("{\"id\":1,\"command\":\"status\"}\n{\"id\":2,\"command\":\"hello\",\"protocol\":2}\n");
+        QVERIFY(client.waitForBytesWritten(1000));
+        client.close();
+
+        QTRY_COMPARE(answered, 1);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        server.publish(u"state"_s);
+        server.publish(u"state"_s);
     }
 
     void controlErrorOmitsSource() {
