@@ -8,7 +8,7 @@
 #include <functional>
 #include <memory>
 
-namespace Kivi::Tray {
+namespace kivi::ui {
 
 // What puts the icon on a desktop. DbusTrayBackend is the Linux one.
 class TrayBackend {
@@ -49,7 +49,7 @@ signals:
     // A left or right click on the icon; `pointer` is (0, 0) when the desktop
     // gives no position.
     void activated(const QPoint &pointer);
-    void commandRequested(Kivi::Tray::Command command);
+    void commandRequested(kivi::ui::Command command);
 
 private:
     void setAvailable(bool available);
@@ -62,4 +62,4 @@ private:
     bool m_clipboardOn = false;
 };
 
-} // namespace Kivi::Tray
+} // namespace kivi::ui

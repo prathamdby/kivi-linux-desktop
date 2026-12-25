@@ -7,7 +7,7 @@
 
 class QQmlEngine;
 
-namespace Kivi::Tray {
+namespace kivi::ui {
 
 class TrayPopoverModel;
 
@@ -43,4 +43,4 @@ private:
     QPoint m_pointer;
 };
 
-} // namespace Kivi::Tray
+} // namespace kivi::ui

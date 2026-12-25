@@ -1,5 +1,7 @@
 #include "ui/tray/tray_rows.h"
 
+#include <QCoreApplication>
+
 #include "ui/tray/tray_search.h"
 
 #include <QSet>
@@ -8,7 +10,7 @@
 
 using namespace Qt::StringLiterals;
 
-namespace Kivi::Tray {
+namespace kivi::ui {
 
 namespace {
 
@@ -171,7 +173,7 @@ QList<Row> recentRows(const RecentSources &sources, const QString &query) {
         Row row;
         row.key = clip.id;
         row.text = clip.text;
-        row.app = u"clipboard"_s;
+        row.app = QCoreApplication::translate("Kivi", "clipboard");
         candidates.append({clip.createdAt.toMSecsSinceEpoch(), row});
     }
 
@@ -201,7 +203,9 @@ QList<Row> failedRows(const QList<FailedTake> &failed, int limit, const Recovery
         Row row;
         row.key = take.id;
         row.text = text;
-        row.preview = empty ? (empty && !hasSource ? u"nothing captured · unrecoverable"_s : u"no text yet"_s)
+        row.preview = empty ? (empty && !hasSource
+                                    ? QCoreApplication::translate("Kivi", "nothing captured · unrecoverable")
+                                    : QCoreApplication::translate("Kivi", "no text yet"))
                             : onOneLine(text);
         row.app = take.appName;
         row.iconSource = take.iconSource;
@@ -221,13 +225,15 @@ int retryableCount(const QList<FailedTake> &failed) {
 QString recoveryStatus(const Recovery &progress, int retryable) {
     QString status;
     if (progress.busy) {
-        status = u"retrying %1/%2…"_s.arg(std::min(progress.completed + 1, progress.total)).arg(progress.total);
+        status = QCoreApplication::translate("Kivi", "retrying %1/%2…")
+                     .arg(std::min(progress.completed + 1, progress.total))
+                     .arg(progress.total);
     } else if (progress.total > 0) {
-        status = u"%1 recovered"_s.arg(progress.recovered);
+        status = QCoreApplication::translate("Kivi", "%1 recovered").arg(progress.recovered);
         if (progress.failed > 0)
-            status += u" · %1 still failed"_s.arg(progress.failed);
+            status += QCoreApplication::translate("Kivi", " · %1 still failed").arg(progress.failed);
     } else if (retryable == 0) {
-        status = u"no retry source"_s;
+        status = QCoreApplication::translate("Kivi", "no retry source");
     }
     if (progress.message.isEmpty())
         return status;
@@ -252,4 +258,4 @@ QStringList focusKeys(const QList<Row> &recent, const QList<Row> &failed, bool b
     return keys;
 }
 
-} // namespace Kivi::Tray
+} // namespace kivi::ui

@@ -4,7 +4,7 @@
 
 #include <QtTest>
 
-using namespace Kivi::Tray;
+using namespace kivi::ui;
 
 class TrayPlaceTests : public QObject {
     Q_OBJECT

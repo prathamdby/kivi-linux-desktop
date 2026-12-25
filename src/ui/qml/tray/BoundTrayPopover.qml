@@ -1,6 +1,6 @@
 import QtQuick
 
-// The popover wired to a Kivi::Tray::TrayPopoverModel.
+// The popover wired to a kivi::ui::TrayPopoverModel.
 TrayPopover {
     id: popover
 

@@ -8,7 +8,7 @@
 
 class QDBusServiceWatcher;
 
-namespace Kivi::Tray {
+namespace kivi::ui {
 
 class DbusMenu;
 class SniItem;
@@ -50,4 +50,4 @@ private:
     QObject *m_replies = nullptr;
 };
 
-} // namespace Kivi::Tray
+} // namespace kivi::ui

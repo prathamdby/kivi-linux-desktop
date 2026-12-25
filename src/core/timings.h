@@ -165,6 +165,11 @@ struct Timings {
         int undoReadBack[5] = {80, 160, 280, 480, 800};
         int selectionSpent = 1000;
     } heyKivi;
+    struct {
+        int searchDebounce = 150;
+        int copyAck = 1500;
+        int copyFade = 150;
+    } tray;
 };
 
 inline constexpr Timings kTimings{};

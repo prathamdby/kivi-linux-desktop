@@ -8,7 +8,7 @@
 class QWindow;
 
 // What quitting and closing mean once Kivi has a tray.
-namespace Kivi::Tray {
+namespace kivi::ui {
 
 // Quitting Kivi stops all of it, in this order. An unset step is one with
 // nothing to stop.
@@ -36,9 +36,10 @@ private:
     bool m_started = false;
 };
 
-// Asks the service to shut down. A service that is not running has nothing to
-// stop, which counts as success.
-bool shutdownService();
+// Asks the service to shut down through the ipc client. `done` runs when the
+// service replies or the connection closes. A service that is not running has
+// nothing to stop, so `done(true)` runs at once.
+void shutdownService(QObject *context, std::function<void(bool accepted)> done);
 
 // Closing the window hides it while there is a tray to bring it back from, and
 // quits the window's process where there is none. The service keeps running
@@ -56,4 +57,4 @@ private:
     std::function<void()> m_quitGui;
 };
 
-} // namespace Kivi::Tray
+} // namespace kivi::ui

@@ -445,6 +445,12 @@ private slots:
                  QStringLiteral("Kivi couldn’t start your microphone.\nChoose another one below, or check it in Sound "
                                 "settings."));
         QVERIFY(app.shown("permissionsDevices"));
+        QSignalSpy chosen(flow, SIGNAL(micDeviceChosen(QString)));
+        QVERIFY(app.click("permissionsDevices"));
+        QTRY_VERIFY(app.shown("permissionsDevicesSearch"));
+        QVERIFY(app.click("device usb"));
+        QCOMPARE(chosen.count(), 1);
+        QCOMPARE(chosen.at(0).at(0).toString(), QStringLiteral("usb"));
         QSignalSpy check(flow, SIGNAL(micCheckRequested()));
         QVERIFY(app.click("permissionsAction"));
         QCOMPARE(check.count(), 1);

@@ -10,7 +10,7 @@
 
 #include <functional>
 
-namespace Kivi::Tray {
+namespace kivi::ui {
 
 // An icon as StatusNotifierItem carries it: ARGB32 in network byte order.
 struct SniPixmap {
@@ -44,8 +44,8 @@ class SniItem : public QObject {
     Q_PROPERTY(QString Status READ status)
     Q_PROPERTY(int WindowId READ windowId)
     Q_PROPERTY(QString IconName READ iconName)
-    Q_PROPERTY(QList<Kivi::Tray::SniPixmap> IconPixmap READ iconPixmap)
-    Q_PROPERTY(Kivi::Tray::SniToolTip ToolTip READ toolTip)
+    Q_PROPERTY(QList<kivi::ui::SniPixmap> IconPixmap READ iconPixmap)
+    Q_PROPERTY(kivi::ui::SniToolTip ToolTip READ toolTip)
     Q_PROPERTY(bool ItemIsMenu READ itemIsMenu)
     Q_PROPERTY(QDBusObjectPath Menu READ menu)
 
@@ -76,7 +76,7 @@ private:
     QList<SniPixmap> m_pixmaps;
 };
 
-} // namespace Kivi::Tray
+} // namespace kivi::ui
 
-Q_DECLARE_METATYPE(Kivi::Tray::SniPixmap)
-Q_DECLARE_METATYPE(Kivi::Tray::SniToolTip)
+Q_DECLARE_METATYPE(kivi::ui::SniPixmap)
+Q_DECLARE_METATYPE(kivi::ui::SniToolTip)

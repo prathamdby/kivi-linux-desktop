@@ -1,6 +1,8 @@
 #include "ui/tray/tray_host.h"
 
-namespace Kivi::Tray {
+#include <QCoreApplication>
+
+namespace kivi::ui {
 
 TrayHost::TrayHost(std::unique_ptr<TrayBackend> backend, QObject *parent)
     : QObject(parent), m_backend(std::move(backend)) {
@@ -35,7 +37,7 @@ void TrayHost::stop() {
 }
 
 QString TrayHost::settingsNote() const {
-    return m_available ? QString() : QStringLiteral("Tray unavailable on this desktop");
+    return m_available ? QString() : QCoreApplication::translate("Kivi", "Tray unavailable on this desktop");
 }
 
 void TrayHost::setSignedIn(bool signedIn) {
@@ -63,4 +65,4 @@ void TrayHost::updateMenu() {
     m_backend->setMenu(fallbackMenu(m_signedIn, m_clipboardOn));
 }
 
-} // namespace Kivi::Tray
+} // namespace kivi::ui

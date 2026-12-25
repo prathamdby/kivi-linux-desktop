@@ -2,7 +2,7 @@
 
 #include <QDBusMetaType>
 
-namespace Kivi::Tray {
+namespace kivi::ui {
 
 namespace {
 
@@ -175,4 +175,4 @@ QList<int> DbusMenu::AboutToShowGroup(const QList<int> &ids, QList<int> &idError
     return {};
 }
 
-} // namespace Kivi::Tray
+} // namespace kivi::ui

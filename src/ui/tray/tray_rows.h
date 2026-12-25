@@ -6,7 +6,7 @@
 #include <QStringList>
 #include <QVariantMap>
 
-namespace Kivi::Tray {
+namespace kivi::ui {
 
 struct Take {
     QString id;
@@ -117,4 +117,4 @@ Recovery recoveryFromMap(const QVariantMap &map);
 QVariantMap rowToMap(const Row &row);
 QVariantList rowsToMaps(const QList<Row> &rows);
 
-} // namespace Kivi::Tray
+} // namespace kivi::ui

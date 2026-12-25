@@ -319,8 +319,8 @@ private slots:
         QVERIFY(script.isObject());
 
         const QJsonObject standard{
-            {QStringLiteral("kivi"), QJsonArray{QStringLiteral("L Ctrl"), QStringLiteral("⊞ Win")}},
-            {QStringLiteral("heyKivi"), QJsonArray{QStringLiteral("⊞ Win"), QStringLiteral("L Alt")}},
+            {QStringLiteral("kivi"), QJsonArray{QStringLiteral("Right Alt")}},
+            {QStringLiteral("heyKivi"), QJsonArray{QStringLiteral("Super"), QStringLiteral("Alt"), QStringLiteral("E")}},
             {QStringLiteral("holdable"), true},
             {QStringLiteral("escCancels"), true},
         };
@@ -328,10 +328,12 @@ private slots:
                                                       engine.evaluate(QStringLiteral("undefined")),
                                                       engine.evaluate(QStringLiteral("undefined")),
                                                       engine.evaluate(QStringLiteral("undefined"))});
-        QCOMPARE(keys.toVariant().toMap().value(QStringLiteral("kivi")).toStringList(),
-                 (QStringList{QStringLiteral("L Ctrl"), QStringLiteral("⊞ Win")}));
-        QCOMPARE(keys.toVariant().toMap().value(QStringLiteral("heyKivi")).toStringList(),
-                 (QStringList{QStringLiteral("⊞ Win"), QStringLiteral("L Alt")}));
+        QCOMPARE(keys.toVariant().toMap().value(QStringLiteral("kivi")).toStringList(), QStringList());
+        QCOMPARE(keys.toVariant().toMap().value(QStringLiteral("heyKivi")).toStringList(), QStringList());
+        QJSValue mapped = call(script, "resolveKeys",
+                               {engine.evaluate(QStringLiteral("[\"⊞ Win\"]"))});
+        QCOMPARE(mapped.toVariant().toMap().value(QStringLiteral("kivi")).toStringList(),
+                 (QStringList{QStringLiteral("Super")}));
         QCOMPARE(keys.toVariant().toMap().value(QStringLiteral("holdable")).toBool(), true);
         QCOMPARE(keys.toVariant().toMap().value(QStringLiteral("escCancels")).toBool(), true);
         keys = jsValue(engine, standard);
@@ -349,13 +351,13 @@ private slots:
         QVariantList dictateSteps = dictateMap.value(QStringLiteral("steps")).toList();
         QCOMPARE(dictateSteps.size(), 2);
         QCOMPARE(call(script, "stepText", {dictate.property("steps").property(0)}).toString(),
-                 QStringLiteral("Hold L Ctrl + ⊞ Win and talk."));
+                 QStringLiteral("Hold Right Alt and talk."));
         QCOMPARE(call(script, "stepText", {dictate.property("steps").property(1)}).toString(),
                  QStringLiteral("Let go and Kivi types it where your cursor is."));
         QCOMPARE(call(script, "stepAccessibleName", {engine.toScriptValue(0), dictate.property("steps").property(0)}).toString(),
-                 QStringLiteral("1. Hold L Ctrl + Win and talk."));
+                 QStringLiteral("1. Hold Right Alt and talk."));
         QCOMPARE(call(script, "tipText", {engine.toScriptValue(QStringLiteral("dictate")), keys}).toString(),
-                 QStringLiteral("Or tap L Ctrl + ⊞ Win to start, then tap it again to stop. To throw a take away, press esc."));
+                 QStringLiteral("Or tap Right Alt to start, then tap it again to stop. To throw a take away, press esc."));
 
         // Tap-only and Esc cancel off.
         QJsonObject tapEscOff = standard;
@@ -364,9 +366,9 @@ private slots:
         QJSValue tapKeys = jsValue(engine, tapEscOff);
         QJSValue tapScript = call(script, "script", {engine.toScriptValue(QStringLiteral("dictate")), tapKeys});
         QCOMPARE(call(script, "stepText", {tapScript.property("steps").property(0)}).toString(),
-                 QStringLiteral("Tap L Ctrl + ⊞ Win and talk."));
+                 QStringLiteral("Tap Right Alt and talk."));
         QCOMPARE(call(script, "stepText", {tapScript.property("steps").property(1)}).toString(),
-                 QStringLiteral("Tap L Ctrl + ⊞ Win again, and Kivi types it where your cursor is."));
+                 QStringLiteral("Tap Right Alt again, and Kivi types it where your cursor is."));
         QCOMPARE(call(script, "tipText", {engine.toScriptValue(QStringLiteral("dictate")), tapKeys}).toString(), QString());
         QJsonObject tapEscOn = tapEscOff;
         tapEscOn.insert(QStringLiteral("escCancels"), true);
@@ -439,7 +441,7 @@ private slots:
         QCOMPARE(call(script, "demoKeys", {engine.toScriptValue(QStringLiteral("edit")), unboundKeys, editUnbound, engine.toScriptValue(-1)}).toVariant().toStringList(),
                  (QStringList{QStringLiteral("Ctrl"), QStringLiteral("Alt"), QStringLiteral("Space")}));
         QCOMPARE(call(script, "demoKeys", {engine.toScriptValue(QStringLiteral("dictate")), keys, dictate, engine.toScriptValue(1)}).toVariant().toStringList(),
-                 (QStringList{QStringLiteral("L Ctrl"), QStringLiteral("⊞ Win")}));
+                 (QStringList{QStringLiteral("Right Alt")}));
 
         // Tokens rebuild the same text for layout.
         for (int i = 0; i < dictate.property("steps").property("length").toInt(); ++i) {
@@ -453,7 +455,7 @@ private slots:
                      call(script, "tipText", {engine.toScriptValue(QString::fromLatin1(tab)), multiKeys}).toString());
         }
         QCOMPARE(call(script, "spoken", {engine.toScriptValue(QStringLiteral("⊞ Win + L Alt"))}).toString(),
-                 QStringLiteral("Win + L Alt"));
+                 QStringLiteral("Super + L Alt"));
     }
 
     void howToTimelineExactBeats() {
@@ -827,6 +829,11 @@ private slots:
 
         QObject *howTo = ui.find(QStringLiteral("howToDialog"));
         QVERIFY(howTo);
+        const QVariantMap howToKeys = howTo->property("keys").toMap();
+        QCOMPARE(howToKeys.value(QStringLiteral("kivi")).toStringList(),
+                 (QStringList{QStringLiteral("Right Alt")}));
+        QCOMPARE(howToKeys.value(QStringLiteral("heyKivi")).toStringList(),
+                 (QStringList{QStringLiteral("Super"), QStringLiteral("Alt"), QStringLiteral("E")}));
         QVERIFY(ui.openPopup(QStringLiteral("howToDialog")));
         QQuickItem *playAgain = ui.item(QStringLiteral("HowTo.PlayAgain"));
         QVERIFY(playAgain);
@@ -854,6 +861,14 @@ private slots:
 
         QObject *sheet = ui.find(QStringLiteral("shortcutsSheet"));
         QVERIFY(sheet);
+        QVERIFY(ui.openPopup(QStringLiteral("shortcutsSheet")));
+        QCOMPARE(accessibleName(ui.item(QStringLiteral("ShortcutRow.dictate"))),
+                 QStringLiteral("Dictate, Right Alt, hold, or tap to start and stop"));
+        QCOMPARE(accessibleName(ui.item(QStringLiteral("ShortcutRow.heyKivi"))),
+                 QStringLiteral("Hey Kivi and voice edit, Super Alt E, together"));
+        ui.clickKey(sheet, Qt::Key_Escape);
+        QVERIFY(QTest::qWaitFor([&] { return !sheet->property("opened").toBool(); }));
+        sheet->setProperty("heyKiviKeycaps", QStringList{});
         sheet->setProperty("dictateKeycaps", QStringList{QStringLiteral("Right Alt")});
         sheet->setProperty("holdable", false);
         sheet->setProperty("escCancels", true);

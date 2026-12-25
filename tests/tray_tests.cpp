@@ -31,7 +31,7 @@
 #include <QWindow>
 #include <QtTest>
 
-using namespace Kivi::Tray;
+using namespace kivi::ui;
 
 namespace {
 
@@ -39,24 +39,42 @@ QString at(int minute) {
     return QStringLiteral("2026-12-01T10:%1:00.000Z").arg(minute, 2, 10, QLatin1Char('0'));
 }
 
-QVariantMap take(const QString &id, int minute, const QString &text, const QString &status = "complete",
-                 const QString &mode = "dictate") {
-    return {{"id", id},           {"created_at", at(minute)}, {"mode", mode},
-            {"status", status},   {"formatted_text", text},   {"raw_text", QString()},
-            {"app_name", "Slack"}};
+QDateTime when(int minute) {
+    return QDateTime::fromString(at(minute), Qt::ISODateWithMs);
 }
 
-QVariantMap clip(const QString &id, int minute, const QString &text, const QString &source = "general") {
-    return {{"id", id}, {"createdAt", at(minute)}, {"text", text}, {"source", source}};
+Take take(const QString &id, int minute, const QString &text, const QString &status = "complete",
+          const QString &mode = "dictate") {
+    Take row;
+    row.id = id;
+    row.createdAt = when(minute);
+    row.mode = mode;
+    row.status = status;
+    row.formattedText = text;
+    row.appName = QStringLiteral("Slack");
+    return row;
 }
 
-QVariantMap failedTake(const QString &id, const QString &text, bool canRetry) {
-    return {{"id", id}, {"formatted_text", text}, {"raw_text", QString()}, {"app_name", "Zed"},
-            {"canRetry", canRetry}};
+Clip clip(const QString &id, int minute, const QString &text, const QString &source = "general") {
+    Clip row;
+    row.id = id;
+    row.createdAt = when(minute);
+    row.text = text;
+    row.source = source;
+    return row;
 }
 
-QVariantList failedTakes(int count, bool canRetry = true) {
-    QVariantList takes;
+FailedTake failedTake(const QString &id, const QString &text, bool canRetry) {
+    FailedTake row;
+    row.id = id;
+    row.formattedText = text;
+    row.appName = QStringLiteral("Zed");
+    row.canRetry = canRetry;
+    return row;
+}
+
+QList<FailedTake> failedTakes(int count, bool canRetry = true) {
+    QList<FailedTake> takes;
     for (int i = 0; i < count; ++i)
         takes.append(failedTake(QStringLiteral("f%1").arg(i), QStringLiteral("saved words %1").arg(i), canRetry));
     return takes;
@@ -73,12 +91,19 @@ QStringList keys(const QVariantList &rows) {
 struct FakeModel {
     QStringList copied;
     bool copyWorks = true;
+    Kivi::Timings timings = [] {
+        Kivi::Timings timings = Kivi::kTimings;
+        timings.tray.searchDebounce = 10;
+        timings.tray.copyAck = 60;
+        timings.tray.copyFade = 30;
+        return timings;
+    }();
     TrayPopoverModel model{[this](const QString &text) {
                                if (copyWorks)
                                    copied.append(text);
                                return copyWorks;
                            },
-                           PopoverTimings{10, 60, 30}};
+                           timings};
 
     FakeModel() {
         model.setSignedIn(true);
@@ -239,18 +264,18 @@ private slots:
 
     void recentRowsAreFinishedTakesAndCopiedText() {
         RecentSources sources;
-        sources.takes = {takeFromMap(take("new", 9, "newest")),
-                         takeFromMap(take("edit", 8, "edited", "complete", "edit")),
-                         takeFromMap(take("both", 7, "both", "complete", "dictateEdit")),
-                         takeFromMap(take("other", 59, "no", "complete", "clipboard")),
-                         takeFromMap(take("failed", 58, "no", "failed")),
-                         takeFromMap(take("retried", 57, "no", "retried")),
-                         takeFromMap(take("raw", 56, "no", "rawOnly")),
-                         takeFromMap(take("pending", 55, "no", "audioPending")),
-                         takeFromMap(take("listed", 54, "no")),
-                         takeFromMap(take("old", 1, "oldest"))};
-        sources.failed = {failedFromMap(failedTake("listed", "no", true))};
-        sources.clipboard = {clipFromMap(clip("copy", 6, "copied\ntext")), clipFromMap(clip("own", 50, "no", "kivi"))};
+        sources.takes = {take("new", 9, "newest"),
+                         take("edit", 8, "edited", "complete", "edit"),
+                         take("both", 7, "both", "complete", "dictateEdit"),
+                         take("other", 59, "no", "complete", "clipboard"),
+                         take("failed", 58, "no", "failed"),
+                         take("retried", 57, "no", "retried"),
+                         take("raw", 56, "no", "rawOnly"),
+                         take("pending", 55, "no", "audioPending"),
+                         take("listed", 54, "no"),
+                         take("old", 1, "oldest")};
+        sources.failed = {failedTake("listed", "no", true)};
+        sources.clipboard = {clip("copy", 6, "copied\ntext"), clip("own", 50, "no", "kivi")};
 
         const QList<Row> rows = recentRows(sources, {});
         QCOMPARE(keys(rowsToMaps(rows)), (QStringList{"new", "edit", "both", "copy"}));
@@ -261,7 +286,7 @@ private slots:
 
     void retriedRowsReplaceTheirTake() {
         RecentSources sources;
-        sources.takes = {takeFromMap(take("a", 1, "before the retry"))};
+        sources.takes = {take("a", 1, "before the retry")};
         sources.recovered = {recoveredFromMap(QVariantMap{{"takeId", "a"},
                                                          {"retriedAt", at(5)},
                                                          {"text", "after the retry"},
@@ -274,7 +299,7 @@ private slots:
 
     void blankTakesAreNotRows() {
         RecentSources sources;
-        sources.takes = {takeFromMap(take("blank", 9, "  ")), takeFromMap(take("a", 8, "one")),
+        sources.takes = {take("blank", 9, "  "), take("a", 8, "one"),
                          takeFromMap(QVariantMap{{"id", "raw"},
                                                  {"created_at", at(7)},
                                                  {"mode", "dictate"},
@@ -286,9 +311,9 @@ private slots:
     void aSearchShowsUpToThirtyMatches() {
         RecentSources sources;
         for (int i = 0; i < 40; ++i)
-            sources.takes.append(takeFromMap(take(QStringLiteral("t%1").arg(i), i, "the budget draft")));
-        sources.clipboard = {clipFromMap(clip("c", 59, "Budget draft link")),
-                             clipFromMap(clip("d", 58, "something else"))};
+            sources.takes.append(take(QStringLiteral("t%1").arg(i), i, "the budget draft"));
+        sources.clipboard = {clip("c", 59, "Budget draft link"),
+                             clip("d", 58, "something else")};
         sources.recovered = {recoveredFromMap(
             QVariantMap{{"takeId", "r"}, {"retriedAt", at(59)}, {"text", "budget draft"}})};
         QCOMPARE(recentRows(sources, {}).size(), 4);
@@ -300,9 +325,9 @@ private slots:
     }
 
     void failedRowsSayWhatIsLeftOfTheTake() {
-        const QList<FailedTake> failed{failedFromMap(failedTake("text", "line\none", true)),
-                                       failedFromMap(failedTake("audio", "", true)),
-                                       failedFromMap(failedTake("gone", "", false))};
+        const QList<FailedTake> failed{failedTake("text", "line\none", true),
+                                       failedTake("audio", "", true),
+                                       failedTake("gone", "", false)};
         const QList<Row> rows = failedRows(failed, 5, recoveryFromMap({{"busy", true}, {"activeKey", "audio"}}));
         QCOMPARE(rows.at(0).preview, QString("line one"));
         QCOMPARE(rows.at(1).preview, QString("no text yet"));
@@ -388,12 +413,12 @@ private slots:
         QCOMPARE(keys(model.recentRows()), QStringList{"a"});
         model.setSearchQuery(QString(600, 'x'));
         QCOMPARE(model.searchQuery().size(), 512);
-        QCOMPARE(PopoverTimings().searchDebounceMs, 150);
+        QCOMPARE(Kivi::kTimings.tray.searchDebounce, 150);
     }
 
     void aCopyIsAcknowledgedThenFades() {
-        QCOMPARE(PopoverTimings().copyAckMs, 1500);
-        QCOMPARE(PopoverTimings().copyFadeMs, 150);
+        QCOMPARE(Kivi::kTimings.tray.copyAck, 1500);
+        QCOMPARE(Kivi::kTimings.tray.copyFade, 150);
         FakeModel fake;
         fake.model.setTakes({take("a", 1, "two\nlines")});
         QStringList states;
@@ -463,7 +488,10 @@ private slots:
         model.retryAll();
         QCOMPARE(all.count(), 1);
 
-        model.setRecoveryProgress({{"busy", true}, {"total", 2}});
+        Recovery busy;
+        busy.busy = true;
+        busy.total = 2;
+        model.setRecoveryProgress(busy);
         QVERIFY(!model.retryAllVisible());
         QSignalSpy one(&model, &TrayPopoverModel::retryRequested);
         QSignalSpy dismiss(&model, &TrayPopoverModel::dismissFailedRequested);
@@ -471,7 +499,10 @@ private slots:
         model.dismissFailed("f0");
         QCOMPARE(one.count() + dismiss.count(), 0);
 
-        model.setRecoveryProgress({{"total", 2}, {"recovered", 2}});
+        Recovery done;
+        done.total = 2;
+        done.recovered = 2;
+        model.setRecoveryProgress(done);
         QVERIFY(model.recoveryDone());
         model.retry("f0");
         model.dismissFailed("f1");
@@ -637,8 +668,10 @@ private slots:
         row->forceActiveFocus(Qt::TabFocusReason);
         const QString focusKey = row->property("focusKey").toString();
 
-        QVariantList takes = popover.fake.model.takes();
-        takes.append(take("t9", 40, "a newer take"));
+        QList<Take> takes{take("t1", 30, "Can we move the design review to Thursday afternoon?"),
+                          take("t2", 20, "Ship the fix behind the flag first,\nthen remove it next week."),
+                          take("t3", 10, "Thanks, that works for me."),
+                          take("t9", 40, "a newer take")};
         popover.fake.model.setTakes(takes);
         popover.settle();
         QCOMPARE(popover.window->view()->activeFocusItem()->property("focusKey").toString(), focusKey);
@@ -783,7 +816,14 @@ private slots:
 
     void shuttingDownAServiceThatIsNotRunningSucceeds() {
         support::ServiceProfile profile;
-        QVERIFY(shutdownService());
+        bool accepted = false;
+        bool answered = false;
+        shutdownService(this, [&](bool ok) {
+            accepted = ok;
+            answered = true;
+        });
+        QVERIFY(answered);
+        QVERIFY(accepted);
     }
 
     void shutdownAsksTheServiceAndReportsItsAnswer_data() {
@@ -802,15 +842,31 @@ private slots:
         connect(&service, &QLocalServer::newConnection, this, [&] {
             QLocalSocket *client = service.nextPendingConnection();
             connect(client, &QLocalSocket::readyRead, this, [&, client] {
-                const QJsonObject request = QJsonDocument::fromJson(client->readLine()).object();
-                commands << request.value("command").toString();
-                client->write(QJsonDocument(QJsonObject{{"id", request.value("id")}, {"ok", accepted}})
-                                  .toJson(QJsonDocument::Compact)
-                              + '\n');
+                while (client->canReadLine()) {
+                    const QJsonObject request = QJsonDocument::fromJson(client->readLine()).object();
+                    const QString command = request.value(QStringLiteral("command")).toString();
+                    commands << command;
+                    QJsonObject reply{{QStringLiteral("id"), request.value(QStringLiteral("id"))},
+                                      {QStringLiteral("ok"), command == QLatin1String("shutdown") ? accepted : true}};
+                    if (command != QLatin1String("shutdown")) {
+                        reply.insert(QStringLiteral("result"),
+                                     QJsonObject{{QStringLiteral("protocol"), 2},
+                                                 {QStringLiteral("version"), QCoreApplication::applicationVersion()}});
+                    }
+                    client->write(QJsonDocument(reply).toJson(QJsonDocument::Compact) + '\n');
+                    client->flush();
+                }
             });
         });
-        QCOMPARE(shutdownService(), accepted);
-        QCOMPARE(commands, QStringList{"shutdown"});
+        bool answered = false;
+        bool ok = false;
+        shutdownService(this, [&](bool acceptedNow) {
+            ok = acceptedNow;
+            answered = true;
+        });
+        QTRY_VERIFY(answered);
+        QCOMPARE(ok, accepted);
+        QCOMPARE(commands, (QStringList{QStringLiteral("hello"), QStringLiteral("shutdown")}));
     }
 
     void closingTheWindowDependsOnTheTray() {
@@ -844,7 +900,12 @@ private slots:
                     model.setSignedIn(false);
                 if (state == "recovering") {
                     model.setFailedTakes(failedTakes(7));
-                    model.setRecoveryProgress({{"busy", true}, {"total", 7}, {"completed", 1}, {"activeKey", "f1"}});
+                    Recovery progress;
+                    progress.busy = true;
+                    progress.total = 7;
+                    progress.completed = 1;
+                    progress.activeKey = QStringLiteral("f1");
+                    model.setRecoveryProgress(progress);
                     model.setNarrationText("listening…");
                     model.setNarrationTone("listen");
                 }

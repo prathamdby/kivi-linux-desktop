@@ -4,7 +4,7 @@
 #include <QStringList>
 
 // The tray's search.
-namespace Kivi::Tray {
+namespace kivi::ui {
 
 // The words a query searches for: at most four, without edge punctuation and,
 // unless nothing else is left, without single letters and filler words.
@@ -16,4 +16,4 @@ QString foldForSearch(const QString &text);
 // Whether each word appears in the formatted or the raw text.
 bool everyWordIn(const QStringList &words, const QString &formattedText, const QString &rawText);
 
-} // namespace Kivi::Tray
+} // namespace kivi::ui

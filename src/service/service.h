@@ -8,10 +8,12 @@
 #include "ipc/server.h"
 #include "service/clipboard_sync.h"
 #include "service/keyboard.h"
+#include "service/paste_last.h"
 #include "store/clipboard.h"
 #include "store/history.h"
 #include "store/retainedaudio.h"
 #include "store/settings_store.h"
+#include "store/text_ring.h"
 
 #include <QObject>
 #include <functional>
@@ -85,6 +87,8 @@ private:
 
     void applySettings(const QJsonObject &changes);
     void applyScope();
+    bool pasteLastAllowed() const;
+    void rememberLatest();
 
     const Config m_config;
     SettingsStore m_settings;
@@ -95,6 +99,8 @@ private:
     Kivi::PlaybackController m_playback;
     ipc::Server m_server;
     std::unique_ptr<DesktopPort> m_desktop;
+    std::unique_ptr<store::TextRing> m_textRing;
+    std::unique_ptr<PasteLast> m_pasteLast;
     std::unique_ptr<AccountModule> m_account;
     std::unique_ptr<TakePort> m_take;
     std::unique_ptr<ClipboardSync> m_clipboardSync;

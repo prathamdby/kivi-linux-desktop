@@ -12,7 +12,7 @@
 
 #include <functional>
 
-namespace Kivi::Tray {
+namespace kivi::ui {
 
 // The structures of com.canonical.dbusmenu.
 struct DbusMenuItemProperties { // (ia{sv})
@@ -73,19 +73,19 @@ public:
 
 public slots:
     uint GetLayout(int parentId, int recursionDepth, const QStringList &propertyNames,
-                   Kivi::Tray::DbusMenuLayoutItem &layout);
-    QList<Kivi::Tray::DbusMenuItemProperties> GetGroupProperties(const QList<int> &ids,
+                   kivi::ui::DbusMenuLayoutItem &layout);
+    QList<kivi::ui::DbusMenuItemProperties> GetGroupProperties(const QList<int> &ids,
                                                                  const QStringList &propertyNames);
     QDBusVariant GetProperty(int id, const QString &name);
     void Event(int id, const QString &eventId, const QDBusVariant &data, uint timestamp);
-    QList<int> EventGroup(const QList<Kivi::Tray::DbusMenuEvent> &events);
+    QList<int> EventGroup(const QList<kivi::ui::DbusMenuEvent> &events);
     bool AboutToShow(int id);
     QList<int> AboutToShowGroup(const QList<int> &ids, QList<int> &idErrors);
 
 signals:
     void LayoutUpdated(uint revision, int parent);
-    void ItemsPropertiesUpdated(const QList<Kivi::Tray::DbusMenuItemProperties> &updated,
-                                const QList<Kivi::Tray::DbusMenuRemovedProperties> &removed);
+    void ItemsPropertiesUpdated(const QList<kivi::ui::DbusMenuItemProperties> &updated,
+                                const QList<kivi::ui::DbusMenuRemovedProperties> &removed);
 
 private:
     const MenuEntry *entry(int id) const;
@@ -94,9 +94,9 @@ private:
     uint m_revision = 0;
 };
 
-} // namespace Kivi::Tray
+} // namespace kivi::ui
 
-Q_DECLARE_METATYPE(Kivi::Tray::DbusMenuItemProperties)
-Q_DECLARE_METATYPE(Kivi::Tray::DbusMenuRemovedProperties)
-Q_DECLARE_METATYPE(Kivi::Tray::DbusMenuLayoutItem)
-Q_DECLARE_METATYPE(Kivi::Tray::DbusMenuEvent)
+Q_DECLARE_METATYPE(kivi::ui::DbusMenuItemProperties)
+Q_DECLARE_METATYPE(kivi::ui::DbusMenuRemovedProperties)
+Q_DECLARE_METATYPE(kivi::ui::DbusMenuLayoutItem)
+Q_DECLARE_METATYPE(kivi::ui::DbusMenuEvent)

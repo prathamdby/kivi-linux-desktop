@@ -1,15 +1,17 @@
 import QtQuick
 import "Journey.mjs" as Journey
 import "LessonCopy.mjs" as Copy
+import "Chords.mjs" as Chords
 
 // Meet, Helper, Dictate, Hold, Chord, Hey Kivi, Pizza and Go.
 Item {
     id: lesson
 
     property string scene
+    property string desktop: ""
     property PracticeSession practice: PracticeSession {}
-    property string talkKey: "Right Alt"
-    property string heyKiviKey: "Super + Alt + E"
+    property string talkKey: Chords.defaultTalk(desktop)
+    property string heyKiviKey: Chords.defaultHeyKivi(desktop)
     property string firstName: "there"
     property bool finishing: false
     property bool captureAvailable: false

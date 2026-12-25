@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 import "Journey.mjs" as Journey
 
 // "Let Kivi hear you." The host runs the microphone check and reports it.
@@ -11,6 +10,7 @@ Item {
     property var devices: [] // [{id, name, isDefault}]
     property string device // chosen id, "" for the system default
     property bool reducedMotion: false
+    property bool devicesOpen: false
 
     property bool connected: false
     property bool slow: false
@@ -171,26 +171,34 @@ Item {
                 text: scene.hint === "muted" ? "Your microphone is muted, so Kivi would hear silence."
                                              : "Your microphone’s volume is at 0, so Kivi would hear silence."
             }
-            Row {
+            Item {
                 visible: scene.pickerVisible
-                anchors.horizontalCenter: parent.horizontalCenter
-                spacing: 12
+                width: parent.width
+                height: 96
+                z: scene.devicesOpen ? 1 : 0
 
                 Text {
-                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.horizontalCenter: parent.horizontalCenter
                     text: "Microphone"
                     color: theme.colors.muted
                     font.pixelSize: 16
                 }
-                ComboBox {
-                    objectName: "permissionsDevices"
-                    width: 360
-                    model: scene.options
-                    textRole: "name"
-                    valueRole: "id"
-                    currentIndex: Math.max(0, scene.options.findIndex(entry => entry.id === scene.device))
-                    onActivated: scene.deviceChosen(currentValue)
-                    Accessible.name: "Microphone"
+                LanguagePicker {
+                    y: 28
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    controlName: "permissionsDevices"
+                    entries: scene.options
+                    value: scene.device
+                    open: scene.devicesOpen
+                    searchHint: "Search microphones"
+                    emptyLabel: "No microphones found."
+                    fieldAccessibleName: "Microphone"
+                    onToggled: scene.devicesOpen = !scene.devicesOpen
+                    onDismissed: scene.devicesOpen = false
+                    onChosen: id => {
+                        scene.devicesOpen = false;
+                        scene.deviceChosen(id);
+                    }
                 }
             }
             ActionButton {

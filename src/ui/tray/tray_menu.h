@@ -5,7 +5,7 @@
 
 #include <optional>
 
-namespace Kivi::Tray {
+namespace kivi::ui {
 
 enum class Command { Open, History, Settings, ToggleClipboard, Quit };
 
@@ -25,4 +25,4 @@ struct MenuEntry {
 QString clipboardToggleLabel(bool on);
 QList<MenuEntry> fallbackMenu(bool signedIn, bool clipboardOn);
 
-} // namespace Kivi::Tray
+} // namespace kivi::ui

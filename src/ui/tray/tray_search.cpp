@@ -6,7 +6,7 @@
 
 #include <algorithm>
 
-namespace Kivi::Tray {
+namespace kivi::ui {
 
 namespace {
 
@@ -92,4 +92,4 @@ bool everyWordIn(const QStringList &words, const QString &formattedText, const Q
     });
 }
 
-} // namespace Kivi::Tray
+} // namespace kivi::ui

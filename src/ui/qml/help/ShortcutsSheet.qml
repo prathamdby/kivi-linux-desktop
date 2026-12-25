@@ -2,13 +2,15 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import "ShortcutCatalog.js" as ShortcutCatalog
+import "../welcome/Chords.mjs" as Chords
 import ".."
 
 Popup {
     id: root
 
-    property var dictateKeycaps: []
-    property var heyKiviKeycaps: []
+    property string desktop: ""
+    property var dictateKeycaps
+    property var heyKiviKeycaps
     property bool holdable: true
     property bool escCancels: false
     property var pasteLastKeycaps: []
@@ -19,9 +21,11 @@ Popup {
     readonly property real groupGap: 18
     readonly property real rowMinHeight: 34
     readonly property var columns: ShortcutCatalog.groups({
-        dictate: dictateKeycaps,
+        dictate: (dictateKeycaps === undefined || dictateKeycaps === null)
+                 ? Chords.keys(Chords.defaultTalk(desktop)) : dictateKeycaps,
         holdable: holdable,
-        heyKivi: heyKiviKeycaps,
+        heyKivi: (heyKiviKeycaps === undefined || heyKiviKeycaps === null)
+                 ? Chords.keys(Chords.defaultHeyKivi(desktop)) : heyKiviKeycaps,
         escCancels: escCancels,
         pasteLast: pasteLastKeycaps,
         sidebarSectionCount: sidebarSectionCount

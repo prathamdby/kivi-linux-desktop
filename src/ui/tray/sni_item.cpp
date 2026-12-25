@@ -4,7 +4,7 @@
 #include <QImage>
 #include <QtEndian>
 
-namespace Kivi::Tray {
+namespace kivi::ui {
 
 namespace {
 
@@ -81,4 +81,4 @@ void SniItem::ContextMenu(int x, int y) {
 
 void SniItem::Scroll(int, const QString &) {}
 
-} // namespace Kivi::Tray
+} // namespace kivi::ui

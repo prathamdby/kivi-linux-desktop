@@ -2,25 +2,31 @@
 
 var TabKeys = ["dictate", "edit", "hey"];
 var TabLabels = ["Dictate", "Voice edit", "Hey Kivi"];
-var DefaultKiviKeys = ["L Ctrl", "⊞ Win"];
-var DefaultHeyKiviKeys = ["⊞ Win", "L Alt"];
 
-function normalizeKeys(value) {
-    if (Array.isArray(value))
-        return value.map(function (item) { return String(item); });
-    return [];
+// A logo or the word Win must not reach the screen. The chord itself comes
+// from the shared source; this only rewrites those labels.
+function linuxLabel(label) {
+    return String(label).replace(/⊞\s*/g, "").replace(/\bWin\b/g, "Super");
 }
 
-// Undefined keycaps mean "not supplied yet" and fall back to the Windows
-// defaults; an explicit empty Hey Kivi array means the key is unbound.
+function normalizeKeys(value) {
+    if (!Array.isArray(value))
+        return [];
+    var keys = [];
+    for (var i = 0; i < value.length; ++i) {
+        var label = linuxLabel(value[i]).trim();
+        if (label.length > 0)
+            keys.push(label);
+    }
+    return keys;
+}
+
+// Missing keycaps stay empty. The screen fills them from the shared chord
+// source before calling this, so this file never invents a shortcut.
 function resolveKeys(kiviKeycaps, heyKiviKeycaps, holdable, escCancels) {
-    var kivi = (Array.isArray(kiviKeycaps) && kiviKeycaps.length > 0)
-            ? normalizeKeys(kiviKeycaps) : DefaultKiviKeys.slice();
-    var heyKivi = (heyKiviKeycaps === undefined || heyKiviKeycaps === null)
-            ? DefaultHeyKiviKeys.slice() : normalizeKeys(heyKiviKeycaps);
     return {
-        kivi: kivi,
-        heyKivi: heyKivi,
+        kivi: normalizeKeys(kiviKeycaps),
+        heyKivi: normalizeKeys(heyKiviKeycaps),
         holdable: holdable !== false,
         escCancels: escCancels !== false
     };
@@ -37,7 +43,7 @@ function stepText(step) {
 }
 
 function spoken(text) {
-    return text.split("⊞ ").join("");
+    return linuxLabel(text);
 }
 
 function stepAccessibleName(index, step) {

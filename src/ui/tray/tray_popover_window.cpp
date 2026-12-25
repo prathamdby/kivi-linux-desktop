@@ -11,7 +11,7 @@
 
 #include <algorithm>
 
-namespace Kivi::Tray {
+namespace kivi::ui {
 
 namespace {
 
@@ -141,4 +141,4 @@ void TrayPopoverWindow::place(const QPoint &pointer) {
     m_view.setPosition(popoverPosition(pointer, area, m_view.width(), m_view.height()));
 }
 
-} // namespace Kivi::Tray
+} // namespace kivi::ui

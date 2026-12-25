@@ -19,6 +19,9 @@ Service::Service(Config config, QObject *parent)
       m_recordings(std::make_unique<Kivi::RetainedAudioStore>(KiviPaths::dataDir() + u"/retained-audio"_s)),
       m_clipboard(std::make_unique<Kivi::ClipboardHistory>(KiviPaths::dataDir() + u"/clipboard-history.json"_s)) {
     m_desktop = m_config.makeDesktop();
+    m_textRing = std::make_unique<store::TextRing>(KiviPaths::textRingFile());
+    m_pasteLast = std::make_unique<PasteLast>(*m_textRing, m_settings, *m_desktop, [this] { return pasteLastAllowed(); },
+                                              this);
     m_account = m_config.makeAccount(AccountParts{m_config.endpoints, m_config.timings, m_settings, *m_history,
                                                   *m_recordings, *m_clipboard, *this});
     m_take = m_config.makeTake(TakeParts{
@@ -28,6 +31,7 @@ Service::Service(Config config, QObject *parent)
     m_account->setTake(*m_take);
     m_clipboardSync = std::make_unique<ClipboardSync>(*m_clipboard, m_settings, *m_account, *m_desktop, m_server);
     m_keyboard = std::make_unique<Keyboard>(*m_desktop, *m_take, m_settings, m_server);
+    connect(m_keyboard.get(), &Keyboard::pasteLastPressed, m_pasteLast.get(), &PasteLast::paste);
 
     m_cues.setEnabled(m_settings.current().sounds);
     m_playback.setMode(Kivi::playbackModeFromString(m_settings.current().audioWhenDictating));
@@ -47,13 +51,18 @@ Service::~Service() {
     m_keyboard.reset();
     m_take.reset();
     m_account.reset();
+    m_pasteLast.reset();
     m_desktop.reset();
 }
 
 void Service::publishChanges() {
     connect(&m_server, &ipc::Server::shutdownRequested, this, &Service::shutdownRequested);
     connect(m_take.get(), &TakePort::changed, this, [this] { m_server.publish(u"state"_s); });
-    connect(m_take.get(), &TakePort::historyChanged, this, [this] { m_server.publish(u"history"_s); });
+    connect(m_take.get(), &TakePort::historyChanged, this, [this] {
+        rememberLatest();
+        m_server.publish(u"history"_s);
+    });
+    connect(m_pasteLast.get(), &PasteLast::errorChanged, this, [this] { m_server.publish(u"state"_s); });
     connect(m_take.get(), &TakePort::level, this, [this](double value) {
         m_server.publish(u"level"_s, {{u"level"_s, qBound(0.0, value, 1.0)}});
     });
@@ -111,6 +120,7 @@ QJsonObject Service::stateJson() const {
         {u"busy"_s, account.busy},
         {u"oauthPending"_s, account.oauthPending},
         {u"settings"_s, m_settings.current().toJson()},
+        {u"pasteLastError"_s, m_pasteLast->error().english()},
     };
 }
 
@@ -236,6 +246,7 @@ void Service::applySettings(const QJsonObject &changes) {
     }
     m_cues.setEnabled(settings.sounds);
     m_playback.setMode(Kivi::playbackModeFromString(settings.audioWhenDictating));
+    m_textRing->setIncognito(settings.incognito);
     m_clipboardSync->sync();
 }
 
@@ -248,6 +259,8 @@ void Service::applyScope() {
     } else {
         m_history->setOwner(QString(), QString(), QString());
     }
+    m_textRing->setScope(m_account->scope());
+    rememberLatest();
 }
 
 void Service::watchDesktop() {
@@ -256,6 +269,34 @@ void Service::watchDesktop() {
         m_desktopStatus = status;
         m_server.publish(u"desktop"_s);
     });
+}
+
+bool Service::pasteLastAllowed() const {
+    if (!m_account->signInState().signedIn)
+        return false;
+    const QString phase = m_take->snapshot().phase;
+    return phase.isEmpty() || phase == QLatin1String("idle");
+}
+
+void Service::rememberLatest() {
+    const QVariantList rows = m_history->list(20);
+    for (const QVariant &value : rows) {
+        const QVariantMap row = value.toMap();
+        const QString mode = row.value(QStringLiteral("mode")).toString();
+        if (mode != QLatin1String("dictate") && mode != QLatin1String("edit")
+            && mode != QLatin1String("dictateEdit"))
+            continue;
+        const QString status = row.value(QStringLiteral("status")).toString();
+        if (status == QLatin1String("rawOnly") || status == QLatin1String("audioPending"))
+            continue;
+        const QString formatted = row.value(QStringLiteral("formatted_text")).toString();
+        const QString raw = row.value(QStringLiteral("raw_text")).toString();
+        const QString text = formatted.trimmed().isEmpty() ? raw : formatted;
+        if (text.trimmed().isEmpty())
+            continue;
+        m_textRing->remember(text);
+        return;
+    }
 }
 
 } // namespace kivi::service

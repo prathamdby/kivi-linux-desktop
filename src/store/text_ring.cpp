@@ -54,8 +54,6 @@ void TextRing::remember(const QString &text) {
     if (!m_scope.has_value() || m_incognito || text.trimmed().isEmpty())
         return;
     const QString kept = text.left(kMaxChars);
-    const QList<Entry> previous = m_entries;
-    const QString previousText = m_text;
     Entry next{*m_scope, kept, QDateTime::currentDateTimeUtc()};
     bool replaced = false;
     for (Entry &entry : m_entries) {
@@ -67,12 +65,9 @@ void TextRing::remember(const QString &text) {
     }
     if (!replaced)
         m_entries.append(next);
-    if (!save()) {
-        m_entries = previous;
-        m_text = previousText;
-        return;
-    }
+    // A failed save leaves this text in memory, so the key still pastes it.
     m_text = kept;
+    save();
 }
 
 QString TextRing::latest() const {

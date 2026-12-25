@@ -3,12 +3,16 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import "HowToScript.js" as HowToScript
 import "HowToTimeline.js" as HowToTimeline
+import "../welcome/Chords.mjs" as Chords
 import ".."
 
 Popup {
     id: root
 
     property int tabIndex: 0
+    property string desktop: ""
+    property string talkChord: ""
+    property string heyKiviChord: ""
     property var kiviKeycaps
     property var heyKiviKeycaps
     property bool holdable: true
@@ -19,7 +23,13 @@ Popup {
         var index = Math.max(0, Math.min(2, Math.round(tabIndex)));
         return HowToTimeline.Tabs[index];
     }
-    readonly property var keys: HowToScript.resolveKeys(kiviKeycaps, heyKiviKeycaps, holdable, escCancels)
+    readonly property var suppliedKivi: (kiviKeycaps && kiviKeycaps.length > 0)
+            ? kiviKeycaps
+            : Chords.keys(talkChord.length > 0 ? talkChord : Chords.defaultTalk(desktop))
+    readonly property var suppliedHey: (heyKiviKeycaps === undefined || heyKiviKeycaps === null)
+            ? Chords.keys(heyKiviChord.length > 0 ? heyKiviChord : Chords.defaultHeyKivi(desktop))
+            : heyKiviKeycaps
+    readonly property var keys: HowToScript.resolveKeys(suppliedKivi, suppliedHey, holdable, escCancels)
     readonly property var script: HowToScript.script(tabKey, keys)
     readonly property var tipRuns: HowToScript.tip(tabKey, keys)
     readonly property string tipText: HowToScript.tipText(tabKey, keys)
@@ -714,13 +724,12 @@ Popup {
                                : "transparent"
                     }
 
-                    contentItem: Row {
+                    contentItem: RowLayout {
                         id: playAgainRow
-                        anchors.centerIn: parent
                         spacing: 7
 
                         HelpGlyph {
-                            anchors.verticalCenter: parent.verticalCenter
+                            Layout.alignment: Qt.AlignVCenter
                             name: "retry"
                             size: 15
                             strokeWidth: 1.53
@@ -728,9 +737,11 @@ Popup {
                         }
 
                         Label {
+                            Layout.alignment: Qt.AlignVCenter
                             text: "Play again"
                             color: theme.colors.inkSecondary || theme.colors.muted
                             font.pixelSize: 13
+                            verticalAlignment: Text.AlignVCenter
                         }
                     }
 

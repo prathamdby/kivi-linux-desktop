@@ -2,14 +2,17 @@
 
 #include "core/paths.h"
 #include "core/timings.h"
-#include "ipc/control.h"
+#include "ipc/client.h"
 
 #include <QEvent>
+#include <QFileInfo>
 #include <QGuiApplication>
-#include <QLocalSocket>
+#include <QTimer>
 #include <QWindow>
 
-namespace Kivi::Tray {
+#include <memory>
+
+namespace kivi::ui {
 
 void QuitSequence::run() {
     if (m_started)
@@ -24,15 +27,34 @@ void QuitSequence::run() {
         m_steps.exit(0);
 }
 
-bool shutdownService() {
-    QLocalSocket probe;
-    probe.connectToServer(KiviPaths::socketPath());
-    if (!probe.waitForConnected(Kivi::kTimings.ipc.connect))
-        return true;
-    probe.disconnectFromServer();
-    bool ok = false;
-    KiviControl::requestSync(QStringLiteral("shutdown"), {}, &ok);
-    return ok;
+void shutdownService(QObject *context, std::function<void(bool accepted)> done) {
+    if (!QFileInfo::exists(KiviPaths::socketPath())) {
+        if (done)
+            done(true);
+        return;
+    }
+    auto *client = new kivi::ipc::Client(QStringLiteral("tray"), context);
+    auto *timer = new QTimer(client);
+    timer->setSingleShot(true);
+    timer->setInterval(Kivi::kTimings.ipc.reply);
+    const auto finished = std::make_shared<bool>(false);
+    const auto finish = [client, done = std::move(done), finished](bool accepted) {
+        if (*finished)
+            return;
+        *finished = true;
+        if (done)
+            done(accepted);
+        client->deleteLater();
+    };
+    QObject::connect(timer, &QTimer::timeout, client, [finish] { finish(true); });
+    QObject::connect(client, &kivi::ipc::Client::connectedChanged, client, [client, finish] {
+        if (!client->connected())
+            return;
+        client->request(QStringLiteral("shutdown"), {}, client,
+                        [finish](bool ok, const QJsonObject &, const Message &) { finish(ok); });
+    });
+    timer->start();
+    client->connectToService();
 }
 
 CloseToTray::CloseToTray(QWindow *window, std::function<bool()> trayAvailable, std::function<void()> quitGui,
@@ -55,4 +77,4 @@ bool CloseToTray::eventFilter(QObject *watched, QEvent *event) {
     return false;
 }
 
-} // namespace Kivi::Tray
+} // namespace kivi::ui

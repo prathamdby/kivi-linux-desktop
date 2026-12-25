@@ -12,7 +12,7 @@
 
 #include <atomic>
 
-namespace Kivi::Tray {
+namespace kivi::ui {
 
 namespace {
 
@@ -146,4 +146,4 @@ void DbusTrayBackend::report() {
         availabilityChanged(available);
 }
 
-} // namespace Kivi::Tray
+} // namespace kivi::ui
