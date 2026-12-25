@@ -6,7 +6,10 @@
 #include <QVariantList>
 #include <QVariantMap>
 
+#include <functional>
 #include <optional>
+
+class QObject;
 
 // The request and response pattern of xdg-desktop-portal.
 namespace kivi::desktop::portal {
@@ -33,6 +36,15 @@ uint version(const QString &interface);
 // handle_token. Nothing when the call failed or timed out.
 std::optional<Response> call(const QString &interface, const QString &method, const QVariantList &arguments,
                              QVariantMap options, int timeoutMs);
+
+// Starts the same kind of request and returns at once. `done` runs once on
+// `context`'s thread, with the answer, or nothing if the call failed or
+// `timeoutMs` passed. Destroying the returned object cancels that wait.
+// The wait does not Close the request: closing a shortcut dialog makes KDE
+// keep the shortcut with no key.
+QObject *callLater(const QString &interface, const QString &method, const QVariantList &arguments,
+                   QVariantMap options, int timeoutMs, QObject *context,
+                   std::function<void(std::optional<Response>)> done);
 
 // A method that answers at once, on the portal object.
 QDBusMessage invoke(const QString &interface, const QString &method, const QVariantList &arguments);

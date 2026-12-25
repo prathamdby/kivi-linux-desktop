@@ -10,8 +10,8 @@ their respective owners. The MIT License covers original source code only and
 does not grant rights to third-party trademarks or assets. Bundled fonts
 remain under their own licenses in share/licenses/fonts/.
 
-The wtype key padding and the RemoteDesktop portal session in src/desktop/ are
-adapted from Hex
+The wtype key padding, the RemoteDesktop portal session, the shortcut hold,
+and the shortcut approval wait in src/desktop/ are adapted from Hex
 (https://github.com/anomalyco/hex), used under the MIT License:
 
 Copyright (c) 2026 Christopher Langton

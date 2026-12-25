@@ -1,19 +1,26 @@
+#include "core/timings.h"
+#include "desktop/desktop.h"
 #include "desktop/hotkeys/hotkeys.h"
 #include "desktop/x11/connection.h"
 #include "support/private_bus.h"
 
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QProcess>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QThread>
+#include <QTimer>
 
 #include <QDBusAbstractAdaptor>
 #include <QDBusArgument>
+#include <QPointer>
 #include <QDBusConnection>
 #include <QDBusError>
 #include <QDBusMessage>
+#include <QDBusMetaType>
 #include <QDBusObjectPath>
 #include <QDBusVariant>
 #include <QDBusVirtualObject>
@@ -23,8 +30,33 @@
 
 #include <X11/keysym.h>
 
+#include <algorithm>
+#include <atomic>
 #include <cstdlib>
 #include <memory>
+
+// A shortcut as the portal returns it: (sa{sv}).
+struct GrantedShortcut {
+    QString id;
+    QVariantMap fields;
+};
+
+QDBusArgument &operator<<(QDBusArgument &argument, const GrantedShortcut &shortcut) {
+    argument.beginStructure();
+    argument << shortcut.id << shortcut.fields;
+    argument.endStructure();
+    return argument;
+}
+
+const QDBusArgument &operator>>(const QDBusArgument &argument, GrantedShortcut &shortcut) {
+    argument.beginStructure();
+    argument >> shortcut.id >> shortcut.fields;
+    argument.endStructure();
+    return argument;
+}
+
+Q_DECLARE_METATYPE(GrantedShortcut)
+Q_DECLARE_METATYPE(QList<GrantedShortcut>)
 
 namespace {
 
@@ -74,6 +106,7 @@ signals:
     void Response(uint response, const QVariantMap &results);
 };
 
+// The portal's session object. Activated and Deactivated are not its signals.
 class SessionAdaptor : public QDBusAbstractAdaptor {
     Q_OBJECT
     Q_CLASSINFO("D-Bus Interface", "org.freedesktop.portal.GlobalShortcuts")
@@ -96,14 +129,50 @@ class FakePortal : public QDBusVirtualObject {
 public:
     QDBusConnection *bus = nullptr;
     bool refuse = false;
+    bool holdBind = false;
+    // Empty means the desktop kept the shortcut and gave it no key.
+    QString trigger = QStringLiteral("Ctrl+Alt+Space");
     int configureCalls = 0;
+    int bindCalls = 0;
+    int closeCalls = 0;
     QList<Bind> binds;
     QString session;
     QString failure;
     SessionAdaptor *sessionSignals = nullptr;
 
-    void press() { emit sessionSignals->Activated(QDBusObjectPath(session), QStringLiteral("dictation"), 0, {}); }
-    void release() { emit sessionSignals->Deactivated(QDBusObjectPath(session), QStringLiteral("dictation"), 0, {}); }
+    // xdg-desktop-portal emits these from the desktop object, with the session
+    // as the first argument (desktop-portal/global-shortcuts.c).
+    void press() { emitShortcut(true, session, false); }
+    void release() { emitShortcut(false, session, false); }
+    void pressFromSessionPath() { emitShortcut(true, session, true); }
+
+    void closeSession() {
+        if (!bus || session.isEmpty())
+            return;
+        QDBusMessage signal = QDBusMessage::createSignal(session, QStringLiteral("org.freedesktop.portal.Session"),
+                                                         QStringLiteral("Closed"));
+        signal << QVariantMap{};
+        bus->send(signal);
+    }
+
+    void changeShortcut(const QString &next) {
+        if (!bus || session.isEmpty())
+            return;
+        trigger = next;
+        QDBusMessage signal = QDBusMessage::createSignal(
+            QStringLiteral("/org/freedesktop/portal/desktop"),
+            QStringLiteral("org.freedesktop.portal.GlobalShortcuts"), QStringLiteral("ShortcutsChanged"));
+        signal << QVariant::fromValue(QDBusObjectPath(session)) << QVariant::fromValue(shortcutList(next));
+        bus->send(signal);
+    }
+
+    void releaseBind() {
+        holdBind = false;
+        if (!m_held)
+            return;
+        emit m_held->findChild<RequestAdaptor *>()->Response(m_heldCode, m_heldResults);
+        m_held = nullptr;
+    }
 
     bool handleMessage(const QDBusMessage &message, const QDBusConnection &connection) override {
         const QString interface = message.interface();
@@ -125,6 +194,11 @@ public:
             return createSession(message, connection);
         if (interface == QLatin1String("org.freedesktop.portal.GlobalShortcuts") && member == QLatin1String("BindShortcuts"))
             return bind(message, connection);
+        if (interface == QLatin1String("org.freedesktop.portal.Request") && member == QLatin1String("Close")) {
+            ++closeCalls;
+            connection.send(message.createReply());
+            return true;
+        }
         if (interface == QLatin1String("org.freedesktop.portal.GlobalShortcuts")
             && member == QLatin1String("ConfigureShortcuts")) {
             ++configureCalls;
@@ -172,6 +246,7 @@ private:
     }
 
     bool bind(const QDBusMessage &message, const QDBusConnection &connection) {
+        ++bindCalls;
         if (message.arguments().size() >= 2 && message.arguments().at(1).userType() == qMetaTypeId<QDBusArgument>()) {
             const QDBusArgument argument = message.arguments().at(1).value<QDBusArgument>();
             argument.beginArray();
@@ -187,10 +262,65 @@ private:
             }
             argument.endArray();
         }
-        return answer(message, connection, refuse ? 1u : 0u, {});
+        QVariantMap results;
+        if (!refuse)
+            results.insert(QStringLiteral("shortcuts"), QVariant::fromValue(shortcutList(trigger)));
+        if (!holdBind)
+            return answer(message, connection, refuse ? 1u : 0u, results);
+        return hold(message, connection, refuse ? 1u : 0u, results);
+    }
+
+    static QList<GrantedShortcut> shortcutList(const QString &trigger) {
+        QVariantMap fields;
+        fields.insert(QStringLiteral("description"), QStringLiteral("Hold to dictate"));
+        fields.insert(QStringLiteral("trigger_description"), trigger);
+        return {GrantedShortcut{QStringLiteral("dictation"), fields}};
+    }
+
+    void emitShortcut(bool pressed, const QString &path, bool fromSession) {
+        if (fromSession) {
+            if (!sessionSignals)
+                return;
+            if (pressed)
+                emit sessionSignals->Activated(QDBusObjectPath(path), QStringLiteral("dictation"), 0, {});
+            else
+                emit sessionSignals->Deactivated(QDBusObjectPath(path), QStringLiteral("dictation"), 0, {});
+            return;
+        }
+        if (!bus || path.isEmpty())
+            return;
+        QDBusMessage signal = QDBusMessage::createSignal(
+            QStringLiteral("/org/freedesktop/portal/desktop"),
+            QStringLiteral("org.freedesktop.portal.GlobalShortcuts"),
+            pressed ? QStringLiteral("Activated") : QStringLiteral("Deactivated"));
+        signal << QVariant::fromValue(QDBusObjectPath(path)) << QStringLiteral("dictation") << qulonglong(0)
+               << QVariantMap{};
+        bus->send(signal);
+    }
+
+    bool hold(const QDBusMessage &message, const QDBusConnection &connection, uint code, const QVariantMap &results) {
+        if (!bus)
+            return false;
+        const QString path = requestPath(message);
+        auto *object = new QObject;
+        m_objects.append(object);
+        new RequestAdaptor(object);
+        if (!bus->registerObject(path, object, QDBusConnection::ExportAdaptors)) {
+            failure = bus->lastError().message();
+            connection.send(message.createErrorReply(QDBusError::Failed, failure));
+            return true;
+        }
+        connection.send(message.createReply(QVariant::fromValue(QDBusObjectPath(path))));
+        m_held = object;
+        m_heldCode = code;
+        m_heldResults = results;
+        return true;
     }
 
     QList<QObject *> m_objects;
+    QPointer<QObject> m_held;
+    uint m_heldCode = 0;
+    QVariantMap m_heldResults;
 };
 
 xcb_keycode_t keycodeFor(xcb_connection_t *connection, xcb_keysym_t keysym) {
@@ -304,6 +434,8 @@ private slots:
         QVERIFY(QFile::setPermissions(runtime, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
         qputenv("XDG_RUNTIME_DIR", runtime.toUtf8());
 
+        qDBusRegisterMetaType<GrantedShortcut>();
+        qDBusRegisterMetaType<QList<GrantedShortcut>>();
         if (!QStandardPaths::findExecutable(QStringLiteral("dbus-daemon")).isEmpty()) {
             m_bus.setProcessChannelMode(QProcess::SeparateChannels);
             m_bus.start(QStringLiteral("dbus-daemon"),
@@ -356,8 +488,13 @@ private slots:
         m_x.reset();
         isolate();
         m_portal.refuse = false;
+        m_portal.holdBind = false;
+        m_portal.trigger = QStringLiteral("Ctrl+Alt+Space");
         m_portal.binds.clear();
         m_portal.configureCalls = 0;
+        m_portal.bindCalls = 0;
+        m_portal.closeCalls = 0;
+        m_portal.releaseBind();
     }
 
     void swayLinesAreExact() {
@@ -416,8 +553,8 @@ private slots:
         requireTool(QStringLiteral("dbus-daemon"), m_busOk);
         wayland(QStringLiteral("GNOME"));
         const auto hotkeys = kivi::desktop::makeHotkeys(nullptr);
+        QTRY_COMPARE(hotkeys->status().detail.english(), QStringLiteral("Hold to dictate: Ctrl+Alt+Space."));
         QVERIFY2(hotkeys->status().ok, qPrintable(hotkeys->status().detail.english() + " / " + m_portal.failure));
-        QCOMPARE(hotkeys->status().detail.english(), QStringLiteral("Hold to dictate: Ctrl+Alt+Space."));
         QCOMPARE(m_portal.configureCalls, 0);
         QCOMPARE(m_portal.binds.size(), 1);
         QCOMPARE(m_portal.binds.at(0).id, QStringLiteral("dictation"));
@@ -432,7 +569,7 @@ private slots:
         requireTool(QStringLiteral("dbus-daemon"), m_busOk);
         wayland(QStringLiteral("KDE"));
         const auto hotkeys = kivi::desktop::makeHotkeys(nullptr);
-        QVERIFY(hotkeys->status().ok);
+        QTRY_VERIFY(hotkeys->status().ok);
         QList<HotkeyEvent> seen;
         connect(hotkeys.get(), &kivi::desktop::Hotkeys::event, this,
                 [&](const HotkeyEvent &event) { seen.append(event); });
@@ -455,7 +592,7 @@ private slots:
         requireTool(QStringLiteral("dbus-daemon"), m_busOk);
         wayland(QStringLiteral("plasma"));
         const auto hotkeys = kivi::desktop::makeHotkeys(nullptr);
-        QVERIFY(hotkeys->status().ok);
+        QTRY_VERIFY(hotkeys->status().ok);
         QList<HotkeyEvent> seen;
         connect(hotkeys.get(), &kivi::desktop::Hotkeys::event, this,
                 [&](const HotkeyEvent &event) { seen.append(event); });
@@ -473,12 +610,12 @@ private slots:
         wayland(QStringLiteral("GNOME"));
         m_portal.refuse = true;
         auto hotkeys = kivi::desktop::makeHotkeys(nullptr);
+        QTRY_COMPARE(hotkeys->status().detail.english(), QStringLiteral("Allow the dictation shortcut, or ask again."));
         QVERIFY(!hotkeys->status().ok);
-        QCOMPARE(hotkeys->status().detail.english(), QStringLiteral("Allow the dictation shortcut, or ask again."));
         m_portal.refuse = false;
         const int binds = m_portal.binds.size();
         hotkeys->requestAccess();
-        QVERIFY(hotkeys->status().ok);
+        QTRY_VERIFY(hotkeys->status().ok);
         QCOMPARE(m_portal.binds.size(), binds + 1);
         QCOMPARE(m_portal.binds.last().id, QStringLiteral("dictation"));
         QCOMPARE(m_portal.binds.last().trigger, QStringLiteral("CTRL+ALT+space"));
@@ -489,9 +626,9 @@ private slots:
         requireTool(QStringLiteral("dbus-daemon"), m_busOk);
         wayland(QStringLiteral("GNOME"));
         const auto first = kivi::desktop::makeHotkeys(nullptr);
-        QVERIFY(first->status().ok);
+        QTRY_VERIFY(first->status().ok);
         const auto second = kivi::desktop::makeHotkeys(nullptr);
-        QVERIFY(second->status().ok);
+        QTRY_VERIFY(second->status().ok);
         QCOMPARE(m_portal.configureCalls, 0);
         QCOMPARE(m_portal.binds.size(), 2);
         QCOMPARE(m_portal.binds.at(0).id, m_portal.binds.at(1).id);
@@ -571,6 +708,204 @@ private slots:
         const auto again = kivi::desktop::makeHotkeys(m_x.get());
         QVERIFY(again->status().ok);
         xcb_disconnect(other);
+    }
+
+    void grantedTriggerIsTheOneTheDesktopReturned() {
+        requireTool(QStringLiteral("dbus-daemon"), m_busOk);
+        wayland(QStringLiteral("GNOME"));
+        m_portal.trigger = QStringLiteral("Alt+X");
+        const auto hotkeys = kivi::desktop::makeHotkeys(nullptr);
+        QTRY_COMPARE(hotkeys->status().detail.english(), QStringLiteral("Hold to dictate: Alt+X."));
+    }
+
+    void portalPressComesFromTheDesktopObject() {
+        requireTool(QStringLiteral("dbus-daemon"), m_busOk);
+        wayland(QStringLiteral("GNOME"));
+        const auto hotkeys = kivi::desktop::makeHotkeys(nullptr);
+        QTRY_VERIFY(hotkeys->status().ok);
+        m_portal.press();
+        QTRY_VERIFY(hotkeys->held());
+        m_portal.release();
+        QTRY_VERIFY(!hotkeys->held());
+    }
+
+    void sessionPathPressIsIgnored() {
+        requireTool(QStringLiteral("dbus-daemon"), m_busOk);
+        wayland(QStringLiteral("KDE"));
+        const auto hotkeys = kivi::desktop::makeHotkeys(nullptr);
+        QTRY_VERIFY(hotkeys->status().ok);
+        m_portal.pressFromSessionPath();
+        QTest::qWait(150);
+        QVERIFY(!hotkeys->held());
+    }
+
+    void holdWithoutRepeatDoesNotEndItself() {
+        requireTool(QStringLiteral("dbus-daemon"), m_busOk);
+        wayland(QStringLiteral("GNOME"));
+        const auto hotkeys = kivi::desktop::makeHotkeys(nullptr);
+        QTRY_VERIFY(hotkeys->status().ok);
+        QList<HotkeyEvent> seen;
+        connect(hotkeys.get(), &kivi::desktop::Hotkeys::event, this,
+                [&](const HotkeyEvent &event) { seen.append(event); });
+        m_portal.press();
+        QTRY_VERIFY(hotkeys->held());
+        QTest::qWait(1200);
+        QVERIFY(hotkeys->held());
+        QCOMPARE(seen.size(), 1);
+        QVERIFY(seen.at(0).pressed);
+    }
+
+    void lostReleaseEndsAtTheNextPress() {
+        requireTool(QStringLiteral("dbus-daemon"), m_busOk);
+        wayland(QStringLiteral("KDE"));
+        const auto hotkeys = kivi::desktop::makeHotkeys(nullptr);
+        QTRY_VERIFY(hotkeys->status().ok);
+        QList<HotkeyEvent> seen;
+        connect(hotkeys.get(), &kivi::desktop::Hotkeys::event, this,
+                [&](const HotkeyEvent &event) { seen.append(event); });
+        m_portal.press();
+        QTRY_VERIFY(hotkeys->held());
+        QTest::qWait(1200);
+        QVERIFY(hotkeys->held());
+        m_portal.press();
+        QTRY_COMPARE(seen.size(), 2);
+        QVERIFY(!seen.at(1).pressed);
+        QVERIFY(hotkeys->held());
+        m_portal.release();
+        QTRY_VERIFY(!hotkeys->held());
+        QCOMPARE(seen.size(), 2);
+    }
+
+    void emptyTriggerIsNoKey() {
+        requireTool(QStringLiteral("dbus-daemon"), m_busOk);
+        wayland(QStringLiteral("KDE"));
+        m_portal.trigger = QString();
+        const auto hotkeys = kivi::desktop::makeHotkeys(nullptr);
+        QTRY_COMPARE(hotkeys->status().detail.english(),
+                     QStringLiteral("The desktop gave this shortcut no key. Choose another, or ask again."));
+        QVERIFY(!hotkeys->status().ok);
+    }
+
+    void closedSessionIsNotStillBound() {
+        requireTool(QStringLiteral("dbus-daemon"), m_busOk);
+        wayland(QStringLiteral("GNOME"));
+        const auto hotkeys = kivi::desktop::makeHotkeys(nullptr);
+        QTRY_VERIFY(hotkeys->status().ok);
+        const QString first = m_portal.session;
+        const int binds = m_portal.binds.size();
+        m_portal.closeSession();
+        QTRY_VERIFY_WITH_TIMEOUT(!hotkeys->status().ok || m_portal.binds.size() > binds, 1000);
+        m_portal.pressFromSessionPath();
+        QTest::qWait(80);
+        if (hotkeys->status().ok) {
+            QVERIFY(m_portal.session != first);
+            m_portal.press();
+            QTRY_VERIFY(hotkeys->held());
+        }
+    }
+
+    void changedShortcutIsShown() {
+        requireTool(QStringLiteral("dbus-daemon"), m_busOk);
+        wayland(QStringLiteral("plasma"));
+        const auto hotkeys = kivi::desktop::makeHotkeys(nullptr);
+        QTRY_VERIFY(hotkeys->status().ok);
+        m_portal.changeShortcut(QStringLiteral("Alt+Space"));
+        QTRY_COMPARE(hotkeys->status().detail.english(), QStringLiteral("Hold to dictate: Alt+Space."));
+        QVERIFY(hotkeys->status().ok);
+        m_portal.changeShortcut(QString());
+        QTRY_VERIFY(!hotkeys->status().ok);
+        QCOMPARE(hotkeys->status().detail.english(),
+                 QStringLiteral("The desktop gave this shortcut no key. Choose another, or ask again."));
+    }
+
+    void bindDialogWaitsHalfAnHour() {
+        requireTool(QStringLiteral("dbus-daemon"), m_busOk);
+        wayland(QStringLiteral("GNOME"));
+        m_portal.holdBind = true;
+        QThread thread;
+        auto *host = new QObject;
+        host->moveToThread(&thread);
+        std::unique_ptr<kivi::desktop::Hotkeys> hotkeys;
+        std::atomic<bool> made{false};
+        thread.start();
+        QMetaObject::invokeMethod(host, [&] {
+            hotkeys = kivi::desktop::makeHotkeys(nullptr);
+            made = true;
+        }, Qt::QueuedConnection);
+        const auto finish = [&] {
+            m_portal.releaseBind();
+            QElapsedTimer clock;
+            clock.start();
+            while (!made.load() && clock.elapsed() < 70000) {
+                QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+                QThread::msleep(20);
+            }
+            if (made.load())
+                QMetaObject::invokeMethod(host, [&] { hotkeys.reset(); }, Qt::BlockingQueuedConnection);
+            thread.quit();
+            thread.wait(2000);
+            host->deleteLater();
+            QCoreApplication::processEvents();
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(m_portal.bindCalls >= 1, 2000);
+        const bool returned = QTest::qWaitFor([&] { return made.load(); }, 500);
+        if (!returned) {
+            finish();
+            QFAIL("binding did not return while the dialog was unanswered");
+        }
+        int longest = 0;
+        QMetaObject::invokeMethod(host, [&] {
+            const auto timers = hotkeys->findChildren<QTimer *>();
+            for (const QTimer *timer : timers)
+                longest = std::max(longest, timer->interval());
+        }, Qt::BlockingQueuedConnection);
+        QCOMPARE(longest, Kivi::kTimings.desktop.shortcutApproval);
+        QCOMPARE(m_portal.closeCalls, 0);
+        finish();
+    }
+
+    void workerServesWhileTheDialogIsUnanswered() {
+        requireTool(QStringLiteral("dbus-daemon"), m_busOk);
+        wayland(QStringLiteral("GNOME"));
+        m_portal.holdBind = true;
+        std::unique_ptr<kivi::desktop::Desktop> desk;
+        std::atomic<bool> built{false};
+        auto *starter = QThread::create([&] {
+            desk = kivi::desktop::Desktop::create([] {
+                kivi::desktop::Backends parts;
+                parts.hotkeys = kivi::desktop::makeHotkeys(nullptr);
+                return parts;
+            });
+            built = true;
+        });
+        starter->start();
+        const auto finish = [&] {
+            m_portal.releaseBind();
+            QElapsedTimer clock;
+            clock.start();
+            while (starter->isRunning() && clock.elapsed() < 70000) {
+                QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+                starter->wait(50);
+            }
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(m_portal.bindCalls >= 1, 3000);
+        const bool returned = QTest::qWaitFor([&] { return built.load(); }, 500);
+        if (!returned) {
+            finish();
+            starter->wait(2000);
+            delete starter;
+            QFAIL("the worker did not return while the shortcut dialog was unanswered");
+        }
+        starter->wait(1000);
+        QObject context;
+        bool served = false;
+        desk->focusedWindow(&context, [&](const std::optional<FocusedWindow> &) { served = true; });
+        QTRY_VERIFY(served);
+        QVERIFY(m_portal.holdBind);
+        QVERIFY(m_portal.closeCalls == 0);
+        finish();
+        desk.reset();
+        delete starter;
     }
 
     void x11WinsOverAPortalDesktop() {

@@ -7,7 +7,10 @@
 #include <QCoreApplication>
 #include <QDBusMessage>
 #include <QDBusPendingCall>
+#include <QDBusPendingCallWatcher>
 #include <QDBusVariant>
+#include <QPointer>
+#include <QTimer>
 
 namespace kivi::desktop::portal {
 
@@ -21,6 +24,38 @@ public:
 public slots:
     void arrived(uint code, const QVariantMap &results) { response = Response{code == 0, results}; }
 };
+
+class Later : public QObject {
+    Q_OBJECT
+public:
+    explicit Later(QObject *parent) : QObject(parent) {}
+
+    std::function<void(std::optional<Response>)> done;
+
+    void finish(std::optional<Response> response) {
+        if (m_finished)
+            return;
+        m_finished = true;
+        auto callback = std::move(done);
+        QPointer<Later> self(this);
+        if (callback)
+            callback(std::move(response));
+        if (self)
+            self->deleteLater();
+    }
+
+public slots:
+    void arrived(uint code, const QVariantMap &results) { finish(Response{code == 0, results}); }
+
+private:
+    bool m_finished = false;
+};
+
+QString requestPath(const QDBusConnection &connection, const QString &handle) {
+    QString sender = connection.baseService().mid(1);
+    sender.replace(QLatin1Char('.'), QLatin1Char('_'));
+    return QStringLiteral("%1/request/%2/%3").arg(QLatin1String(kPath), sender, handle);
+}
 
 // The reply message, serving events while it is on its way.
 QDBusMessage send(QDBusConnection connection, const QDBusMessage &message) {
@@ -79,9 +114,7 @@ std::optional<Response> call(const QString &interface, const QString &method, co
     QDBusConnection connection = bus();
     const QString handle = token();
     // The request path is known in advance, so no answer can slip past.
-    QString sender = connection.baseService().mid(1);
-    sender.replace(QLatin1Char('.'), QLatin1Char('_'));
-    const QString path = QStringLiteral("%1/request/%2/%3").arg(QLatin1String(kPath), sender, handle);
+    const QString path = requestPath(connection, handle);
 
     Answer answer;
     if (!connection.connect(QLatin1String(kService), path, QStringLiteral("org.freedesktop.portal.Request"),
@@ -104,6 +137,45 @@ std::optional<Response> call(const QString &interface, const QString &method, co
                                                         QStringLiteral("Close")));
     }
     return answer.response;
+}
+
+QObject *callLater(const QString &interface, const QString &method, const QVariantList &arguments,
+                   QVariantMap options, int timeoutMs, QObject *context,
+                   std::function<void(std::optional<Response>)> done) {
+    auto *later = new Later(context);
+    later->done = std::move(done);
+    QDBusConnection connection = bus();
+    const QString handle = token();
+    const QString path = requestPath(connection, handle);
+    const bool listening = connection.connect(QLatin1String(kService), path,
+                                               QStringLiteral("org.freedesktop.portal.Request"),
+                                               QStringLiteral("Response"), later, SLOT(arrived(uint, QVariantMap)));
+    if (!listening) {
+        QTimer::singleShot(0, later, [later] { later->finish(std::nullopt); });
+        return later;
+    }
+
+    options.insert(QStringLiteral("handle_token"), handle);
+    QDBusMessage message = QDBusMessage::createMethodCall(QLatin1String(kService), QLatin1String(kPath),
+                                                          interface, method);
+    QVariantList all = arguments;
+    all.append(options);
+    message.setArguments(all);
+    QDBusPendingCall pending = connection.asyncCall(message, Kivi::kTimings.desktop.portalReply);
+    auto *watcher = new QDBusPendingCallWatcher(pending, later);
+    QObject::connect(watcher, &QDBusPendingCallWatcher::finished, later, [later](QDBusPendingCallWatcher *call) {
+        const bool failed = call->reply().type() != QDBusMessage::ReplyMessage;
+        call->deleteLater();
+        if (failed)
+            later->finish(std::nullopt);
+    });
+
+    auto *timer = new QTimer(later);
+    timer->setSingleShot(true);
+    timer->setInterval(timeoutMs);
+    QObject::connect(timer, &QTimer::timeout, later, [later] { later->finish(std::nullopt); });
+    timer->start();
+    return later;
 }
 
 } // namespace kivi::desktop::portal
