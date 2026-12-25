@@ -46,8 +46,8 @@ private:
     bool m_registered = false;
     bool m_hostPresent = false;
     bool m_reported = false;
-    // Replies from a watcher that has since gone are dropped.
-    int m_generation = 0;
+    // Destroyed to drop replies from a watcher that has gone.
+    QObject *m_replies = nullptr;
 };
 
 } // namespace Kivi::Tray

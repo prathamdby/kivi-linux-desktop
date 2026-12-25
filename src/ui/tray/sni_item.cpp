@@ -71,7 +71,7 @@ void SniItem::Activate(int x, int y) {
         activated(QPoint(x, y));
 }
 
-// A middle click does nothing, as on Windows.
+// A middle click does nothing.
 void SniItem::SecondaryActivate(int, int) {}
 
 // Only hosts that don't draw the menu themselves call this for a right click.

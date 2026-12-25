@@ -35,7 +35,7 @@ void onReply(const QDBusPendingCall &call, QObject *context, Handler handler) {
 } // namespace
 
 DbusTrayBackend::DbusTrayBackend(const QDBusConnection &connection, QObject *parent)
-    : QObject(parent), m_connection(connection), m_menu(new DbusMenu(this)) {
+    : QObject(parent), m_connection(connection), m_menu(new DbusMenu(this)), m_replies(new QObject(this)) {
     registerSniTypes();
     registerDbusMenuTypes();
     m_item = new SniItem(kMenuPath, this);
@@ -109,8 +109,8 @@ void DbusTrayBackend::registerItem() {
     QDBusMessage call =
         QDBusMessage::createMethodCall(kWatcher, kWatcherPath, kWatcher, QStringLiteral("RegisterStatusNotifierItem"));
     call << m_serviceName;
-    onReply(m_connection.asyncCall(call), this, [this, generation = m_generation](const QDBusMessage &reply) {
-        if (generation != m_generation || reply.type() == QDBusMessage::ErrorMessage)
+    onReply(m_connection.asyncCall(call), m_replies, [this](const QDBusMessage &reply) {
+        if (reply.type() == QDBusMessage::ErrorMessage)
             return;
         m_registered = true;
         queryHost();
@@ -121,9 +121,7 @@ void DbusTrayBackend::queryHost() {
     QDBusMessage call = QDBusMessage::createMethodCall(
         kWatcher, kWatcherPath, QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("Get"));
     call << kWatcher << QStringLiteral("IsStatusNotifierHostRegistered");
-    onReply(m_connection.asyncCall(call), this, [this, generation = m_generation](const QDBusMessage &reply) {
-        if (generation != m_generation)
-            return;
+    onReply(m_connection.asyncCall(call), m_replies, [this](const QDBusMessage &reply) {
         // A watcher that can't say is taken to have a host.
         const QDBusReply<QVariant> value(reply);
         m_hostPresent = !value.isValid() || value.value().toBool();
@@ -132,7 +130,8 @@ void DbusTrayBackend::queryHost() {
 }
 
 void DbusTrayBackend::forgetWatcher() {
-    ++m_generation;
+    delete m_replies;
+    m_replies = new QObject(this);
     m_registered = false;
     m_hostPresent = false;
     report();

@@ -3,7 +3,7 @@
 #include <QString>
 #include <QStringList>
 
-// The tray's search, matching what the Windows popover finds.
+// The tray's search.
 namespace Kivi::Tray {
 
 // The words a query searches for: at most four, without edge punctuation and,

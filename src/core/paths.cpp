@@ -47,6 +47,10 @@ QString historyFile() {
     return dataDir() + "/history.sqlite";
 }
 
+QString textRingFile() {
+    return dataDir() + "/text-ring.json";
+}
+
 void ensureDir(const QString &path) {
     if (!path.isEmpty())
         QDir().mkpath(path);

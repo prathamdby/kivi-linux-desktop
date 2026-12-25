@@ -13,7 +13,7 @@ namespace Kivi::Tray {
 // Quitting Kivi stops all of it, in this order. An unset step is one with
 // nothing to stop.
 struct QuitSteps {
-    // As on Windows: nothing is inserted and the take's audio is kept for retry.
+    // Nothing is inserted, and the take's audio is kept for retry.
     std::function<void()> cancelActiveTake;
     std::function<void()> flushState; // clipboard history and settings
     std::function<void()> stopClipboardCapture;

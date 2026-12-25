@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ui/tray/tray_rows.h"
+
 #include <QHash>
 #include <QObject>
 #include <QString>
@@ -28,9 +30,8 @@ class TrayPopoverModel : public QObject {
     Q_PROPERTY(bool loading READ loading WRITE setLoading NOTIFY changed)
     Q_PROPERTY(bool loadError READ loadError WRITE setLoadError NOTIFY changed)
     Q_PROPERTY(QString talkKey READ talkKey WRITE setTalkKey NOTIFY changed)
-    // What the running take says, empty between takes; the tone is "warn",
-    // "listen", "dim" or anything else for plain.
     Q_PROPERTY(QString narrationText READ narrationText WRITE setNarrationText NOTIFY changed)
+    // "warn", "listen", "dim", or empty for plain. The member is the enum.
     Q_PROPERTY(QString narrationTone READ narrationTone WRITE setNarrationTone NOTIFY changed)
     Q_PROPERTY(bool clipboardOn READ clipboardOn WRITE setClipboardOn NOTIFY changed)
     Q_PROPERTY(QString clipboardCaptureError READ clipboardCaptureError WRITE setClipboardCaptureError NOTIFY changed)
@@ -66,6 +67,8 @@ class TrayPopoverModel : public QObject {
 public:
     static constexpr int SearchMaxLength = 512;
 
+    enum class NarrationTone { Plain, Warn, Listen, Dim };
+
     using Copy = std::function<bool(const QString &text)>;
 
     // Without `copy` the desktop clipboard is used.
@@ -76,15 +79,15 @@ public:
     bool loadError() const { return m_loadError; }
     QString talkKey() const { return m_talkKey; }
     QString narrationText() const { return m_narrationText; }
-    QString narrationTone() const { return m_narrationTone; }
+    QString narrationTone() const;
     bool clipboardOn() const { return m_clipboardOn; }
     QString clipboardCaptureError() const { return m_captureError; }
     QString clipboardPersistenceError() const { return m_persistenceError; }
-    QVariantList takes() const { return m_takes; }
-    QVariantList clipboardEntries() const { return m_clipboardEntries; }
-    QVariantList recoveredTakes() const { return m_recovered; }
-    QVariantList failedTakes() const { return m_failed; }
-    QVariantMap recoveryProgress() const { return m_progress; }
+    QVariantList takes() const;
+    QVariantList clipboardEntries() const;
+    QVariantList recoveredTakes() const;
+    QVariantList failedTakes() const;
+    QVariantMap recoveryProgress() const;
     QString searchQuery() const { return m_searchQuery; }
     QString activeQuery() const { return m_activeQuery; }
 
@@ -93,15 +96,15 @@ public:
     void setLoadError(bool loadError) { set(m_loadError, loadError); }
     void setTalkKey(const QString &talkKey) { set(m_talkKey, talkKey); }
     void setNarrationText(const QString &text) { set(m_narrationText, text); }
-    void setNarrationTone(const QString &tone) { set(m_narrationTone, tone); }
+    void setNarrationTone(const QString &tone);
     void setClipboardOn(bool on) { set(m_clipboardOn, on); }
     void setClipboardCaptureError(const QString &error) { set(m_captureError, error); }
     void setClipboardPersistenceError(const QString &error) { set(m_persistenceError, error); }
-    void setTakes(const QVariantList &takes) { set(m_takes, takes); }
-    void setClipboardEntries(const QVariantList &entries) { set(m_clipboardEntries, entries); }
-    void setRecoveredTakes(const QVariantList &recovered) { set(m_recovered, recovered); }
-    void setFailedTakes(const QVariantList &failed) { set(m_failed, failed); }
-    void setRecoveryProgress(const QVariantMap &progress) { set(m_progress, progress); }
+    void setTakes(const QVariantList &takes);
+    void setClipboardEntries(const QVariantList &entries);
+    void setRecoveredTakes(const QVariantList &recovered);
+    void setFailedTakes(const QVariantList &failed);
+    void setRecoveryProgress(const QVariantMap &progress);
     void setSearchQuery(const QString &query);
 
     QString clipboardLabel() const;
@@ -164,7 +167,7 @@ private:
         QString text;
         bool error = false;
         bool fading = false;
-        int revision = 0;
+        QObject *timer = nullptr;
     };
 
     template <typename T> void set(T &member, const T &value) {
@@ -176,8 +179,8 @@ private:
 
     void rebuild(const QString &reveal = {});
     void applySearch();
-    void expireAck(const QString &key, int revision);
-    void removeAck(const QString &key, int revision);
+    void expireAck(const QString &key, QObject *timer);
+    void removeAck(const QString &key, QObject *timer);
     QString rowText(const QString &key) const;
     bool isRetried(const QString &key) const;
 
@@ -190,15 +193,15 @@ private:
     bool m_loadError = false;
     QString m_talkKey;
     QString m_narrationText;
-    QString m_narrationTone;
+    NarrationTone m_narrationTone = NarrationTone::Plain;
     bool m_clipboardOn = false;
     QString m_captureError;
     QString m_persistenceError;
-    QVariantList m_takes;
-    QVariantList m_clipboardEntries;
-    QVariantList m_recovered;
-    QVariantList m_failed;
-    QVariantMap m_progress;
+    QList<Take> m_takes;
+    QList<Clip> m_clipboard;
+    QList<Recovered> m_recovered;
+    QList<FailedTake> m_failed;
+    Recovery m_progress;
     QString m_searchQuery;
     QString m_activeQuery;
 
@@ -206,7 +209,7 @@ private:
     QVariantList m_failedRows;
     int m_failedShown;
     QHash<QString, Ack> m_acks;
-    int m_ackRevision = 0;
+    QObject *m_ackTimers = nullptr;
     QStringList m_focusKeys;
     QString m_focusedKey;
 };

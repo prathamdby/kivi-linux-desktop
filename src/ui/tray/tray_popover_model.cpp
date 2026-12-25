@@ -6,6 +6,8 @@
 #include <QClipboard>
 #include <QGuiApplication>
 
+using namespace Qt::StringLiterals;
+
 namespace Kivi::Tray {
 
 namespace {
@@ -22,14 +24,32 @@ bool copyToDesktop(const QString &text) {
 }
 
 QString keyOf(const QVariant &row) {
-    return row.toMap().value(QStringLiteral("key")).toString();
+    return row.toMap().value(u"key"_s).toString();
+}
+
+template <typename T, typename Parse>
+QList<T> parseList(const QVariantList &values, Parse parse) {
+    QList<T> parsed;
+    for (const QVariant &value : values)
+        parsed.append(parse(value.toMap()));
+    return parsed;
+}
+
+TrayPopoverModel::NarrationTone toneFrom(const QString &tone) {
+    if (tone == u"warn"_s)
+        return TrayPopoverModel::NarrationTone::Warn;
+    if (tone == u"listen"_s)
+        return TrayPopoverModel::NarrationTone::Listen;
+    if (tone == u"dim"_s)
+        return TrayPopoverModel::NarrationTone::Dim;
+    return TrayPopoverModel::NarrationTone::Plain;
 }
 
 } // namespace
 
 TrayPopoverModel::TrayPopoverModel(Copy copy, PopoverTimings timings, QObject *parent)
     : QObject(parent), m_copy(copy ? std::move(copy) : Copy(copyToDesktop)), m_timings(timings),
-      m_failedShown(FailedInitial) {
+      m_failedShown(FailedInitial), m_ackTimers(new QObject(this)) {
     m_debounce.setSingleShot(true);
     m_debounce.setInterval(m_timings.searchDebounceMs);
     connect(&m_debounce, &QTimer::timeout, this, &TrayPopoverModel::applySearch);
@@ -47,6 +67,108 @@ void TrayPopoverModel::setSignedIn(bool signedIn) {
         emit searchQueryChanged();
     }
     reset();
+}
+
+QString TrayPopoverModel::narrationTone() const {
+    switch (m_narrationTone) {
+    case NarrationTone::Warn:
+        return u"warn"_s;
+    case NarrationTone::Listen:
+        return u"listen"_s;
+    case NarrationTone::Dim:
+        return u"dim"_s;
+    case NarrationTone::Plain:
+        return {};
+    }
+    return {};
+}
+
+void TrayPopoverModel::setNarrationTone(const QString &tone) {
+    set(m_narrationTone, toneFrom(tone));
+}
+
+QVariantList TrayPopoverModel::takes() const {
+    QVariantList values;
+    for (const Take &take : m_takes) {
+        values.append(QVariantMap{{u"id"_s, take.id},
+                                  {u"created_at"_s, take.createdAt},
+                                  {u"mode"_s, take.mode},
+                                  {u"status"_s, take.status},
+                                  {u"raw_text"_s, take.rawText},
+                                  {u"formatted_text"_s, take.formattedText},
+                                  {u"app_name"_s, take.appName},
+                                  {u"iconSource"_s, take.iconSource}});
+    }
+    return values;
+}
+
+QVariantList TrayPopoverModel::clipboardEntries() const {
+    QVariantList values;
+    for (const Clip &clip : m_clipboard) {
+        values.append(QVariantMap{{u"id"_s, clip.id},
+                                  {u"createdAt"_s, clip.createdAt},
+                                  {u"text"_s, clip.text},
+                                  {u"source"_s, clip.source}});
+    }
+    return values;
+}
+
+QVariantList TrayPopoverModel::recoveredTakes() const {
+    QVariantList values;
+    for (const Recovered &recovered : m_recovered) {
+        values.append(QVariantMap{{u"takeId"_s, recovered.takeId},
+                                  {u"retriedAt"_s, recovered.retriedAt},
+                                  {u"text"_s, recovered.text},
+                                  {u"app_name"_s, recovered.appName},
+                                  {u"iconSource"_s, recovered.iconSource}});
+    }
+    return values;
+}
+
+QVariantList TrayPopoverModel::failedTakes() const {
+    QVariantList values;
+    for (const FailedTake &failed : m_failed) {
+        QVariantMap map{{u"id"_s, failed.id},
+                        {u"raw_text"_s, failed.rawText},
+                        {u"formatted_text"_s, failed.formattedText},
+                        {u"app_name"_s, failed.appName},
+                        {u"iconSource"_s, failed.iconSource},
+                        {u"canRetry"_s, failed.canRetry}};
+        if (failed.sourceKnown)
+            map.insert(u"hasSource"_s, failed.hasSource);
+        values.append(map);
+    }
+    return values;
+}
+
+QVariantMap TrayPopoverModel::recoveryProgress() const {
+    return {{u"busy"_s, m_progress.busy},
+            {u"completed"_s, m_progress.completed},
+            {u"total"_s, m_progress.total},
+            {u"recovered"_s, m_progress.recovered},
+            {u"failed"_s, m_progress.failed},
+            {u"activeKey"_s, m_progress.activeKey},
+            {u"message"_s, m_progress.message}};
+}
+
+void TrayPopoverModel::setTakes(const QVariantList &takes) {
+    set(m_takes, parseList<Take>(takes, takeFromMap));
+}
+
+void TrayPopoverModel::setClipboardEntries(const QVariantList &entries) {
+    set(m_clipboard, parseList<Clip>(entries, clipFromMap));
+}
+
+void TrayPopoverModel::setRecoveredTakes(const QVariantList &recovered) {
+    set(m_recovered, parseList<Recovered>(recovered, recoveredFromMap));
+}
+
+void TrayPopoverModel::setFailedTakes(const QVariantList &failed) {
+    set(m_failed, parseList<FailedTake>(failed, failedFromMap));
+}
+
+void TrayPopoverModel::setRecoveryProgress(const QVariantMap &progress) {
+    set(m_progress, recoveryFromMap(progress));
 }
 
 void TrayPopoverModel::setSearchQuery(const QString &query) {
@@ -72,19 +194,20 @@ void TrayPopoverModel::rebuild(const QString &reveal) {
     const QString focused = m_focusedKey;
     const bool focusWasInRows = m_focusKeys.contains(focused);
 
-    QVariantList recent;
-    if (m_signedIn) {
-        recent = Kivi::Tray::recentRows(
-            {m_takes, m_clipboardOn ? m_clipboardEntries : QVariantList(), m_recovered, m_failed}, m_activeQuery);
-    }
-    const QVariantList failed =
-        failedVisible() ? Kivi::Tray::failedRows(m_failed, m_failedShown, m_progress) : QVariantList();
+    const QList<Row> recentRows =
+        m_signedIn ? Kivi::Tray::recentRows({m_takes, m_clipboardOn ? m_clipboard : QList<Clip>(), m_recovered, m_failed},
+                                            m_activeQuery)
+                   : QList<Row>();
+    const QList<Row> failedRowList =
+        failedVisible() ? Kivi::Tray::failedRows(m_failed, m_failedShown, m_progress) : QList<Row>();
+    const QVariantList recent = rowsToMaps(recentRows);
+    const QVariantList failed = rowsToMaps(failedRowList);
 
     const bool recentDiffers = recent != m_recentRows;
     const bool failedDiffers = failed != m_failedRows;
     m_recentRows = recent;
     m_failedRows = failed;
-    const QStringList keys = focusKeys(recent, failed, retryBusy(), showMoreVisible());
+    const QStringList keys = focusKeys(recentRows, failedRowList, retryBusy(), showMoreVisible());
     const bool keysDiffer = keys != m_focusKeys;
     m_focusKeys = keys;
 
@@ -144,7 +267,7 @@ QString TrayPopoverModel::failedTitle() const {
 }
 
 bool TrayPopoverModel::retryBusy() const {
-    return m_progress.value(QStringLiteral("busy")).toBool();
+    return m_progress.busy;
 }
 
 bool TrayPopoverModel::retryAllVisible() const {
@@ -167,8 +290,7 @@ QString TrayPopoverModel::recoveryStatus() const {
 }
 
 bool TrayPopoverModel::recoveryDone() const {
-    return !retryBusy() && m_progress.value(QStringLiteral("total")).toInt() > 0
-           && m_progress.value(QStringLiteral("failed")).toInt() == 0;
+    return !retryBusy() && m_progress.total > 0 && m_progress.failed == 0;
 }
 
 bool TrayPopoverModel::showMoreVisible() const {
@@ -208,32 +330,35 @@ void TrayPopoverModel::copyRow(const QString &key) {
     if (text.trimmed().isEmpty())
         return;
     const bool copied = m_copy(text);
-    const int revision = ++m_ackRevision;
-    m_acks.insert(key, {copied ? QStringLiteral("copied — go paste it") : QStringLiteral("couldn’t copy — try again"),
-                        !copied, false, revision});
+    const auto existing = m_acks.find(key);
+    if (existing != m_acks.end() && existing->timer)
+        existing->timer->deleteLater();
+    auto *timer = new QObject(m_ackTimers);
+    m_acks.insert(key, {copied ? u"copied — go paste it"_s : u"couldn’t copy — try again"_s, !copied, false, timer});
     emit copyAcksChanged();
     // A failure stays up until the popover closes.
     if (copied)
-        QTimer::singleShot(m_timings.copyAckMs, this, [this, key, revision] { expireAck(key, revision); });
+        QTimer::singleShot(m_timings.copyAckMs, timer, [this, key, timer] { expireAck(key, timer); });
 }
 
-void TrayPopoverModel::expireAck(const QString &key, int revision) {
+void TrayPopoverModel::expireAck(const QString &key, QObject *timer) {
     const auto ack = m_acks.find(key);
-    if (ack == m_acks.end() || ack->revision != revision)
+    if (ack == m_acks.end() || ack->timer != timer)
         return;
-    // A retried row goes straight back to saying "retried".
     if (isRetried(key)) {
-        removeAck(key, revision);
+        removeAck(key, timer);
         return;
     }
     ack->fading = true;
     emit copyAcksChanged();
-    QTimer::singleShot(m_timings.copyFadeMs, this, [this, key, revision] { removeAck(key, revision); });
+    QTimer::singleShot(m_timings.copyFadeMs, timer, [this, key, timer] { removeAck(key, timer); });
 }
 
-void TrayPopoverModel::removeAck(const QString &key, int revision) {
-    if (m_acks.value(key).revision != revision)
+void TrayPopoverModel::removeAck(const QString &key, QObject *timer) {
+    const auto ack = m_acks.find(key);
+    if (ack == m_acks.end() || ack->timer != timer)
         return;
+    timer->deleteLater();
     m_acks.remove(key);
     emit copyAcksChanged();
 }
@@ -241,7 +366,7 @@ void TrayPopoverModel::removeAck(const QString &key, int revision) {
 void TrayPopoverModel::showMoreFailed() {
     if (!showMoreVisible())
         return;
-    const QString reveal = m_failed.at(m_failedShown).toMap().value(QStringLiteral("id")).toString();
+    const QString reveal = m_failed.at(m_failedShown).id;
     m_failedShown += FailedStep;
     rebuild(reveal);
 }
@@ -250,6 +375,10 @@ void TrayPopoverModel::reset() {
     m_failedShown = FailedInitial;
     m_focusedKey.clear();
     if (!m_acks.isEmpty()) {
+        for (const Ack &ack : m_acks) {
+            if (ack.timer)
+                delete ack.timer;
+        }
         m_acks.clear();
         emit copyAcksChanged();
     }

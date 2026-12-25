@@ -14,6 +14,7 @@ QString socketPath();
 QString settingsFile();
 QString credentialsFile();
 QString historyFile();
+QString textRingFile();
 
 // Creates a directory and every missing parent.
 void ensureDir(const QString &path);

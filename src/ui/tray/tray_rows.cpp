@@ -2,198 +2,253 @@
 
 #include "ui/tray/tray_search.h"
 
-#include <QDateTime>
 #include <QSet>
 
 #include <algorithm>
+
+using namespace Qt::StringLiterals;
 
 namespace Kivi::Tray {
 
 namespace {
 
-constexpr int RecentLimit = 4;
-constexpr int SearchLimit = 30;
+constexpr int kRecentLimit = 4;
+constexpr int kSearchLimit = 30;
 
-QString string(const QVariantMap &map, QLatin1String key) {
-    return map.value(key).toString();
+QString selectedText(const Take &take) {
+    return take.formattedText.trimmed().isEmpty() ? take.rawText : take.formattedText;
 }
 
-QString selectedText(const QVariantMap &take) {
-    const QString formatted = string(take, QLatin1String("formatted_text"));
-    return formatted.trimmed().isEmpty() ? string(take, QLatin1String("raw_text")) : formatted;
+QString selectedText(const FailedTake &take) {
+    return take.formattedText.trimmed().isEmpty() ? take.rawText : take.formattedText;
 }
 
 QString onOneLine(QString text) {
-    return text.replace(QLatin1Char('\n'), QLatin1Char(' ')).replace(QLatin1Char('\r'), QLatin1Char(' '));
+    return text.replace(u'\n', u' ').replace(u'\r', u' ');
 }
 
-QString failedKey(const QVariantMap &take) {
-    return string(take, QLatin1String("id"));
+bool isFinished(const Take &take) {
+    const bool dictate = take.mode == u"dictate"_s || take.mode == u"edit"_s || take.mode == u"dictateEdit"_s;
+    const bool unfinished = take.status == u"failed"_s || take.status == u"retried"_s || take.status == u"rawOnly"_s
+                            || take.status == u"suspect"_s || take.status == u"audioPending"_s
+                            || take.status == u"recovered"_s;
+    return dictate && !unfinished;
 }
 
-struct Candidate {
-    qint64 at = 0;
-    QString key;
-    QString text;
-    QString app;
-    QString iconSource;
-    bool retried = false;
-};
-
-qint64 time(const QVariantMap &map, QLatin1String key) {
-    return map.value(key).toDateTime().toMSecsSinceEpoch();
+QDateTime timeFrom(const QVariant &value) {
+    if (value.canConvert<QDateTime>() && value.toDateTime().isValid())
+        return value.toDateTime();
+    return QDateTime::fromString(value.toString(), Qt::ISODateWithMs);
 }
 
-bool isFinishedTake(const QVariantMap &take) {
-    static const QStringList modes{QStringLiteral("dictate"), QStringLiteral("edit"), QStringLiteral("dictateEdit")};
-    static const QStringList unfinished{QStringLiteral("failed"),       QStringLiteral("retried"),
-                                        QStringLiteral("rawOnly"),      QStringLiteral("suspect"),
-                                        QStringLiteral("audioPending"), QStringLiteral("recovered")};
-    return modes.contains(string(take, QLatin1String("mode")))
-           && !unfinished.contains(string(take, QLatin1String("status")));
+QString textOf(const QVariantMap &map, QLatin1String key) {
+    return map.value(key).toString();
 }
 
 } // namespace
 
-QVariantList recentRows(const RecentSources &sources, const QString &query) {
+Take takeFromMap(const QVariantMap &map) {
+    Take take;
+    take.id = textOf(map, QLatin1String("id"));
+    take.createdAt = timeFrom(map.value(QLatin1String("created_at")));
+    take.mode = textOf(map, QLatin1String("mode"));
+    take.status = textOf(map, QLatin1String("status"));
+    take.rawText = textOf(map, QLatin1String("raw_text"));
+    take.formattedText = textOf(map, QLatin1String("formatted_text"));
+    take.appName = textOf(map, QLatin1String("app_name"));
+    take.iconSource = textOf(map, QLatin1String("iconSource"));
+    return take;
+}
+
+Clip clipFromMap(const QVariantMap &map) {
+    Clip clip;
+    clip.id = textOf(map, QLatin1String("id"));
+    clip.createdAt = timeFrom(map.value(QLatin1String("createdAt")));
+    clip.text = textOf(map, QLatin1String("text"));
+    clip.source = textOf(map, QLatin1String("source"));
+    return clip;
+}
+
+Recovered recoveredFromMap(const QVariantMap &map) {
+    Recovered recovered;
+    recovered.takeId = textOf(map, QLatin1String("takeId"));
+    recovered.retriedAt = timeFrom(map.value(QLatin1String("retriedAt")));
+    recovered.text = textOf(map, QLatin1String("text"));
+    recovered.appName = textOf(map, QLatin1String("app_name"));
+    recovered.iconSource = textOf(map, QLatin1String("iconSource"));
+    return recovered;
+}
+
+FailedTake failedFromMap(const QVariantMap &map) {
+    FailedTake failed;
+    failed.id = textOf(map, QLatin1String("id"));
+    failed.rawText = textOf(map, QLatin1String("raw_text"));
+    failed.formattedText = textOf(map, QLatin1String("formatted_text"));
+    failed.appName = textOf(map, QLatin1String("app_name"));
+    failed.iconSource = textOf(map, QLatin1String("iconSource"));
+    failed.canRetry = map.value(u"canRetry"_s).toBool();
+    failed.sourceKnown = map.contains(u"hasSource"_s);
+    failed.hasSource = map.value(u"hasSource"_s).toBool();
+    return failed;
+}
+
+Recovery recoveryFromMap(const QVariantMap &map) {
+    Recovery recovery;
+    recovery.busy = map.value(u"busy"_s).toBool();
+    recovery.completed = map.value(u"completed"_s).toInt();
+    recovery.total = map.value(u"total"_s).toInt();
+    recovery.recovered = map.value(u"recovered"_s).toInt();
+    recovery.failed = map.value(u"failed"_s).toInt();
+    recovery.activeKey = textOf(map, QLatin1String("activeKey"));
+    recovery.message = textOf(map, QLatin1String("message"));
+    return recovery;
+}
+
+QVariantMap rowToMap(const Row &row) {
+    return {{u"key"_s, row.key},
+            {u"text"_s, row.text},
+            {u"preview"_s, row.preview},
+            {u"app"_s, row.app},
+            {u"iconSource"_s, row.iconSource},
+            {u"retried"_s, row.retried},
+            {u"empty"_s, row.empty},
+            {u"unrecoverable"_s, row.unrecoverable},
+            {u"canRetry"_s, row.canRetry},
+            {u"retrying"_s, row.retrying}};
+}
+
+QVariantList rowsToMaps(const QList<Row> &rows) {
+    QVariantList maps;
+    for (const Row &row : rows)
+        maps.append(rowToMap(row));
+    return maps;
+}
+
+QList<Row> recentRows(const RecentSources &sources, const QString &query) {
     const bool searching = !query.isEmpty();
     const QStringList words = searchWords(query);
     const QString phrase = foldForSearch(query);
+    struct Candidate {
+        qint64 at = 0;
+        Row row;
+    };
     QList<Candidate> candidates;
-
-    // A search looks through takes and the clipboard only.
     QSet<QString> shownElsewhere;
+
     if (!searching) {
-        for (const QVariant &value : sources.failed)
-            shownElsewhere.insert(failedKey(value.toMap()));
-        for (const QVariant &value : sources.recovered) {
-            const QVariantMap take = value.toMap();
-            const QString id = string(take, QLatin1String("takeId"));
-            shownElsewhere.insert(id);
-            candidates.append({time(take, QLatin1String("retriedAt")), id, string(take, QLatin1String("text")),
-                               string(take, QLatin1String("app_name")), string(take, QLatin1String("iconSource")),
-                               true});
+        for (const FailedTake &failed : sources.failed)
+            shownElsewhere.insert(failed.id);
+        for (const Recovered &recovered : sources.recovered) {
+            shownElsewhere.insert(recovered.takeId);
+            Row row;
+            row.key = recovered.takeId;
+            row.text = recovered.text;
+            row.app = recovered.appName;
+            row.iconSource = recovered.iconSource;
+            row.retried = true;
+            candidates.append({recovered.retriedAt.toMSecsSinceEpoch(), row});
         }
     }
 
-    for (const QVariant &value : sources.takes) {
-        const QVariantMap take = value.toMap();
-        const QString id = string(take, QLatin1String("id"));
-        if (!isFinishedTake(take) || shownElsewhere.contains(id))
+    for (const Take &take : sources.takes) {
+        if (!isFinished(take) || shownElsewhere.contains(take.id))
             continue;
-        if (searching
-            && !everyWordIn(words, string(take, QLatin1String("formatted_text")),
-                            string(take, QLatin1String("raw_text"))))
+        if (searching && !everyWordIn(words, take.formattedText, take.rawText))
             continue;
-        candidates.append({time(take, QLatin1String("created_at")), id, selectedText(take),
-                           string(take, QLatin1String("app_name")), string(take, QLatin1String("iconSource")),
-                           false});
+        Row row;
+        row.key = take.id;
+        row.text = selectedText(take);
+        row.app = take.appName;
+        row.iconSource = take.iconSource;
+        candidates.append({take.createdAt.toMSecsSinceEpoch(), row});
     }
 
-    for (const QVariant &value : sources.clipboard) {
-        const QVariantMap entry = value.toMap();
-        const QString text = string(entry, QLatin1String("text"));
-        // Kivi's own insertions are already there as takes.
-        if (string(entry, QLatin1String("source")) == QLatin1String("kivi"))
+    for (const Clip &clip : sources.clipboard) {
+        if (clip.source == u"kivi"_s)
             continue;
-        if (searching && !foldForSearch(text).contains(phrase))
+        if (searching && !foldForSearch(clip.text).contains(phrase))
             continue;
-        candidates.append({time(entry, QLatin1String("createdAt")), string(entry, QLatin1String("id")), text,
-                           QStringLiteral("clipboard"), QString(), false});
+        Row row;
+        row.key = clip.id;
+        row.text = clip.text;
+        row.app = u"clipboard"_s;
+        candidates.append({clip.createdAt.toMSecsSinceEpoch(), row});
     }
 
     std::stable_sort(candidates.begin(), candidates.end(),
                      [](const Candidate &left, const Candidate &right) { return left.at > right.at; });
 
-    QVariantList rows;
-    const int limit = std::min<int>(candidates.size(), searching ? SearchLimit : RecentLimit);
+    QList<Row> rows;
+    const int limit = std::min<int>(candidates.size(), searching ? kSearchLimit : kRecentLimit);
     for (int i = 0; i < limit; ++i) {
-        const Candidate &row = candidates.at(i);
+        Row row = candidates.at(i).row;
         if (row.text.trimmed().isEmpty())
             continue;
-        rows.append(QVariantMap{{QStringLiteral("key"), row.key},
-                                {QStringLiteral("text"), row.text},
-                                {QStringLiteral("preview"), onOneLine(row.text)},
-                                {QStringLiteral("app"), row.app},
-                                {QStringLiteral("iconSource"), row.iconSource},
-                                {QStringLiteral("retried"), row.retried}});
+        row.preview = onOneLine(row.text);
+        rows.append(row);
     }
     return rows;
 }
 
-QVariantList failedRows(const QVariantList &failed, int limit, const QVariantMap &progress) {
-    const QString active = string(progress, QLatin1String("activeKey"));
-    QVariantList rows;
+QList<Row> failedRows(const QList<FailedTake> &failed, int limit, const Recovery &progress) {
+    QList<Row> rows;
     const int count = std::min<int>(failed.size(), limit);
     for (int i = 0; i < count; ++i) {
-        const QVariantMap take = failed.at(i).toMap();
-        const QString key = failedKey(take);
+        const FailedTake &take = failed.at(i);
         const QString text = selectedText(take);
         const bool empty = text.trimmed().isEmpty();
-        const bool canRetry = take.value(QStringLiteral("canRetry")).toBool();
-        const bool hasSource = take.contains(QStringLiteral("hasSource"))
-                                   ? take.value(QStringLiteral("hasSource")).toBool()
-                                   : canRetry || !string(take, QLatin1String("raw_text")).trimmed().isEmpty();
-        const bool unrecoverable = empty && !hasSource;
-        const QString label = unrecoverable ? QStringLiteral("nothing captured · unrecoverable")
-                                            : QStringLiteral("no text yet");
-        rows.append(QVariantMap{{QStringLiteral("key"), key},
-                                {QStringLiteral("text"), text},
-                                {QStringLiteral("preview"), empty ? label : onOneLine(text)},
-                                {QStringLiteral("app"), string(take, QLatin1String("app_name"))},
-                                {QStringLiteral("iconSource"), string(take, QLatin1String("iconSource"))},
-                                {QStringLiteral("empty"), empty},
-                                {QStringLiteral("unrecoverable"), unrecoverable},
-                                {QStringLiteral("canRetry"), canRetry},
-                                {QStringLiteral("retrying"), !active.isEmpty() && active == key}});
+        const bool hasSource = take.sourceKnown ? take.hasSource : take.canRetry || !take.rawText.trimmed().isEmpty();
+        Row row;
+        row.key = take.id;
+        row.text = text;
+        row.preview = empty ? (empty && !hasSource ? u"nothing captured · unrecoverable"_s : u"no text yet"_s)
+                            : onOneLine(text);
+        row.app = take.appName;
+        row.iconSource = take.iconSource;
+        row.empty = empty;
+        row.unrecoverable = empty && !hasSource;
+        row.canRetry = take.canRetry;
+        row.retrying = !progress.activeKey.isEmpty() && progress.activeKey == take.id;
+        rows.append(row);
     }
     return rows;
 }
 
-int retryableCount(const QVariantList &failed) {
-    return int(std::count_if(failed.begin(), failed.end(), [](const QVariant &take) {
-        return take.toMap().value(QStringLiteral("canRetry")).toBool();
-    }));
+int retryableCount(const QList<FailedTake> &failed) {
+    return int(std::count_if(failed.begin(), failed.end(), [](const FailedTake &take) { return take.canRetry; }));
 }
 
-QString recoveryStatus(const QVariantMap &progress, int retryable) {
-    const int total = progress.value(QStringLiteral("total")).toInt();
-    const int stillFailed = progress.value(QStringLiteral("failed")).toInt();
+QString recoveryStatus(const Recovery &progress, int retryable) {
     QString status;
-    if (progress.value(QStringLiteral("busy")).toBool()) {
-        status = QStringLiteral("retrying %1/%2…")
-                     .arg(std::min(progress.value(QStringLiteral("completed")).toInt() + 1, total))
-                     .arg(total);
-    } else if (total > 0) {
-        status = QStringLiteral("%1 recovered").arg(progress.value(QStringLiteral("recovered")).toInt());
-        if (stillFailed > 0)
-            status += QStringLiteral(" · %1 still failed").arg(stillFailed);
+    if (progress.busy) {
+        status = u"retrying %1/%2…"_s.arg(std::min(progress.completed + 1, progress.total)).arg(progress.total);
+    } else if (progress.total > 0) {
+        status = u"%1 recovered"_s.arg(progress.recovered);
+        if (progress.failed > 0)
+            status += u" · %1 still failed"_s.arg(progress.failed);
     } else if (retryable == 0) {
-        status = QStringLiteral("no retry source");
+        status = u"no retry source"_s;
     }
-    const QString message = string(progress, QLatin1String("message"));
-    if (message.isEmpty())
+    if (progress.message.isEmpty())
         return status;
-    return status.isEmpty() ? message : status + QStringLiteral(" · ") + message;
+    return status.isEmpty() ? progress.message : status + u" · "_s + progress.message;
 }
 
-QStringList focusKeys(const QVariantList &recent, const QVariantList &failed, bool busy, bool showMore) {
+QStringList focusKeys(const QList<Row> &recent, const QList<Row> &failed, bool busy, bool showMore) {
     QStringList keys;
-    for (const QVariant &row : recent)
-        keys.append(row.toMap().value(QStringLiteral("key")).toString());
-    for (const QVariant &value : failed) {
-        const QVariantMap row = value.toMap();
-        const QString key = row.value(QStringLiteral("key")).toString();
-        if (!row.value(QStringLiteral("empty")).toBool())
-            keys.append(key);
+    for (const Row &row : recent)
+        keys.append(row.key);
+    for (const Row &row : failed) {
+        if (!row.empty)
+            keys.append(row.key);
         if (busy)
             continue;
-        if (row.value(QStringLiteral("canRetry")).toBool())
-            keys.append(key + QStringLiteral(":retry"));
-        keys.append(key + QStringLiteral(":dismiss"));
+        if (row.canRetry)
+            keys.append(row.key + u":retry"_s);
+        keys.append(row.key + u":dismiss"_s);
     }
     if (showMore)
-        keys.append(QStringLiteral("failed:more"));
+        keys.append(u"failed:more"_s);
     return keys;
 }
 

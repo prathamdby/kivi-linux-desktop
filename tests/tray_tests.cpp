@@ -239,80 +239,90 @@ private slots:
 
     void recentRowsAreFinishedTakesAndCopiedText() {
         RecentSources sources;
-        sources.takes = {take("new", 9, "newest"),
-                         take("edit", 8, "edited", "complete", "edit"),
-                         take("both", 7, "both", "complete", "dictateEdit"),
-                         take("other", 59, "no", "complete", "clipboard"),
-                         take("failed", 58, "no", "failed"),
-                         take("retried", 57, "no", "retried"),
-                         take("raw", 56, "no", "rawOnly"),
-                         take("pending", 55, "no", "audioPending"),
-                         take("listed", 54, "no"),
-                         take("old", 1, "oldest")};
-        sources.failed = {failedTake("listed", "no", true)};
-        sources.clipboard = {clip("copy", 6, "copied\ntext"), clip("own", 50, "no", "kivi")};
+        sources.takes = {takeFromMap(take("new", 9, "newest")),
+                         takeFromMap(take("edit", 8, "edited", "complete", "edit")),
+                         takeFromMap(take("both", 7, "both", "complete", "dictateEdit")),
+                         takeFromMap(take("other", 59, "no", "complete", "clipboard")),
+                         takeFromMap(take("failed", 58, "no", "failed")),
+                         takeFromMap(take("retried", 57, "no", "retried")),
+                         takeFromMap(take("raw", 56, "no", "rawOnly")),
+                         takeFromMap(take("pending", 55, "no", "audioPending")),
+                         takeFromMap(take("listed", 54, "no")),
+                         takeFromMap(take("old", 1, "oldest"))};
+        sources.failed = {failedFromMap(failedTake("listed", "no", true))};
+        sources.clipboard = {clipFromMap(clip("copy", 6, "copied\ntext")), clipFromMap(clip("own", 50, "no", "kivi"))};
 
-        const QVariantList rows = recentRows(sources, {});
-        QCOMPARE(keys(rows), (QStringList{"new", "edit", "both", "copy"}));
-        QCOMPARE(rows.at(3).toMap().value("app").toString(), QString("clipboard"));
-        QCOMPARE(rows.at(3).toMap().value("preview").toString(), QString("copied text"));
-        QCOMPARE(rows.at(3).toMap().value("text").toString(), QString("copied\ntext"));
+        const QList<Row> rows = recentRows(sources, {});
+        QCOMPARE(keys(rowsToMaps(rows)), (QStringList{"new", "edit", "both", "copy"}));
+        QCOMPARE(rows.at(3).app, QString("clipboard"));
+        QCOMPARE(rows.at(3).preview, QString("copied text"));
+        QCOMPARE(rows.at(3).text, QString("copied\ntext"));
     }
 
     void retriedRowsReplaceTheirTake() {
         RecentSources sources;
-        sources.takes = {take("a", 1, "before the retry")};
-        sources.recovered = {QVariantMap{{"takeId", "a"}, {"retriedAt", at(5)}, {"text", "after the retry"},
-                                         {"app_name", "Zed"}}};
-        const QVariantList rows = recentRows(sources, {});
+        sources.takes = {takeFromMap(take("a", 1, "before the retry"))};
+        sources.recovered = {recoveredFromMap(QVariantMap{{"takeId", "a"},
+                                                         {"retriedAt", at(5)},
+                                                         {"text", "after the retry"},
+                                                         {"app_name", "Zed"}})};
+        const QList<Row> rows = recentRows(sources, {});
         QCOMPARE(rows.size(), 1);
-        QCOMPARE(rows.at(0).toMap().value("text").toString(), QString("after the retry"));
-        QVERIFY(rows.at(0).toMap().value("retried").toBool());
+        QCOMPARE(rows.at(0).text, QString("after the retry"));
+        QVERIFY(rows.at(0).retried);
     }
 
     void blankTakesAreNotRows() {
         RecentSources sources;
-        sources.takes = {take("blank", 9, "  "), take("a", 8, "one")};
-        sources.takes.append(QVariantMap{{"id", "raw"}, {"created_at", at(7)}, {"mode", "dictate"},
-                                         {"status", "complete"}, {"raw_text", "only raw"}});
-        QCOMPARE(keys(recentRows(sources, {})), (QStringList{"a", "raw"}));
+        sources.takes = {takeFromMap(take("blank", 9, "  ")), takeFromMap(take("a", 8, "one")),
+                         takeFromMap(QVariantMap{{"id", "raw"},
+                                                 {"created_at", at(7)},
+                                                 {"mode", "dictate"},
+                                                 {"status", "complete"},
+                                                 {"raw_text", "only raw"}})};
+        QCOMPARE(keys(rowsToMaps(recentRows(sources, {}))), (QStringList{"a", "raw"}));
     }
 
     void aSearchShowsUpToThirtyMatches() {
         RecentSources sources;
         for (int i = 0; i < 40; ++i)
-            sources.takes.append(take(QStringLiteral("t%1").arg(i), i, "the budget draft"));
-        sources.clipboard = {clip("c", 59, "Budget draft link"), clip("d", 58, "something else")};
-        sources.recovered = {QVariantMap{{"takeId", "r"}, {"retriedAt", at(59)}, {"text", "budget draft"}}};
+            sources.takes.append(takeFromMap(take(QStringLiteral("t%1").arg(i), i, "the budget draft")));
+        sources.clipboard = {clipFromMap(clip("c", 59, "Budget draft link")),
+                             clipFromMap(clip("d", 58, "something else"))};
+        sources.recovered = {recoveredFromMap(
+            QVariantMap{{"takeId", "r"}, {"retriedAt", at(59)}, {"text", "budget draft"}})};
         QCOMPARE(recentRows(sources, {}).size(), 4);
-        const QVariantList rows = recentRows(sources, "budget draft");
+        const QList<Row> rows = recentRows(sources, "budget draft");
         QCOMPARE(rows.size(), 30);
-        QCOMPARE(keys(rows).first(), QString("c"));
-        QVERIFY(!keys(rows).contains("r"));
-        QVERIFY(!keys(rows).contains("d"));
+        QCOMPARE(keys(rowsToMaps(rows)).first(), QString("c"));
+        QVERIFY(!keys(rowsToMaps(rows)).contains("r"));
+        QVERIFY(!keys(rowsToMaps(rows)).contains("d"));
     }
 
     void failedRowsSayWhatIsLeftOfTheTake() {
-        QVariantList failed{failedTake("text", "line\none", true), failedTake("audio", "", true),
-                            failedTake("gone", "", false)};
-        const QVariantList rows = failedRows(failed, 5, {{"busy", true}, {"activeKey", "audio"}});
-        QCOMPARE(rows.at(0).toMap().value("preview").toString(), QString("line one"));
-        QCOMPARE(rows.at(1).toMap().value("preview").toString(), QString("no text yet"));
-        QVERIFY(rows.at(1).toMap().value("retrying").toBool());
-        QCOMPARE(rows.at(2).toMap().value("preview").toString(), QString("nothing captured · unrecoverable"));
-        QVERIFY(rows.at(2).toMap().value("unrecoverable").toBool());
+        const QList<FailedTake> failed{failedFromMap(failedTake("text", "line\none", true)),
+                                       failedFromMap(failedTake("audio", "", true)),
+                                       failedFromMap(failedTake("gone", "", false))};
+        const QList<Row> rows = failedRows(failed, 5, recoveryFromMap({{"busy", true}, {"activeKey", "audio"}}));
+        QCOMPARE(rows.at(0).preview, QString("line one"));
+        QCOMPARE(rows.at(1).preview, QString("no text yet"));
+        QVERIFY(rows.at(1).retrying);
+        QCOMPARE(rows.at(2).preview, QString("nothing captured · unrecoverable"));
+        QVERIFY(rows.at(2).unrecoverable);
     }
 
-    void recoveryStatusReadsAsOnWindows() {
+    void recoveryStatusReadsTheProgress() {
         QCOMPARE(recoveryStatus({}, 2), QString());
         QCOMPARE(recoveryStatus({}, 0), QString("no retry source"));
-        QCOMPARE(recoveryStatus({{"busy", true}, {"completed", 1}, {"total", 3}}, 2), QString("retrying 2/3…"));
-        QCOMPARE(recoveryStatus({{"busy", true}, {"completed", 3}, {"total", 3}}, 2), QString("retrying 3/3…"));
-        QCOMPARE(recoveryStatus({{"total", 2}, {"recovered", 2}}, 0), QString("2 recovered"));
-        QCOMPARE(recoveryStatus({{"total", 3}, {"recovered", 1}, {"failed", 2}}, 1),
+        QCOMPARE(recoveryStatus(recoveryFromMap({{"busy", true}, {"completed", 1}, {"total", 3}}), 2),
+                 QString("retrying 2/3…"));
+        QCOMPARE(recoveryStatus(recoveryFromMap({{"busy", true}, {"completed", 3}, {"total", 3}}), 2),
+                 QString("retrying 3/3…"));
+        QCOMPARE(recoveryStatus(recoveryFromMap({{"total", 2}, {"recovered", 2}}), 0), QString("2 recovered"));
+        QCOMPARE(recoveryStatus(recoveryFromMap({{"total", 3}, {"recovered", 1}, {"failed", 2}}), 1),
                  QString("1 recovered · 2 still failed"));
-        QCOMPARE(recoveryStatus({{"message", "offline"}}, 1), QString("offline"));
-        QCOMPARE(recoveryStatus({{"message", "offline"}}, 0), QString("no retry source · offline"));
+        QCOMPARE(recoveryStatus(recoveryFromMap({{"message", "offline"}}), 1), QString("offline"));
+        QCOMPARE(recoveryStatus(recoveryFromMap({{"message", "offline"}}), 0), QString("no retry source · offline"));
     }
 
     void emptyTextFollowsTheState() {
