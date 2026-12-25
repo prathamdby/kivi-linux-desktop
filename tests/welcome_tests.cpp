@@ -511,6 +511,32 @@ private slots:
         QCOMPARE(app.warnings, QStringList());
     }
 
+    void pendingScriptBeatsTheAccountValue() {
+        const QString owner = QStringLiteral("tenant-v1:[\"User-1\",\"org-1\",\"ws-1\"]");
+        const QVariantMap pending{{"pendingOnboardingScriptOwner", owner}, {"pendingOnboardingRomanize", false}};
+        QCOMPARE(call("Languages", "shownRomanize", {pending, owner, true}).toBool(), false);
+        QCOMPARE(call("Languages", "scriptBaseline", {pending, owner, true}).toBool(), false);
+        QVariantMap other = pending;
+        other.insert(QStringLiteral("pendingOnboardingScriptOwner"), QStringLiteral("someone-else"));
+        QCOMPARE(call("Languages", "shownRomanize", {other, owner, true}).toBool(), true);
+        QVERIFY(call("Languages", "scriptBaseline", {other, owner, QVariant::fromValue(nullptr)}).isNull());
+
+        Walkthrough app(QVariantMap{{"globalRomanize", true},
+                                    {"settings", QVariantMap{{"pendingOnboardingScriptOwner", owner},
+                                                             {"pendingOnboardingRomanize", false},
+                                                             {"onboardingScene", "Meet"}}}});
+        QVERIFY(app.active);
+        QVERIFY(QMetaObject::invokeMethod(app.flow(), "language", Q_ARG(QVariant, true)));
+        QCOMPARE(app.screen(), QStringLiteral("language"));
+        QVERIFY(app.item(QStringLiteral("nativeScript"))->property("checked").toBool());
+        QSignalSpy chosen(app.flow(), SIGNAL(languageChosen(QVariant)));
+        QVERIFY(app.click(QStringLiteral("englishLetters")));
+        QVERIFY(app.click(QStringLiteral("languageNext")));
+        QCOMPARE(chosen.count(), 1);
+        QCOMPARE(chosen.at(0).at(0).toMap().value("romanize").toBool(), true);
+        QCOMPARE(app.warnings, QStringList());
+    }
+
     void lessonInputNeedsAVisibleWindow() {
         const auto gate = [this](bool on, bool active, bool visible, bool minimized) {
             return call("Journey", "canReceiveLessonInput", {on, active, visible, minimized}).toBool();

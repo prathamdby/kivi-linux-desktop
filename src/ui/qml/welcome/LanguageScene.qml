@@ -6,6 +6,7 @@ Item {
     id: scene
 
     property var settings: ({})
+    property string owner
     property var globalRomanize: null // null until the account's styles load
 
     property string primary
@@ -23,7 +24,7 @@ Item {
 
     function follow() {
         if (!scriptEdited)
-            romanize = globalRomanize === null ? true : globalRomanize;
+            romanize = Data.shownRomanize(settings, owner, globalRomanize);
     }
 
     function pick(isSecondary, code) {
@@ -38,6 +39,7 @@ Item {
     }
 
     onGlobalRomanizeChanged: follow()
+    onSettingsChanged: follow()
     Component.onCompleted: {
         const initial = Data.defaults(settings);
         primary = initial.primary;
@@ -141,7 +143,8 @@ Item {
         x: 480
         y: 672
         text: "Continue"
-        onClicked: scene.next(Data.choice(scene.primary, scene.secondary, scene.romanize, scene.globalRomanize))
+        onClicked: scene.next(Data.choice(scene.primary, scene.secondary, scene.romanize,
+                                          Data.scriptBaseline(scene.settings, scene.owner, scene.globalRomanize)))
     }
 
     MouseArea {

@@ -73,6 +73,29 @@ export function matches(secondary, primary, search) {
 
 export const englishOnly = (primary, secondary) => primary === "en-IN" && secondary === "";
 
+// This owner's queued choice, or null when another owner queued it or none did.
+function pendingRomanize(settings, owner) {
+    if (!settings || settings.pendingOnboardingScriptOwner !== owner)
+        return null;
+    const value = settings.pendingOnboardingRomanize;
+    return value === true || value === false ? value : null;
+}
+
+// What the page shows before the person edits it. A missing account value means
+// English letters until styles load.
+export function shownRomanize(settings, owner, globalRomanize) {
+    const pending = pendingRomanize(settings, owner);
+    if (pending !== null)
+        return pending;
+    return globalRomanize == null ? true : !!globalRomanize;
+}
+
+// What Continue compares against. A queued choice counts as already applied.
+export function scriptBaseline(settings, owner, globalRomanize) {
+    const pending = pendingRomanize(settings, owner);
+    return pending !== null ? pending : globalRomanize;
+}
+
 export function example(primary, secondary, romanize) {
     const code = primary === "" || primary === "en-IN" ? secondary || primary : primary;
     return find(code)[romanize ? "roman" : "native"];

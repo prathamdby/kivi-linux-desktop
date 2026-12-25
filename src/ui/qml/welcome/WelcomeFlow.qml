@@ -286,6 +286,7 @@ Item {
         id: languagePage
         LanguageScene {
             settings: flow.settings
+            owner: Progress.owner(flow.userId, flow.orgId, flow.workspaceId)
             globalRomanize: flow.globalRomanize
             onNext: choice => flow.leaveLanguage(choice)
         }
