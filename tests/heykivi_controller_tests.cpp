@@ -489,6 +489,36 @@ private slots:
         QVERIFY(desktop.delivered.isEmpty());
     }
 
+    void theReadyDeadlineOutlivesTheReadyReply() {
+        Rig rig;
+        rig.desktop.field.set("Hello");
+        rig.account.envelope = authorEnvelope("new", "Hi.", "insert_at_caret");
+        rig.say("say hi");
+        QVERIFY(rig.settled());
+        QVERIFY(rig.account.readyContextOutlivedReply);
+        QTRY_COMPARE(rig.desktop.field.value, "HelloHi.");
+    }
+
+    void aPlainSelectionKeepsAShownWarning() {
+        Rig rig;
+        const QString longText(20001, QLatin1Char('a'));
+        rig.desktop.field.set(longText);
+        rig.desktop.field.select(longText);
+        rig.account.envelope = clarifyEnvelope("new", "Which part?", "target");
+        rig.say("shorten this");
+        QVERIFY(rig.settled());
+        const QString warning =
+            QStringLiteral("that selection is too long — i'll use the first part and keep the result here");
+        QCOMPARE(rig.kivi.box().value("banner").toString(), warning);
+
+        rig.desktop.field.set("Hello");
+        rig.desktop.field.select("Hello");
+        rig.account.envelope = clarifyEnvelope("continue", "Anything else?", "details");
+        rig.kivi.answer("the greeting");
+        QVERIFY(rig.settled());
+        QCOMPARE(rig.kivi.box().value("banner").toString(), warning);
+    }
+
     void theBoxNamesTheAppItIsAbout() {
         Rig rig;
         QCOMPARE(rig.kivi.box().value("appName").toString(), "");

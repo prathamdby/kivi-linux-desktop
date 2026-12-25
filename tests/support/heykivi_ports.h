@@ -6,6 +6,7 @@
 #include "heykivi.h"
 
 #include <QList>
+#include <QPointer>
 #include <QTimer>
 
 namespace support {
@@ -157,9 +158,11 @@ public:
         paths << path;
         if (silentReady)
             return;
-        QTimer::singleShot(0, context, [this, done] {
+        const QPointer<QObject> watch(context);
+        QTimer::singleShot(0, context, [this, done, watch] {
             done(readyStatus == 200, readyStatus,
                  QJsonObject{{"contracts", QJsonObject{{"hey_kivi_edit", 1}, {"hey_kivi_edit_enabled", true}}}}, {});
+            readyContextOutlivedReply = !watch.isNull();
         });
     }
     void post(const QString &path, const QJsonObject &body, QObject *context, ApiCallback done) override {
@@ -178,7 +181,7 @@ public:
     }
 
     int readyStatus = 200, status = 200;
-    bool silent = false, silentReady = false;
+    bool silent = false, silentReady = false, readyContextOutlivedReply = false;
     int usage = 0;
     QJsonObject envelope;
     QString edited;
