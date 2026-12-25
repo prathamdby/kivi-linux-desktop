@@ -306,7 +306,7 @@ inline QQuickItem *ancestorWithProperty(QQuickItem *from, const char *property) 
 
 struct WindowFixture {
     explicit WindowFixture(const QString &dir, Service::Mode mode = Service::Mode::Live)
-        : service(mode), models(service.client), translator(dir + "/language"), theme(dir + "/theme") {
+        : service(mode), models(service.client), translator(dir + "/language"), theme(dir + "/theme", nullptr) {
         QCoreApplication::installTranslator(&translator);
         engine.rootContext()->setContextProperty(QStringLiteral("translator"), &translator);
         engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);

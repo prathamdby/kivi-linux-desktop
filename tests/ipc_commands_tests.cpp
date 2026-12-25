@@ -8,6 +8,8 @@
 
 #include "store/history.h"
 
+#include "take/wire.h"
+
 #include "support/golden.h"
 
 using namespace support;
@@ -87,7 +89,7 @@ private slots:
                 if (!QTest::qWaitFor([&] { return harness.service.client && harness.service.sawContext; }, 4000))
                     return false;
                 harness.service.sawContext = false;
-                harness.capture.feed(QByteArray(Kivi::kFrameBytes, 'a'));
+                harness.capture.feed(QByteArray(kivi::take::kFrameBytes, 'a'));
                 return true;
             });
         };
