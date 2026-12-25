@@ -14,7 +14,16 @@ namespace kivi::take {
 
 namespace {
 
-const Message kSignInFirst{QT_TRANSLATE_NOOP("Kivi", "Sign in with your Sarvam account first.")};
+Message signInFirst(TakeCommand command) {
+    switch (command) {
+    case TakeCommand::Retry:
+        return {QT_TRANSLATE_NOOP("Kivi", "Sign in to retry a failed dictation.")};
+    case TakeCommand::RetryAll:
+        return {QT_TRANSLATE_NOOP("Kivi", "Sign in to retry failed dictations.")};
+    default:
+        return {QT_TRANSLATE_NOOP("Kivi", "Sign in with your Sarvam account first.")};
+    }
+}
 
 } // namespace
 
@@ -50,14 +59,14 @@ void Controller::run(const PendingCommand &pending) {
         break;
     case Answer::StartDictation:
         if (!m_services.account.scope()) {
-            refuse(reply, kSignInFirst);
+            refuse(reply, signInFirst(pending.command));
             return;
         }
         beginNew(newSpec(Kind::Dictation), u"new_dictation"_s);
         break;
     case Answer::ReadSelection:
         if (!m_services.account.scope()) {
-            refuse(reply, kSignInFirst);
+            refuse(reply, signInFirst(pending.command));
             return;
         }
         readSelection(reply); // answers later
@@ -122,7 +131,7 @@ void Controller::onSelection(const std::optional<FocusedWindow> &window, const S
 
 void Controller::queueRetry(const QString &takeId, const Reply &reply) {
     if (!m_services.account.scope()) {
-        reply(false, {}, {QT_TRANSLATE_NOOP("Kivi", "Sign in to retry a failed dictation.")});
+        reply(false, {}, signInFirst(TakeCommand::Retry));
         return;
     }
     if (takeId.isEmpty()) {
@@ -143,7 +152,7 @@ void Controller::queueRetry(const QString &takeId, const Reply &reply) {
 
 void Controller::queueAllRetries(const Reply &reply) {
     if (!m_services.account.scope()) {
-        reply(false, {}, {QT_TRANSLATE_NOOP("Kivi", "Sign in to retry failed dictations.")});
+        reply(false, {}, signInFirst(TakeCommand::RetryAll));
         return;
     }
     QStringList takes = m_retrySources.all();
@@ -392,7 +401,7 @@ void Controller::signedOut() {
     clearNotices();
     publish();
     for (const PendingCommand &pending : std::as_const(unanswered))
-        pending.reply(false, {}, kSignInFirst);
+        pending.reply(false, {}, signInFirst(pending.command));
 }
 
 // State

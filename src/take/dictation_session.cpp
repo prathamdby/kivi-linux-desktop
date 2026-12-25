@@ -2,6 +2,8 @@
 
 #include "audio/audio.h"
 
+#include <QPointer>
+
 using namespace Qt::StringLiterals;
 
 namespace kivi::take {
@@ -94,11 +96,17 @@ void DictationSession::connectToServer() {
         info.idleTimeoutSecs = m_config.idleTimeoutSecs;
         return contextMessage(info);
     };
+    // The new token is kept even if this link is gone when it comes.
     setup.refreshBearer = [this](QObject *context, BearerCallback done) {
-        m_config.refreshBearer(context, [this, done](bool ok, const QString &bearer, const QString &error) {
-            if (ok)
+        m_config.refreshBearer(this, [this, link = QPointer<QObject>(context), done](
+                                         bool ok, const QString &bearer, const QString &error) {
+            if (ok) {
                 m_config.bearer = bearer;
-            done(ok, bearer, error);
+                if (m_lateFinal)
+                    m_lateFinal->useBearer(bearer);
+            }
+            if (link)
+                done(ok, bearer, error);
         });
     };
     drop(m_link);

@@ -22,6 +22,8 @@ public:
     LateFinal(const QString &restUrl, const QString &sessionId, const QString &bearer, const Kivi::Timings &timings,
               QObject *parent = nullptr);
 
+    void useBearer(const QString &bearer) { m_bearer = bearer; } // from the next question on
+
 signals:
     void found(const kivi::take::ServerMessage &final);
     void failed(const kivi::take::Failure &failure);
