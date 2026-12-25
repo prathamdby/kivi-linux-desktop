@@ -16,6 +16,17 @@ ClipboardModel::ClipboardModel(kivi::ipc::Client &client, QObject *parent) : Mod
     });
 }
 
+void ClipboardModel::signedOut() {
+    Model::signedOut();
+    m_rows.clear();
+    m_count = 0;
+    m_enabled = false;
+    m_owner.clear();
+    m_error.clear();
+    m_loading = false;
+    emit changed();
+}
+
 void ClipboardModel::refresh() {
     m_error.clear();
     if (!signedIn()) {

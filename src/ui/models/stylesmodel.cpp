@@ -8,7 +8,8 @@
 
 namespace kivi::ui {
 
-StylesModel::StylesModel(kivi::ipc::Client &client, QObject *parent) : Model(client, parent) {
+StylesModel::StylesModel(kivi::ipc::Client &client, QObject *parent)
+    : AccountPage(client, tr("Sign in to manage styles."), true, parent) {
     connect(&client, &kivi::ipc::Client::event, this, [this](const QString &topic, const QJsonObject &payload) {
         if (topic == QLatin1String("styles"))
             applyEvent(unwrapEvent(payload));
@@ -18,8 +19,8 @@ StylesModel::StylesModel(kivi::ipc::Client &client, QObject *parent) : Model(cli
 void StylesModel::applyEvent(const QJsonObject &payload) {
     const QJsonObject snapshot = payload.value(QStringLiteral("snapshot")).toObject();
     m_loaded = payload.value(QStringLiteral("loaded")).toBool(false);
-    m_loading = payload.value(QStringLiteral("loading")).toBool(false);
-    m_error = errorText(payload);
+    setLoading(payload.value(QStringLiteral("loading")).toBool(false));
+    setError(errorText(payload));
     m_romanize = snapshot.value(QStringLiteral("romanize")).toBool(true);
     m_personas = personaRows(snapshot);
     m_apps = styledAppRows(snapshot);
@@ -31,11 +32,20 @@ void StylesModel::applyEvent(const QJsonObject &payload) {
     emit changed();
 }
 
+void StylesModel::clearAccountData() {
+    setLoading(false);
+    setError(QString());
+    m_undoResetBundleId.clear();
+    m_undoResetAvailable = false;
+}
+
 void StylesModel::refresh() {
-    m_error.clear();
-    if (unavailable(m_error)) {
+    setError(QString());
+    QString offline;
+    if (unavailable(offline)) {
         m_loaded = false;
-        m_loading = false;
+        setLoading(false);
+        setError(offline);
         emit changed();
         return;
     }
@@ -44,59 +54,34 @@ void StylesModel::refresh() {
                                {QStringLiteral("loaded"), false},
                                {QStringLiteral("loading"), false},
                                {QStringLiteral("error"), QString()}});
-        emit changed();
         return;
     }
-    m_loading = true;
+    setLoading(true);
     emit changed();
     request(QStringLiteral("styles_get"), {}, [this](bool ok, const QJsonObject &, const Message &error) {
-        if (ok)
-            return;
-        m_loading = false;
-        m_error = error.raw;
-        emit changed();
+        noteReply(ok, error);
     });
-}
-
-bool StylesModel::prepareMutation() {
-    m_error.clear();
-    if (unavailable(m_error)) {
-        emit changed();
-        return false;
-    }
-    if (!signedIn()) {
-        m_error = tr("Sign in to manage styles.");
-        emit changed();
-        return false;
-    }
-    m_loading = true;
-    emit changed();
-    return true;
 }
 
 void StylesModel::mutation(const QString &command, const QJsonObject &params) {
     request(command, params, [this](bool ok, const QJsonObject &, const Message &error) {
-        if (ok)
-            return;
-        m_loading = false;
-        m_error = error.raw;
-        emit changed();
+        noteReply(ok, error);
     });
 }
 
 void StylesModel::setRomanize(bool enabled) {
     if (!client()->connected() || !signedIn()) {
-        prepareMutation();
+        beginChange();
         return;
     }
     m_romanize = enabled;
-    if (!prepareMutation())
+    if (!beginChange())
         return;
     mutation(QStringLiteral("styles_set_romanize"), {{QStringLiteral("enabled"), enabled}});
 }
 
 void StylesModel::setPersonaCard(const QString &slug, const QString &card) {
-    if (!prepareMutation())
+    if (!beginChange())
         return;
     mutation(QStringLiteral("styles_set_persona_card"),
              {{QStringLiteral("slug"), slug}, {QStringLiteral("card"), card}});
@@ -104,7 +89,7 @@ void StylesModel::setPersonaCard(const QString &slug, const QString &card) {
 
 void StylesModel::assignApp(const QString &bundleId, const QString &personaSlug,
                             const QString &expectedPersonaSlug) {
-    if (!prepareMutation())
+    if (!beginChange())
         return;
     mutation(QStringLiteral("styles_assign_app"),
              {{QStringLiteral("bundleId"), bundleId},
@@ -115,7 +100,7 @@ void StylesModel::assignApp(const QString &bundleId, const QString &personaSlug,
 void StylesModel::setAppTone(const QString &bundleId, const QString &personaSlug, const QString &card) {
     if (bundleId.trimmed().isEmpty() || personaSlug.trimmed().isEmpty())
         return;
-    if (!prepareMutation())
+    if (!beginChange())
         return;
     mutation(QStringLiteral("styles_set_app_tone"),
              {{QStringLiteral("bundleId"), bundleId},
@@ -124,19 +109,19 @@ void StylesModel::setAppTone(const QString &bundleId, const QString &personaSlug
 }
 
 void StylesModel::resetApp(const QString &bundleId) {
-    if (bundleId.trimmed().isEmpty() || !prepareMutation())
+    if (bundleId.trimmed().isEmpty() || !beginChange())
         return;
     mutation(QStringLiteral("styles_reset_app"), {{QStringLiteral("bundleId"), bundleId}});
 }
 
 void StylesModel::undoAppReset(const QString &bundleId) {
-    if (bundleId.trimmed().isEmpty() || !prepareMutation())
+    if (bundleId.trimmed().isEmpty() || !beginChange())
         return;
     mutation(QStringLiteral("styles_undo_app_reset"), {{QStringLiteral("bundleId"), bundleId}});
 }
 
 void StylesModel::applyAppToStyle(const QString &bundleId) {
-    if (bundleId.trimmed().isEmpty() || !prepareMutation())
+    if (bundleId.trimmed().isEmpty() || !beginChange())
         return;
     mutation(QStringLiteral("styles_apply_app_to_style"), {{QStringLiteral("bundleId"), bundleId}});
 }
@@ -153,36 +138,32 @@ void StylesModel::addScopedRule(const QString &scope, const QString &scopeId, co
     const QString trimmed = text.trimmed();
     if (trimmed.isEmpty())
         return;
-    QVariantList rules;
-    int revision = 0;
-    if (!styleRuleScopeState(scope, scopeId, &rules, &revision))
+    const std::optional<StyleRuleScope> scopeState = styleRuleScopeState(scope, scopeId);
+    if (!scopeState || scopeState->rules.size() >= 6)
         return;
-    if (rules.size() >= 6)
+    if (!beginChange())
         return;
-    if (!prepareMutation())
-        return;
-    QJsonArray inputs = styleRuleInputsFrom(rules);
+    QJsonArray inputs = styleRuleInputsFrom(scopeState->rules);
     inputs.append(QJsonObject{{QStringLiteral("text"), trimmed}});
-    saveStyleRules(scope, scopeId, inputs, revision);
+    saveStyleRules(scope, scopeId, inputs, scopeState->revision);
 }
 
 void StylesModel::removeScopedRule(const QString &scope, const QString &scopeId, const QString &id) {
     if (id.isEmpty())
         return;
-    QVariantList rules;
-    int revision = 0;
-    if (!styleRuleScopeState(scope, scopeId, &rules, &revision))
+    const std::optional<StyleRuleScope> scopeState = styleRuleScopeState(scope, scopeId);
+    if (!scopeState)
         return;
-    if (!prepareMutation())
+    if (!beginChange())
         return;
     QJsonArray inputs;
-    for (const QVariant &value : rules) {
+    for (const QVariant &value : scopeState->rules) {
         const QVariantMap rule = value.toMap();
         if (rule.value(QStringLiteral("id")).toString() == id)
             continue;
         inputs.append(styleRuleInputsFrom(QVariantList{rule}).at(0));
     }
-    saveStyleRules(scope, scopeId, inputs, revision);
+    saveStyleRules(scope, scopeId, inputs, scopeState->revision);
 }
 
 void StylesModel::setInheritedRule(const QString &bundleId, const QString &ruleId, bool enabled) {
@@ -210,45 +191,37 @@ void StylesModel::setInheritedRule(const QString &bundleId, const QString &ruleI
     }
     if (!enabled)
         excluded.append(ruleId);
-    if (!prepareMutation())
+    if (!beginChange())
         return;
     saveStyleRules(QStringLiteral("app"), bundleId, styleRuleInputsFrom(rules), revision, QJsonValue(excluded));
 }
 
-bool StylesModel::styleRuleScopeState(const QString &scope, const QString &scopeId, QVariantList *rules,
-                                      int *revision) const {
+std::optional<StylesModel::StyleRuleScope> StylesModel::styleRuleScopeState(const QString &scope,
+                                                                               const QString &scopeId) const {
     const QString normalized = Kivi::normalizeStyleRuleScope(scope);
-    *rules = QVariantList();
-    *revision = 0;
-    if (normalized == QLatin1String("everywhere")) {
-        *rules = m_everywhereRules;
-        *revision = m_everywhereRulesRevision;
-        return true;
-    }
+    if (normalized == QLatin1String("everywhere"))
+        return StyleRuleScope{m_everywhereRules, m_everywhereRulesRevision};
     if (normalized == QLatin1String("persona")) {
         const QString slug = Kivi::normalizeStylePersonaSlug(scopeId);
         for (const QVariant &value : m_personas) {
             const QVariantMap persona = value.toMap();
             if (persona.value(QStringLiteral("slug")).toString() != slug)
                 continue;
-            *rules = persona.value(QStringLiteral("rules")).toList();
-            *revision = persona.value(QStringLiteral("rulesRevision")).toInt();
-            return true;
+            return StyleRuleScope{persona.value(QStringLiteral("rules")).toList(),
+                                  persona.value(QStringLiteral("rulesRevision")).toInt()};
         }
-        return false;
+        return std::nullopt;
     }
     if (normalized == QLatin1String("app")) {
         for (const QVariant &value : m_apps) {
             const QVariantMap app = value.toMap();
             if (app.value(QStringLiteral("bundleId")).toString().compare(scopeId, Qt::CaseInsensitive) != 0)
                 continue;
-            *rules = app.value(QStringLiteral("rules")).toList();
-            *revision = app.value(QStringLiteral("rulesRevision")).toInt();
-            return true;
+            return StyleRuleScope{app.value(QStringLiteral("rules")).toList(),
+                                  app.value(QStringLiteral("rulesRevision")).toInt()};
         }
-        return false;
     }
-    return false;
+    return std::nullopt;
 }
 
 QJsonArray StylesModel::styleRuleInputsFrom(const QVariantList &rules) const {

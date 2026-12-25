@@ -17,6 +17,7 @@
 #include <QVariantMap>
 
 #include <functional>
+#include <memory>
 
 // QML-facing client for the background daemon. It holds no product state of
 // its own: every change arrives as a state or history event over the socket.
@@ -387,6 +388,7 @@ private:
     QSet<int> m_clipboardRequestIds;
     QVariantList m_audioDevices;
     bool m_audioDevicesFailed = false;
+    std::unique_ptr<QObject> m_audioDeviceQuery;
     QVariantList m_shortcuts;
     bool m_shortcutsLoading = false;
     QString m_shortcutsError;

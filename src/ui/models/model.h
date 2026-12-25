@@ -6,6 +6,8 @@
 #include <QObject>
 #include <QString>
 
+#include <memory>
+
 namespace kivi::ui {
 
 // The text to show for an event or reply error. `errorSource` is the English
@@ -13,8 +15,8 @@ namespace kivi::ui {
 // error text is shown.
 QString errorText(const QJsonObject &object, const QString &errorKey = QStringLiteral("error"));
 
-// Shared plumbing for the feature view models: send a command and let the
-// reply land on this object's event loop.
+// Shared plumbing for the feature view models. A reply still on its way is
+// dropped when the account signs out or this model is destroyed.
 class Model : public QObject {
     Q_OBJECT
 
@@ -27,6 +29,8 @@ signals:
 protected:
     kivi::ipc::Client *client() const { return m_client; }
     bool signedIn() const { return m_signedIn; }
+    void noteSignedIn(bool signedIn);
+    virtual void signedOut();
     void request(const QString &command, const QJsonObject &params = {}, Reply reply = {});
     void reportNotice(const QString &text);
     // True when a command must not be sent. `error` is the down-service sentence
@@ -36,7 +40,10 @@ protected:
     QJsonObject stateFrom(const QJsonObject &payload) const;
 
 private:
+    void dropReplies();
+
     kivi::ipc::Client *m_client;
+    std::unique_ptr<QObject> m_requests;
     bool m_signedIn = false;
 };
 

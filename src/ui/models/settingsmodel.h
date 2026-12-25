@@ -1,8 +1,12 @@
 #pragma once
 
+#include "audio/devices.h"
 #include "ui/models/model.h"
 
 #include <QVariantList>
+
+#include <memory>
+#include <optional>
 
 namespace kivi::ui {
 
@@ -88,6 +92,7 @@ signals:
 private:
     void applyState(const QJsonObject &state);
     void sendSetting(const QString &key, const QJsonValue &value);
+    void applyAudioDevices(std::optional<QList<AudioInputDevice>> inputs);
 
     QString m_languageHint;
     QString m_stylePreset;
@@ -112,6 +117,8 @@ private:
     QString m_inputDevice;
     QVariantList m_audioDevices;
     bool m_audioDevicesFailed = false;
+    QJsonObject m_reported;
+    std::unique_ptr<QObject> m_deviceQuery;
 };
 
 } // namespace kivi::ui

@@ -594,22 +594,27 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(error->isVisible(), 2000);
         QCOMPARE(error->property("text").toString(), QStringLiteral("Could not read the microphone list."));
 
+        auto refreshed = [&] {
+            QSignalSpy listed(ui.models.settingsModel(), &kivi::ui::SettingsModel::changed);
+            ui.models.settingsModel()->refreshAudioDevices();
+            QTRY_VERIFY_WITH_TIMEOUT(!listed.isEmpty(), 2000);
+        };
         QVERIFY(write(mode, "mic"));
-        ui.models.settingsModel()->refreshAudioDevices();
+        refreshed();
         QCOMPARE(ui.models.settingsModel()->audioDevices().size(), 2);
         QTRY_VERIFY_WITH_TIMEOUT(!error->isVisible(), 2000);
 
         QVERIFY(write(mode, "down"));
-        ui.models.settingsModel()->refreshAudioDevices();
+        refreshed();
         QTRY_VERIFY_WITH_TIMEOUT(error->isVisible(), 2000);
 
         QVERIFY(write(mode, "nomic"));
-        ui.models.settingsModel()->refreshAudioDevices();
+        refreshed();
         QCOMPARE(ui.models.settingsModel()->audioDevices().size(), 1);
         QTRY_VERIFY_WITH_TIMEOUT(!error->isVisible(), 2000);
 
         QVERIFY(write(mode, "halfway"));
-        ui.models.settingsModel()->refreshAudioDevices();
+        refreshed();
         QVERIFY(!ui.models.settingsModel()->audioDevicesFailed());
     }
 

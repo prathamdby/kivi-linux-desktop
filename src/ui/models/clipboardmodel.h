@@ -34,6 +34,9 @@ public:
 signals:
     void changed();
 
+protected:
+    void signedOut() override;
+
 private:
     void applyPayload(const QJsonObject &payload);
     void copy(const QString &text, bool withSource);

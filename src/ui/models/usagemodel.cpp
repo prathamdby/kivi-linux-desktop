@@ -13,6 +13,12 @@ UsageModel::UsageModel(kivi::ipc::Client &client, QObject *parent) : Model(clien
     });
 }
 
+void UsageModel::signedOut() {
+    Model::signedOut();
+    m_planUsage.clear();
+    emit changed();
+}
+
 void UsageModel::refresh() {
     QString offline;
     if (unavailable(offline)) {

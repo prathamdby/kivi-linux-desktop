@@ -1,16 +1,16 @@
 #pragma once
 
-#include "ui/models/model.h"
+#include "ui/models/accountpage.h"
 
 #include <QVariantList>
 
+#include <optional>
+
 namespace kivi::ui {
 
-class StylesModel : public Model {
+class StylesModel : public AccountPage {
     Q_OBJECT
     Q_PROPERTY(bool loaded READ loaded NOTIFY changed)
-    Q_PROPERTY(bool loading READ loading NOTIFY changed)
-    Q_PROPERTY(QString error READ error NOTIFY changed)
     Q_PROPERTY(bool romanize READ romanize NOTIFY changed)
     Q_PROPERTY(QVariantList personas READ personas NOTIFY changed)
     Q_PROPERTY(QVariantList apps READ apps NOTIFY changed)
@@ -23,8 +23,6 @@ public:
     explicit StylesModel(kivi::ipc::Client &client, QObject *parent = nullptr);
 
     bool loaded() const { return m_loaded; }
-    bool loading() const { return m_loading; }
-    QString error() const { return m_error; }
     bool romanize() const { return m_romanize; }
     QVariantList personas() const { return m_personas; }
     QVariantList apps() const { return m_apps; }
@@ -48,22 +46,23 @@ public:
     Q_INVOKABLE void removeScopedRule(const QString &scope, const QString &scopeId, const QString &id);
     Q_INVOKABLE void setInheritedRule(const QString &bundleId, const QString &ruleId, bool enabled);
 
-signals:
-    void changed();
+protected:
+    void clearAccountData() override;
 
 private:
+    struct StyleRuleScope {
+        QVariantList rules;
+        int revision = 0;
+    };
+
     void applyEvent(const QJsonObject &payload);
-    bool prepareMutation();
     void mutation(const QString &command, const QJsonObject &params);
-    bool styleRuleScopeState(const QString &scope, const QString &scopeId, QVariantList *rules,
-                             int *revision) const;
+    std::optional<StyleRuleScope> styleRuleScopeState(const QString &scope, const QString &scopeId) const;
     QJsonArray styleRuleInputsFrom(const QVariantList &rules) const;
     void saveStyleRules(const QString &scope, const QString &scopeId, const QJsonArray &rules, int revision,
                         const QJsonValue &excludedRuleIds = QJsonValue());
 
     bool m_loaded = false;
-    bool m_loading = false;
-    QString m_error;
     bool m_romanize = true;
     QVariantList m_personas;
     QVariantList m_apps;

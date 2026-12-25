@@ -6,50 +6,51 @@
 
 namespace kivi::ui {
 
-DictionaryModel::DictionaryModel(kivi::ipc::Client &client, QObject *parent) : Model(client, parent) {
+DictionaryModel::DictionaryModel(kivi::ipc::Client &client, QObject *parent)
+    : AccountPage(client, tr("Sign in to manage memory."), true, parent) {
     connect(&client, &kivi::ipc::Client::event, this, [this](const QString &topic, const QJsonObject &payload) {
         if (topic == QLatin1String("memory"))
             applyEvent(unwrapEvent(payload));
     });
 }
 
+void DictionaryModel::clearAccountData() {}
+
 void DictionaryModel::applyEvent(const QJsonObject &payload) {
     const QJsonObject forest = payload.value(QStringLiteral("forest")).toObject();
     m_terms = dictionaryRows(forest);
-    m_loading = payload.value(QStringLiteral("loading")).toBool(false);
+    setLoading(payload.value(QStringLiteral("loading")).toBool(false));
     m_loaded = payload.value(QStringLiteral("loaded")).toBool(false);
-    m_error = errorText(payload);
+    setError(errorText(payload));
     emit changed();
 }
 
 void DictionaryModel::refresh() {
-    m_error.clear();
+    setError(QString());
     if (!signedIn()) {
         m_terms.clear();
-        m_loading = false;
+        setLoading(false);
         m_loaded = false;
         emit changed();
         return;
     }
-    if (unavailable(m_error)) {
-        m_loading = false;
+    QString offline;
+    if (unavailable(offline)) {
+        setError(offline);
+        setLoading(false);
         emit changed();
         return;
     }
-    m_loading = true;
+    setLoading(true);
     emit changed();
     request(QStringLiteral("memory_get"), {}, [this](bool ok, const QJsonObject &, const Message &error) {
-        if (ok)
-            return;
-        m_loading = false;
-        m_error = error.raw;
-        emit changed();
+        noteReply(ok, error);
     });
 }
 
 int DictionaryModel::createTerm(const QString &word, const QString &description,
                                 const QString &category, const QString &heardForm) {
-    if (!prepareMutation())
+    if (!beginChange())
         return -1;
     return mutation(QStringLiteral("memory_create"),
                     {{QStringLiteral("canonicalWords"), word},
@@ -60,7 +61,7 @@ int DictionaryModel::createTerm(const QString &word, const QString &description,
 
 int DictionaryModel::updateTerm(const QString &itemId, const QString &word, const QString &description,
                                 const QString &category) {
-    if (!prepareMutation())
+    if (!beginChange())
         return -1;
     return mutation(QStringLiteral("memory_update"),
                     {{QStringLiteral("itemId"), itemId},
@@ -70,48 +71,28 @@ int DictionaryModel::updateTerm(const QString &itemId, const QString &word, cons
 }
 
 void DictionaryModel::deleteTerm(const QString &itemId) {
-    if (!prepareMutation())
+    if (!beginChange())
         return;
     voidMutation(QStringLiteral("memory_delete"), {{QStringLiteral("itemId"), itemId}});
 }
 
 int DictionaryModel::addAlias(const QString &ownerId, const QString &heardForm) {
-    if (!prepareMutation())
+    if (!beginChange())
         return -1;
     return mutation(QStringLiteral("memory_add_alias"),
                     {{QStringLiteral("ownerId"), ownerId}, {QStringLiteral("heardForm"), heardForm}});
 }
 
 int DictionaryModel::removeAlias(const QString &aliasId) {
-    if (!prepareMutation())
+    if (!beginChange())
         return -1;
     return mutation(QStringLiteral("memory_delete_alias"), {{QStringLiteral("itemId"), aliasId}});
-}
-
-bool DictionaryModel::prepareMutation() {
-    m_error.clear();
-    if (unavailable(m_error)) {
-        emit changed();
-        return false;
-    }
-    if (!signedIn()) {
-        m_error = tr("Sign in to manage memory.");
-        emit changed();
-        return false;
-    }
-    m_loading = true;
-    emit changed();
-    return true;
 }
 
 int DictionaryModel::mutation(const QString &command, const QJsonObject &params) {
     const int ticket = ++m_nextTicket;
     request(command, params, [this, ticket](bool ok, const QJsonObject &, const Message &error) {
-        if (!ok) {
-            m_loading = false;
-            m_error = error.raw;
-            emit changed();
-        }
+        noteReply(ok, error);
         emit requestFinished(ticket, ok);
     });
     return ticket;
@@ -119,11 +100,7 @@ int DictionaryModel::mutation(const QString &command, const QJsonObject &params)
 
 void DictionaryModel::voidMutation(const QString &command, const QJsonObject &params) {
     request(command, params, [this](bool ok, const QJsonObject &, const Message &error) {
-        if (ok)
-            return;
-        m_loading = false;
-        m_error = error.raw;
-        emit changed();
+        noteReply(ok, error);
     });
 }
 

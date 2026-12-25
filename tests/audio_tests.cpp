@@ -1,6 +1,7 @@
 // Muffling, playback, microphones, cues and levels.
 
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QQuickStyle>
 #include <QLibrary>
@@ -8,6 +9,7 @@
 #include <QtTest>
 #include <algorithm>
 #include <cmath>
+#include <csignal>
 
 #include "audio/audio.h"
 #include "audio/cues.h"
@@ -42,6 +44,53 @@ private slots:
         QCOMPARE(devices.at(1).name, QStringLiteral("alsa_input.builtin"));
         QVERIFY(devices.at(1).description.isEmpty());
         QVERIFY(parsePactlSourcesJson("not json").isEmpty());
+    }
+
+    void slowPactlDoesNotBlock() {
+        QTemporaryDir dir;
+        QVERIFY(writeExecutable(dir.path() + QStringLiteral("/pactl"),
+                                "#!/bin/bash\n"
+                                "sleep 0.4\n"
+                                "if [[ $1 == -f ]]; then echo '[{\"name\":\"usb\",\"description\":\"USB mic\"}]'; fi\n"
+                                "exit 0\n"));
+        ScopedEnv path("PATH", (dir.path() + ":" + qEnvironmentVariable("PATH")).toUtf8());
+        QObject context;
+        std::optional<QList<AudioInputDevice>> result;
+        bool called = false;
+        QElapsedTimer timer;
+        timer.start();
+        listAudioInputDevices(&context, [&](std::optional<QList<AudioInputDevice>> devices) {
+            called = true;
+            result = std::move(devices);
+        });
+        QVERIFY(timer.elapsed() < 50);
+        QVERIFY(!called);
+        QTRY_VERIFY_WITH_TIMEOUT(called, 2000);
+        QVERIFY(result.has_value());
+        QCOMPARE(result->size(), 1);
+        QCOMPARE(result->at(0).name, QStringLiteral("usb"));
+    }
+
+    void destroyedContextDropsTheDeviceList() {
+        QTemporaryDir dir;
+        const QString pidPath = dir.path() + QStringLiteral("/pid");
+        QVERIFY(writeExecutable(dir.path() + QStringLiteral("/pactl"),
+                                "#!/bin/bash\n"
+                                "echo $$ > '" + pidPath.toUtf8() + "'\n"
+                                "exec sleep 30\n"));
+        ScopedEnv path("PATH", (dir.path() + ":" + qEnvironmentVariable("PATH")).toUtf8());
+        auto *context = new QObject;
+        bool called = false;
+        listAudioInputDevices(context, [&](std::optional<QList<AudioInputDevice>>) { called = true; });
+        const auto readPid = [&] {
+            QFile file(pidPath);
+            return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()).trimmed().toLongLong() : 0;
+        };
+        qint64 pid = 0;
+        QTRY_VERIFY_WITH_TIMEOUT((pid = readPid()) > 0, 2000);
+        delete context;
+        QTRY_VERIFY(::kill(pid, 0) == -1);
+        QVERIFY(!called);
     }
 
     void muffleDspBehavior() {

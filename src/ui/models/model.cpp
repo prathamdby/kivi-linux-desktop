@@ -21,17 +21,34 @@ QString errorText(const QJsonObject &object, const QString &errorKey) {
     return text;
 }
 
-Model::Model(kivi::ipc::Client &client, QObject *parent) : QObject(parent), m_client(&client) {
+Model::Model(kivi::ipc::Client &client, QObject *parent)
+    : QObject(parent), m_client(&client), m_requests(std::make_unique<QObject>()) {
     connect(&client, &kivi::ipc::Client::event, this, [this](const QString &topic, const QJsonObject &payload) {
         if (topic == QLatin1String("state"))
-            m_signedIn = stateFrom(payload).value(QStringLiteral("signedIn")).toBool(m_signedIn);
+            noteSignedIn(stateFrom(payload).value(QStringLiteral("signedIn")).toBool(m_signedIn));
     });
+}
+
+void Model::noteSignedIn(bool signedIn) {
+    if (m_signedIn == signedIn)
+        return;
+    m_signedIn = signedIn;
+    if (!m_signedIn)
+        signedOut();
+}
+
+void Model::signedOut() {
+    dropReplies();
+}
+
+void Model::dropReplies() {
+    m_requests = std::make_unique<QObject>();
 }
 
 void Model::request(const QString &command, const QJsonObject &params, Reply reply) {
     if (m_client->outdated())
         return;
-    m_client->request(command, params, this, std::move(reply));
+    m_client->request(command, params, m_requests.get(), std::move(reply));
 }
 
 void Model::reportNotice(const QString &text) {
