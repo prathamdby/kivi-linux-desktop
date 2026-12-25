@@ -358,7 +358,7 @@ QString compareStep(const QString &name, const QJsonObject &golden, const StepAc
     if (const QString diff = mismatch(QStringLiteral("topics"), expectedTopics, actual.topics); !diff.isEmpty())
         problems.append(diff);
 
-    const QJsonArray expectedState = goldenEvents.value(QStringLiteral("state")).toArray();
+    const QJsonArray expectedState = stripProtocol(goldenEvents.value(QStringLiteral("state"))).toArray();
     if (const QString diff = mismatch(QStringLiteral("sign-in"), expectedState, actual.state); !diff.isEmpty())
         problems.append(diff);
 

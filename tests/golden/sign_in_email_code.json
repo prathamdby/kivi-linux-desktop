@@ -14,7 +14,10 @@
                 {
                     "state": {
                         "busy": false,
-                        "error": "Request a code first."
+                        "error": "Request a code first.",
+                        "errorArgs": [
+                        ],
+                        "errorSource": "Request a code first."
                     }
                 }
             ]
@@ -83,7 +86,10 @@
                 {
                     "state": {
                         "busy": false,
-                        "error": "Enter your email address first."
+                        "error": "Enter your email address first.",
+                        "errorArgs": [
+                        ],
+                        "errorSource": "Enter your email address first."
                     }
                 }
             ]
