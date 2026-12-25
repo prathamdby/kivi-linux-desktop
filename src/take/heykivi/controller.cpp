@@ -18,9 +18,9 @@ constexpr int kAnswerLimit = 20000;
 } // namespace
 
 Controller::Controller(DesktopPort &desktop, AccountPort &account, const QString &storePath,
-                       const QByteArray &storeKey, const Waits &waits, QObject *parent)
-    : QObject(parent), m_desktop(desktop), m_account(account), m_waits(waits), m_recent(desktop),
-      m_kept(account, storePath, storeKey), m_undo(desktop, m_waits, this) {
+                       const QByteArray &storeKey, const Kivi::Timings &timings, QObject *parent)
+    : QObject(parent), m_desktop(desktop), m_account(account), m_timings(timings), m_recent(desktop),
+      m_kept(account, storePath, storeKey), m_undo(desktop, m_timings, this) {
     m_editHint.setSingleShot(true);
     connect(&m_editHint, &QTimer::timeout, this, [this] {
         if (m_stage == Stage::Listening)
@@ -29,13 +29,13 @@ Controller::Controller(DesktopPort &desktop, AccountPort &account, const QString
     m_boxLinger.setSingleShot(true);
     connect(&m_boxLinger, &QTimer::timeout, this, [this] {
         if (m_view.hovered)
-            m_boxLinger.start(m_waits.undoLinger);
+            m_boxLinger.start(m_timings.heyKivi.undoLinger);
         else
             closeBox();
     });
     connect(&m_undo, &Undo::settled, this, [this] {
         if (m_view.open)
-            m_boxLinger.start(m_waits.undoLinger);
+            m_boxLinger.start(m_timings.heyKivi.undoLinger);
         emit changed();
     });
 }
@@ -67,7 +67,7 @@ void Controller::keyDown() {
 void Controller::keyUp() {
     if (m_stage != Stage::Listening)
         return;
-    if (m_press.elapsed() >= m_waits.holdToSubmit) {
+    if (m_press.elapsed() >= m_timings.heyKivi.holdToSubmit) {
         finishListening();
         return;
     }
@@ -98,7 +98,7 @@ void Controller::finishListening() {
 void Controller::search(bool answering, std::function<void(Target)> done) {
     const Turn *turn = m_view.text.isEmpty() ? m_view.selectedTurn(m_kept.value()) : nullptr;
     const ShownText shown{m_view.shownText(m_kept.value()), turn ? turn->turnId : QString()};
-    m_search = std::make_unique<TargetSearch>(m_desktop, m_recent, m_waits,
+    m_search = std::make_unique<TargetSearch>(m_desktop, m_recent, m_timings,
                                               SearchOptions{answering, m_screenContext, shown}, this);
     m_search->run([this, done](Target target) {
         m_search.reset();
@@ -137,7 +137,7 @@ void Controller::targetResolved(Target target) {
         return;
     }
     setHint(m_target.label);
-    m_editHint.start(m_waits.editHint);
+    m_editHint.start(m_timings.heyKivi.editHint);
 }
 
 void Controller::instruction(const QString &text) {
@@ -174,7 +174,7 @@ void Controller::send(const Instruction &instruction) {
     m_stage = Stage::Requesting;
     setHint({});
     emit changed();
-    auto exchange = std::make_unique<Exchange>(m_desktop, m_account, m_waits, m_target, this);
+    auto exchange = std::make_unique<Exchange>(m_desktop, m_account, m_timings, m_target, this);
     Exchange *sending = exchange.get();
     m_job = std::move(exchange);
     sending->send(instruction, m_kept.isClosed() ? Conversation() : m_kept.value(), m_screenContext,
@@ -259,7 +259,7 @@ void Controller::apply(const Applied &applied) {
 void Controller::write(const Applied &applied, bool replacing) {
     m_stage = Stage::Writing;
     emit changed();
-    auto job = std::make_unique<AnswerWrite>(m_desktop, m_recent, m_waits, m_target, applied.text, this);
+    auto job = std::make_unique<AnswerWrite>(m_desktop, m_recent, m_timings, m_target, applied.text, this);
     AnswerWrite *writing = job.get();
     m_job = std::move(job);
     const auto done = [this, turnId = applied.turnId](const Written &result) {
@@ -455,7 +455,7 @@ void Controller::askToEdit(const QString &instruction) {
         return;
     m_stage = Stage::Requesting;
     emit changed();
-    auto call = std::make_unique<TextEditCall>(m_account, m_waits, this);
+    auto call = std::make_unique<TextEditCall>(m_account, m_timings, this);
     TextEditCall *editing = call.get();
     m_job = std::move(call);
     editing->send(text, instruction, [this](std::optional<QString> edited) {

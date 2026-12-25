@@ -13,15 +13,17 @@ using namespace support;
 
 namespace {
 
-Waits shortWaits() {
-    return {40, 20, 1, 100, 200, 2000, {1, 1}, {1, 1}};
+Kivi::Timings shortTimings() {
+    Kivi::Timings timings;
+    timings.heyKivi = {40, 20, 1, 100, 200, 2000, {1, 1, 1, 1}, {1, 1, 1, 1, 1}};
+    return timings;
 }
 
 struct Rig {
     QTemporaryDir dir;
     FakePort desktop;
     FakeAccountPort account;
-    Controller kivi{desktop, account, dir.path() + "/conversation", QByteArray(32, 'k'), shortWaits()};
+    Controller kivi{desktop, account, dir.path() + "/conversation", QByteArray(32, 'k'), shortTimings()};
 
     Rig() {
         desktop.focus("org.gnome.TextEditor");

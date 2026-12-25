@@ -1,10 +1,10 @@
 #pragma once
 
 #include "core/ports.h"
+#include "core/timings.h"
 #include "take/heykivi/recent.h"
 #include "take/heykivi/target.h"
 #include "take/heykivi/undo.h"
-#include "take/heykivi/waits.h"
 
 #include <QObject>
 
@@ -27,8 +27,8 @@ class AnswerWrite : public QObject {
     Q_OBJECT
 
 public:
-    AnswerWrite(DesktopPort &desktop, Recent &recent, const Waits &waits, const Target &target, const QString &answer,
-                QObject *parent);
+    AnswerWrite(DesktopPort &desktop, Recent &recent, const Kivi::Timings &timings, const Target &target,
+                const QString &answer, QObject *parent);
 
     void replace(std::function<void(Written)> done); // over the text the instruction was about
     void insert(std::function<void(Written)> done);  // at the caret
@@ -43,7 +43,7 @@ private:
 
     DesktopPort &m_desktop;
     Recent &m_recent;
-    const Waits &m_waits;
+    const Kivi::Timings &m_timings;
     Target m_target;
     QString m_answer;
     std::function<void(Written)> m_done;

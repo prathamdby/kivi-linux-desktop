@@ -6,9 +6,9 @@
 
 namespace kivi::take::heykivi {
 
-AnswerWrite::AnswerWrite(DesktopPort &desktop, Recent &recent, const Waits &waits, const Target &target,
+AnswerWrite::AnswerWrite(DesktopPort &desktop, Recent &recent, const Kivi::Timings &timings, const Target &target,
                          const QString &answer, QObject *parent)
-    : QObject(parent), m_desktop(desktop), m_recent(recent), m_waits(waits), m_target(target), m_answer(answer) {}
+    : QObject(parent), m_desktop(desktop), m_recent(recent), m_timings(timings), m_target(target), m_answer(answer) {}
 
 void AnswerWrite::replace(std::function<void(Written)> done) {
     m_done = std::move(done);
@@ -121,7 +121,7 @@ void AnswerWrite::deliver(const FocusedWindow &window, const QString &text, cons
             return;
         }
         readBack(
-            m_desktop, m_waits.readBack, window,
+            m_desktop, {std::begin(m_timings.heyKivi.readBack), std::end(m_timings.heyKivi.readBack)}, window,
             [before, text](const FieldState &field) {
                 return field.value && *field.value != *before && field.value->contains(text);
             },

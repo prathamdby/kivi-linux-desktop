@@ -1,13 +1,13 @@
 #pragma once
 
 #include "core/ports.h"
+#include "core/timings.h"
 #include "take/heykivi/box.h"
 #include "take/heykivi/exchange.h"
 #include "take/heykivi/kept_conversation.h"
 #include "take/heykivi/recent.h"
 #include "take/heykivi/target.h"
 #include "take/heykivi/undo.h"
-#include "take/heykivi/waits.h"
 
 #include <QElapsedTimer>
 #include <QObject>
@@ -31,7 +31,7 @@ class Controller : public QObject {
 
 public:
     Controller(DesktopPort &desktop, AccountPort &account, const QString &storePath, const QByteArray &storeKey,
-               const Waits &waits = {}, QObject *parent = nullptr);
+               const Kivi::Timings &timings = Kivi::kTimings, QObject *parent = nullptr);
     ~Controller() override;
 
     QVariantMap box() const;
@@ -103,7 +103,7 @@ private:
 
     DesktopPort &m_desktop;
     AccountPort &m_account;
-    const Waits m_waits;
+    const Kivi::Timings m_timings;
     Recent m_recent;
     KeptConversation m_kept;
     BoxView m_view;

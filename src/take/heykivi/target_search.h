@@ -1,9 +1,9 @@
 #pragma once
 
 #include "core/ports.h"
+#include "core/timings.h"
 #include "take/heykivi/recent.h"
 #include "take/heykivi/target.h"
-#include "take/heykivi/waits.h"
 
 #include <QObject>
 
@@ -30,7 +30,8 @@ class TargetSearch : public QObject {
     Q_OBJECT
 
 public:
-    TargetSearch(DesktopPort &desktop, Recent &recent, const Waits &waits, SearchOptions options, QObject *parent);
+    TargetSearch(DesktopPort &desktop, Recent &recent, const Kivi::Timings &timings, SearchOptions options,
+                 QObject *parent);
 
     void run(std::function<void(Target)> done);
 
@@ -47,7 +48,7 @@ private:
 
     DesktopPort &m_desktop;
     Recent &m_recent;
-    const Waits &m_waits;
+    const Kivi::Timings &m_timings;
     SearchOptions m_options;
     std::function<void(Target)> m_done;
     std::shared_ptr<HeldSelection> m_selection;

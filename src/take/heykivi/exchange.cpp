@@ -36,9 +36,9 @@ QString wireName(TargetKind kind) {
 
 } // namespace
 
-Exchange::Exchange(DesktopPort &desktop, AccountPort &account, const Waits &waits, const Target &target,
+Exchange::Exchange(DesktopPort &desktop, AccountPort &account, const Kivi::Timings &timings, const Target &target,
                    QObject *parent)
-    : QObject(parent), m_desktop(desktop), m_account(account), m_waits(waits), m_target(target) {}
+    : QObject(parent), m_desktop(desktop), m_account(account), m_timings(timings), m_target(target) {}
 
 void Exchange::send(const Instruction &instruction, const Conversation &from, bool screenContext,
                     std::function<void(Answered)> done) {
@@ -50,13 +50,13 @@ void Exchange::send(const Instruction &instruction, const Conversation &from, bo
         fail(Failure::Refused);
         return;
     }
-    QTimer::singleShot(m_waits.request, this, [this] { fail(Failure::TooSlow); });
+    QTimer::singleShot(m_timings.heyKivi.request, this, [this] { fail(Failure::TooSlow); });
     checkReady();
 }
 
 void Exchange::checkReady() {
     m_readiness = std::make_unique<QObject>();
-    QTimer::singleShot(m_waits.ready, m_readiness.get(), [this] { fail(Failure::TooSlow); });
+    QTimer::singleShot(m_timings.heyKivi.ready, m_readiness.get(), [this] { fail(Failure::TooSlow); });
     m_account.get(u"ready"_s, m_readiness.get(),
                   [this](bool ok, int status, const QJsonObject &json, const auto &) {
                       m_readiness.reset(); // ends the ready deadline
@@ -74,7 +74,7 @@ void Exchange::readScreen() {
         post();
         return;
     }
-    m_desktop.screenContext(m_target.window, Kivi::kTimings.desktop.screenContext, this,
+    m_desktop.screenContext(m_target.window, m_timings.desktop.screenContext, this,
                             [this](const Kivi::ScreenContext &context) {
                                 const ScreenProjection projection =
                                     projectScreen(m_target.screen.value(u"focused_field"_s).toObject(),
@@ -139,13 +139,13 @@ void Exchange::finish(Answered answered) {
     done(std::move(answered));
 }
 
-TextEditCall::TextEditCall(AccountPort &account, const Waits &waits, QObject *parent)
-    : QObject(parent), m_account(account), m_waits(waits) {}
+TextEditCall::TextEditCall(AccountPort &account, const Kivi::Timings &timings, QObject *parent)
+    : QObject(parent), m_account(account), m_timings(timings) {}
 
 void TextEditCall::send(const QString &text, const QString &instruction,
                         std::function<void(std::optional<QString>)> done) {
     m_done = std::move(done);
-    QTimer::singleShot(m_waits.request, this, [this] { finish(std::nullopt); });
+    QTimer::singleShot(m_timings.heyKivi.request, this, [this] { finish(std::nullopt); });
     const QJsonObject body{{u"text"_s, text},
                            {u"mode"_s, u"text_edit"_s},
                            {u"persona_slug"_s, u"global"_s},

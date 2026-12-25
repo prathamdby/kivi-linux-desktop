@@ -4,8 +4,8 @@
 
 namespace kivi::take::heykivi {
 
-Undo::Undo(DesktopPort &desktop, const Waits &waits, QObject *parent)
-    : QObject(parent), m_desktop(desktop), m_waits(waits) {}
+Undo::Undo(DesktopPort &desktop, const Kivi::Timings &timings, QObject *parent)
+    : QObject(parent), m_desktop(desktop), m_timings(timings) {}
 
 std::optional<QString> Undo::original() const {
     if (!m_change)
@@ -93,8 +93,9 @@ void Undo::putBack() {
                               finish(UndoOffer::LeftAlone, notConfirmed());
                               return;
                           }
+                          const auto &delays = m_timings.heyKivi.undoReadBack;
                           readBack(
-                              m_desktop, m_waits.readBackUndo, *m_change->window,
+                              m_desktop, {std::begin(delays), std::end(delays)}, *m_change->window,
                               [before = m_change->before, id = m_change->fieldId](const FieldState &field) {
                                   return field.id == id && field.value == before;
                               },

@@ -15,9 +15,9 @@ constexpr int kSelectionLimit = 20000;
 
 } // namespace
 
-TargetSearch::TargetSearch(DesktopPort &desktop, Recent &recent, const Waits &waits, SearchOptions options,
+TargetSearch::TargetSearch(DesktopPort &desktop, Recent &recent, const Kivi::Timings &timings, SearchOptions options,
                            QObject *parent)
-    : QObject(parent), m_desktop(desktop), m_recent(recent), m_waits(waits), m_options(std::move(options)) {}
+    : QObject(parent), m_desktop(desktop), m_recent(recent), m_timings(timings), m_options(std::move(options)) {}
 
 void TargetSearch::run(std::function<void(Target)> done) {
     m_done = std::move(done);
@@ -45,7 +45,7 @@ void TargetSearch::inspect(const Target &target) {
             take(target, field);
             return;
         }
-        QTimer::singleShot(m_waits.editorWarmup, this, [this, target] {
+        QTimer::singleShot(m_timings.heyKivi.editorWarmUp, this, [this, target] {
             m_desktop.focusedField(target.window, this,
                                    [this, target](const FieldState &again) { take(target, again); });
         });
@@ -67,7 +67,7 @@ void TargetSearch::take(Target target, const FieldState &field) {
         target.screen = QJsonObject{{u"focused_field"_s, wire}};
     }
     if (!field.selection.isEmpty()
-        && !m_recent.spent().matches(window.id, field.id, field.selection, m_waits.selectionSpent)) {
+        && !m_recent.spent().matches(window.id, field.id, field.selection, m_timings.heyKivi.selectionSpent)) {
         takeSelection(target, field, field.selection, false);
         return;
     }

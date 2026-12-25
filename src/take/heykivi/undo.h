@@ -1,10 +1,10 @@
 #pragma once
 
 #include "core/ports.h"
+#include "core/timings.h"
 #include "take/heykivi/field.h"
 #include "take/heykivi/presentation.h"
 #include "take/heykivi/rules.h"
-#include "take/heykivi/waits.h"
 
 #include <QObject>
 
@@ -25,7 +25,7 @@ class Undo : public QObject {
     Q_OBJECT
 
 public:
-    Undo(DesktopPort &desktop, const Waits &waits, QObject *parent);
+    Undo(DesktopPort &desktop, const Kivi::Timings &timings, QObject *parent);
 
     const UndoOffer &offer() const { return m_offer; }
     bool running() const { return m_offer.state == UndoOffer::Working; }
@@ -48,7 +48,7 @@ private:
     QString notConfirmed() const;
 
     DesktopPort &m_desktop;
-    const Waits &m_waits;
+    const Kivi::Timings &m_timings;
     std::optional<Change> m_change;
     UndoOffer m_offer;
     std::unique_ptr<QObject> m_attempt;

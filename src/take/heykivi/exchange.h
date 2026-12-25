@@ -1,9 +1,9 @@
 #pragma once
 
 #include "core/ports.h"
+#include "core/timings.h"
 #include "take/heykivi/conversation.h"
 #include "take/heykivi/target.h"
-#include "take/heykivi/waits.h"
 
 #include <QObject>
 
@@ -33,7 +33,7 @@ class Exchange : public QObject {
     Q_OBJECT
 
 public:
-    Exchange(DesktopPort &desktop, AccountPort &account, const Waits &waits, const Target &target,
+    Exchange(DesktopPort &desktop, AccountPort &account, const Kivi::Timings &timings, const Target &target,
              QObject *parent);
 
     void send(const Instruction &instruction, const Conversation &from, bool screenContext,
@@ -48,7 +48,7 @@ private:
 
     DesktopPort &m_desktop;
     AccountPort &m_account;
-    const Waits &m_waits;
+    const Kivi::Timings &m_timings;
     Target m_target;
     Instruction m_instruction;
     Conversation m_from;
@@ -62,7 +62,7 @@ class TextEditCall : public QObject {
     Q_OBJECT
 
 public:
-    TextEditCall(AccountPort &account, const Waits &waits, QObject *parent);
+    TextEditCall(AccountPort &account, const Kivi::Timings &timings, QObject *parent);
 
     // `done` gets nothing when the edit did not work out.
     void send(const QString &text, const QString &instruction,
@@ -72,7 +72,7 @@ private:
     void finish(const std::optional<QString> &edited);
 
     AccountPort &m_account;
-    const Waits &m_waits;
+    const Kivi::Timings &m_timings;
     std::function<void(std::optional<QString>)> m_done;
 };
 
