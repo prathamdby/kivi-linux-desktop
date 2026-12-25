@@ -1,6 +1,5 @@
 #include "take/heykivi/controller.h"
 
-#include "take/heykivi/answer_write.h"
 #include "take/heykivi/target_search.h"
 
 #include <QPointer>
@@ -20,7 +19,8 @@ constexpr int kAnswerLimit = 20000;
 Controller::Controller(DesktopPort &desktop, AccountPort &account, const QString &storePath,
                        const QByteArray &storeKey, const Kivi::Timings &timings, QObject *parent)
     : QObject(parent), m_desktop(desktop), m_account(account), m_timings(timings), m_recent(desktop),
-      m_kept(account, storePath, storeKey), m_undo(desktop, m_timings, this) {
+      m_kept(account, storePath, storeKey), m_undo(desktop, m_timings, this),
+      m_place(desktop, m_recent, m_kept, m_view, m_undo, m_target, m_timings, this) {
     m_editHint.setSingleShot(true);
     connect(&m_editHint, &QTimer::timeout, this, [this] {
         if (m_stage == Stage::Listening)
@@ -38,6 +38,11 @@ Controller::Controller(DesktopPort &desktop, AccountPort &account, const QString
             m_boxLinger.start(m_timings.heyKivi.undoLinger);
         emit changed();
     });
+    connect(&m_place, &Placement::stageRequested, this, [this](bool writing) {
+        m_stage = writing ? Stage::Writing : Stage::Idle;
+    });
+    connect(&m_place, &Placement::hintRequested, this, [this](const QString &hint) { setHint(hint); });
+    connect(&m_place, &Placement::changed, this, &Controller::changed);
 }
 
 Controller::~Controller() = default;
@@ -157,6 +162,7 @@ void Controller::cancel() {
         emit listenDiscarded();
     m_search.reset();
     m_job.reset();
+    m_place.drop();
     m_target.held.reset();
     m_editHint.stop();
     m_stage = Stage::Idle;
@@ -183,129 +189,9 @@ void Controller::send(const Instruction &instruction) {
 void Controller::answered(Answered result) {
     m_target = std::move(result.target);
     if (result.failure)
-        fail(*result.failure);
+        m_place.fail(*result.failure);
     else
-        apply(*result.applied);
-}
-
-void Controller::fail(Failure failure) {
-    m_stage = Stage::Idle;
-    m_target.held.reset();
-    if (m_kept.openQuestion() && failure != Failure::ConversationFull) {
-        m_view.error = tr("Couldn’t send your answer. The question is still here.");
-    } else {
-        switch (failure) {
-        case Failure::Network:
-            m_view.error = tr("Connection lost. Check your internet and try again.");
-            break;
-        case Failure::Refused:
-            m_view.error = tr("Couldn’t complete that request. Try again.");
-            break;
-        case Failure::TooSlow:
-            m_view.error = tr("Kivi took too long. Try again.");
-            break;
-        case Failure::ConversationFull:
-            m_view.error = tr("This conversation is full. Start a new one.");
-            break;
-        }
-    }
-    m_view.open = true;
-    setHint({});
-    emit changed();
-}
-
-void Controller::apply(const Applied &applied) {
-    m_stage = Stage::Idle;
-    m_kept.take(applied);
-    m_view.selected = -1;
-    m_view.text.clear();
-    m_view.error.clear();
-
-    if (applied.kind == OutcomeKind::Author) {
-        if (m_target.secure) {
-            keep(applied.turnId, Keep::Password);
-            return;
-        }
-        const bool replaces = applied.placement == "replace_target"_L1;
-        if (m_target.refuseRewrite
-            && (replaces || applied.regime == "edit"_L1 || applied.requested == "replace_target"_L1)) {
-            keep(applied.turnId, *m_target.refuseRewrite);
-            return;
-        }
-        if (applied.placement == "insert_at_caret"_L1) {
-            write(applied, false);
-            return;
-        }
-        if (replaces) {
-            if (!m_target.window || !m_target.canReplace.value_or(false))
-                keep(applied.turnId, Keep::Nowhere);
-            else
-                write(applied, true);
-            return;
-        }
-    }
-    if (applied.kind != OutcomeKind::Clarify)
-        m_target.held.reset();
-    m_kept.save();
-    m_view.open = true;
-    setHint(applied.kind == OutcomeKind::Clarify ? tr("tell kivi what you mean") : tr("kept in kivi"));
-    emit changed();
-}
-
-void Controller::write(const Applied &applied, bool replacing) {
-    m_stage = Stage::Writing;
-    emit changed();
-    auto job = std::make_unique<AnswerWrite>(m_desktop, m_recent, m_timings, m_target, applied.text, this);
-    AnswerWrite *writing = job.get();
-    m_job = std::move(job);
-    const auto done = [this, turnId = applied.turnId](const Written &result) {
-        const QString turn = turnId; // the job owns this callback
-        const Written outcome = result;
-        m_job.reset();
-        written(turn, outcome);
-    };
-    if (replacing)
-        writing->replace(done);
-    else
-        writing->insert(done);
-}
-
-void Controller::written(const QString &turnId, const Written &result) {
-    if (result.kept) {
-        keep(turnId, *result.kept, result.banner);
-        return;
-    }
-    m_stage = Stage::Idle;
-    m_recent.dictations().forget(result.window->appId);
-    if (result.verified) {
-        m_kept.value().placed(turnId, u"verified"_s, {}, {});
-        if (result.change)
-            m_undo.propose(*result.change, turnId);
-    } else {
-        placed(turnId, Keep::Unconfirmed);
-        m_view.open = true;
-    }
-    m_kept.save();
-    setHint(result.verified ? tr("updated") : tr("kept in kivi"));
-    emit changed();
-}
-
-void Controller::placed(const QString &turnId, Keep keep) {
-    const QString app = m_target.window ? appName(m_target.window->appId) : QString();
-    m_kept.value().placed(turnId, keptStatus(keep), keptReason(keep), notPastedLine(keep, app));
-}
-
-void Controller::keep(const QString &turnId, Keep keep, const QString &banner) {
-    m_stage = Stage::Idle;
-    placed(turnId, keep);
-    m_target.held.reset();
-    m_kept.save();
-    const QString line = banner.isEmpty() ? keptBanner(keep) : banner;
-    if (!line.isEmpty())
-        m_view.banner = line;
-    m_view.open = true;
-    setHint(line.isEmpty() ? tr("kept in kivi") : line);
-    emit changed();
+        m_place.apply(*result.applied);
 }
 
 void Controller::undo() {

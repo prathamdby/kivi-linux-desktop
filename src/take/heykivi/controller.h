@@ -5,6 +5,7 @@
 #include "take/heykivi/box.h"
 #include "take/heykivi/exchange.h"
 #include "take/heykivi/kept_conversation.h"
+#include "take/heykivi/placement.h"
 #include "take/heykivi/recent.h"
 #include "take/heykivi/target.h"
 #include "take/heykivi/undo.h"
@@ -20,7 +21,6 @@
 
 namespace kivi::take::heykivi {
 
-struct Written;
 class TargetSearch;
 
 // One Hey Kivi exchange at a time, from the key to the answer box.
@@ -92,12 +92,6 @@ private:
 
     void send(const Instruction &instruction);
     void answered(Answered answered);
-    void fail(Failure failure);
-    void apply(const Applied &applied);
-    void write(const Applied &applied, bool replacing);
-    void written(const QString &turnId, const Written &written);
-    void keep(const QString &turnId, Keep keep, const QString &banner = QString());
-    void placed(const QString &turnId, Keep keep);
     void setHint(const QString &hint);
 
     DesktopPort &m_desktop;
@@ -110,8 +104,9 @@ private:
 
     Stage m_stage = Stage::Idle;
     Target m_target;
+    Placement m_place;
     std::unique_ptr<TargetSearch> m_search; // still looking for the target
-    std::unique_ptr<QObject> m_job;         // the request or the write in flight
+    std::unique_ptr<QObject> m_job;         // the request in flight
     std::optional<Instruction> m_waiting;   // heard before the target was found
 
     QElapsedTimer m_press;
