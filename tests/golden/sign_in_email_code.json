@@ -339,20 +339,11 @@
                     "loaded": true,
                     "loading": false,
                     "state": {
-                        "dataRetentionEnabled": true,
-                        "enforcePrivacyMode": false,
-                        "enforceZdr": false,
-                        "enforcedByOrg": false,
-                        "latestCompletedDeletion": null,
                         "orgCanEdit": true,
                         "orgId": "org-1",
                         "orgName": "Demo Team",
                         "orgPolicyKnown": true,
-                        "orgRoleKnown": true,
-                        "pendingDeletion": null,
-                        "privacyMode": false,
-                        "trainingOptOut": false,
-                        "zdrActive": false
+                        "orgRoleKnown": true
                     }
                 }
             ],

@@ -52,6 +52,7 @@ private slots:
         QVERIFY(!flag(policy, u"dataRetentionEnabled"_s));
         QVERIFY(flag(policy, u"trainingOptOut"_s));
         QVERIFY(flag(policy, u"zdrActive"_s));
+        QVERIFY(!flag(policy, u"enforcedByOrg"_s));
         QCOMPARE(policy.state().value(u"orgId"_s).toString(), u"org-1"_s);
     }
 

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "account/privacy_policy.h"
 #include "account/resource.h"
 
 class DeletionLedger;
@@ -24,20 +25,31 @@ public:
     void setOrgPolicy(std::optional<bool> enforceZdr, std::optional<bool> privacyMode, Reply reply);
 
 private:
+    enum class Saving { Nothing, Retention, OrgPolicy, Deletion };
+
     void read(const Finish &finish) override;
     void addFields(QJsonObject &event) const override;
-    void forget() override { m_state = {}; }
+    void forget() override;
 
-    bool ready(const Reply &reply) const;
-    bool stateFlag(const char *key) const { return m_state.value(QLatin1String(key)).toBool(); }
-    void adopt(const QJsonObject &remote, bool roleKnown, bool canEdit, const QString &orgName);
+    QJsonObject state() const;
+    void adopt(const QJsonObject &remote);
+    void reread(std::function<void(bool read)> done);
+    bool stillFirstReading(const Reply &reply) const;
+    // Queues a save, marked as under way while it runs.
+    void save(Saving what, Job job, Reply reply);
+    void sendOrgPolicy(std::optional<bool> enforceZdr, std::optional<bool> privacyMode, const Finish &finish);
+    void confirmOrgPolicy(const QJsonObject &saved, std::optional<bool> enforceZdr, const Finish &finish);
     void changeDeletion(bool schedule, Reply reply);
+    Outcome recordDeletion(bool schedule, const QJsonObject &response);
 
     AccountScope m_scope;
     QString m_authUrl;
     DeletionLedger &m_ledger;
     DeletionCoordinator &m_deletions;
-    QJsonObject m_state;
+    PrivacyPolicy m_policy;
+    QJsonValue m_pendingDeletion = QJsonValue::Null;
+    QJsonValue m_completedDeletion = QJsonValue::Null;
+    Saving m_saving = Saving::Nothing;
 };
 
 } // namespace kivi::account

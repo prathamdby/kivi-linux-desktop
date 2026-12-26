@@ -27,6 +27,9 @@ QJsonObject requestBody(const AccountRig &rig, const QByteArray &path, const QBy
     return {};
 }
 
+const QString kServerProblem =
+    QStringLiteral("We couldn't save this. We had a problem on our side. Try again in a moment.");
+
 QJsonObject privacyState(const AccountRig &rig) {
     return rig.topic(QStringLiteral("privacy")).value(QStringLiteral("state")).toObject();
 }
@@ -66,66 +69,6 @@ private slots:
         QVERIFY(!unmatched.known);
         QVERIFY(!unmatched.canEdit);
         QVERIFY(!Kivi::orgRoleFromOrganizations(QJsonDocument(), QStringLiteral("org-1")).known);
-        const QJsonObject noPolicyRemote{
-            {QStringLiteral("data_retention_enabled"), true},
-            {QStringLiteral("org_policy"), QJsonValue::Null},
-        };
-        const QJsonObject noPolicy = Kivi::normalizePrivacyState(noPolicyRemote, {});
-        QCOMPARE(noPolicy.value(QStringLiteral("orgPolicyKnown")).toBool(), true);
-        QCOMPARE(noPolicy.value(QStringLiteral("enforceZdr")).toBool(), false);
-
-        const QJsonObject remote{
-            {QStringLiteral("privacy_mode"), false},
-            {QStringLiteral("data_retention_enabled"), false},
-            {QStringLiteral("zdr_active"), false},
-            {QStringLiteral("enforced_by_org"), true},
-            {QStringLiteral("org_policy"), QJsonObject{
-                {QStringLiteral("org_id"), QStringLiteral("org-1")},
-                {QStringLiteral("enforce_zdr"), false},
-                {QStringLiteral("privacy_mode"), true},
-                {QStringLiteral("enforce_privacy_mode"), false},
-            }},
-            {QStringLiteral("pending_deletion"), QJsonObject{
-                {QStringLiteral("id"), QStringLiteral("del-1")},
-                {QStringLiteral("user_id"), QStringLiteral("user-1")},
-                {QStringLiteral("org_id"), QStringLiteral("org-1")},
-                {QStringLiteral("requested_at"), QStringLiteral("2026-12-24T10:00:00Z")},
-                {QStringLiteral("purge_at"), QStringLiteral("2026-12-31T10:00:00Z")},
-                {QStringLiteral("status"), QStringLiteral("pending")},
-            }},
-        };
-        const QJsonObject state = Kivi::normalizePrivacyState(remote, owner);
-        QCOMPARE(state.value(QStringLiteral("dataRetentionEnabled")).toBool(), false);
-        QCOMPARE(state.value(QStringLiteral("trainingOptOut")).toBool(), true);
-        QCOMPARE(state.value(QStringLiteral("zdrActive")).toBool(), true);
-        QCOMPARE(state.value(QStringLiteral("enforcedByOrg")).toBool(), true);
-        QCOMPARE(state.value(QStringLiteral("orgPolicyKnown")).toBool(), true);
-        QCOMPARE(state.value(QStringLiteral("orgRoleKnown")).toBool(), true);
-        QCOMPARE(state.value(QStringLiteral("orgCanEdit")).toBool(), true);
-        QCOMPARE(state.value(QStringLiteral("orgId")).toString(), QStringLiteral("org-1"));
-        QCOMPARE(state.value(QStringLiteral("pendingDeletion")).toObject().value(QStringLiteral("id")).toString(),
-                 QStringLiteral("del-1"));
-        QCOMPARE(state.value(QStringLiteral("pendingDeletion")).toObject().value(QStringLiteral("purgeAt")).toString(),
-                 QStringLiteral("2026-12-31T10:00:00Z"));
-
-        const QJsonObject updated = Kivi::applyOrgPolicyUpdate(
-            state, QJsonObject{{QStringLiteral("org_id"), QStringLiteral("org-1")},
-                               {QStringLiteral("enforce_zdr"), true},
-                               {QStringLiteral("privacy_mode"), false},
-                               {QStringLiteral("enforce_privacy_mode"), true}});
-        QCOMPARE(updated.value(QStringLiteral("enforceZdr")).toBool(), true);
-        QCOMPARE(updated.value(QStringLiteral("trainingOptOut")).toBool(), false);
-        QCOMPARE(updated.value(QStringLiteral("zdrActive")).toBool(), true);
-        QCOMPARE(updated.value(QStringLiteral("orgPolicyKnown")).toBool(), true);
-        QJsonObject retentionOn = state;
-        retentionOn.insert(QStringLiteral("dataRetentionEnabled"), true);
-        retentionOn.insert(QStringLiteral("zdrActive"), false);
-        const QJsonObject retentionForced = Kivi::applyOrgPolicyUpdate(
-            retentionOn, QJsonObject{{QStringLiteral("org_id"), QStringLiteral("org-1")},
-                                     {QStringLiteral("enforce_zdr"), true}});
-        QCOMPARE(retentionForced.value(QStringLiteral("dataRetentionEnabled")).toBool(), false);
-        QCOMPARE(retentionForced.value(QStringLiteral("zdrActive")).toBool(), true);
-
         const QJsonObject deletion = Kivi::normalizeDeletionRequest(
             QJsonObject{{QStringLiteral("id"), QStringLiteral("del-2")},
                         {QStringLiteral("user_id"), QStringLiteral("u")},
@@ -310,21 +253,20 @@ private slots:
         const auto mismatch = rig.call(QStringLiteral("privacy_schedule_deletion"));
         QTRY_COMPARE(mismatch->count, 1);
         QVERIFY(!mismatch->ok);
-        QCOMPARE(mismatch->error.english(), QStringLiteral("Kivi did not confirm the deletion request."));
+        QCOMPARE(mismatch->error.english(), kServerProblem);
         QVERIFY(privacyState(rig).value(QStringLiteral("pendingDeletion")).isNull());
 
         body = compactJson({{"id", "del-9"}, {"user_id", "user-1"}, {"status", "pending"}, {"purge_at", "tomorrow"}});
         const auto badTime = rig.call(QStringLiteral("privacy_schedule_deletion"));
         QTRY_COMPARE(badTime->count, 1);
         QVERIFY(!badTime->ok);
-        QCOMPARE(badTime->error.english(),
-                 QStringLiteral("Kivi did not confirm when the deletion will run."));
+        QCOMPARE(badTime->error.english(), kServerProblem);
 
         body = compactJson({{"id", "del-9"}, {"status", "cancelled"}, {"purge_at", "2100-01-01T00:00:00Z"}});
         const auto wrongStatus = rig.call(QStringLiteral("privacy_schedule_deletion"));
         QTRY_COMPARE(wrongStatus->count, 1);
         QVERIFY(!wrongStatus->ok);
-        QCOMPARE(wrongStatus->error.english(), QStringLiteral("Kivi did not confirm the deletion request."));
+        QCOMPARE(wrongStatus->error.english(), kServerProblem);
         {
             DeletionLedger ledger(rig.ledgerFile(), rig.wipeOwedFile());
             QVERIFY(ledger.read(QStringLiteral("user-1")).pendingId.isEmpty());
@@ -336,7 +278,18 @@ private slots:
         AccountRig rig;
         QVERIFY(rig.seedSession());
         QByteArray role = "member";
+        bool training = false;
         rig.sarvam.respond = [&](const FakeSarvam::Request &request) {
+            if (request.path == "/v1/org/privacy-policy") {
+                const QJsonObject sent = QJsonDocument::fromJson(request.body).object();
+                training = sent.value(QStringLiteral("privacy_mode")).toBool(training);
+            }
+            if (request.path == "/v1/privacy-settings" && training) {
+                return FakeSarvam::Response{
+                    200, compactJson({{"org_policy", QJsonObject{{"org_id", "org-1"},
+                                                                 {"privacy_mode", true},
+                                                                 {"enforce_privacy_mode", true}}}})};
+            }
             if (request.path == "/api/v2/me/orgs-with-workspaces") {
                 return FakeSarvam::Response{
                     200, compactJson({{"orgs", QJsonArray{QJsonObject{{"org_id", "org-1"},
@@ -382,7 +335,7 @@ private slots:
         QCOMPARE(requestBody(rig, "/v1/org/privacy-policy", "PUT"), Kivi::buildOrgPolicyRequest(false, std::nullopt));
     }
 
-    void aServerErrorIsShownAsSent() {
+    void aRefusedSaveIsUndoneAndSaysWhy() {
         AccountRig rig;
         QVERIFY(rig.seedSession());
         rig.sarvam.respond = [](const FakeSarvam::Request &request) {
@@ -395,9 +348,132 @@ private slots:
         const auto answer = rig.call(QStringLiteral("privacy_set_retention"), {{"enabled", false}});
         QTRY_COMPARE(answer->count, 1);
         QVERIFY(!answer->ok);
-        QCOMPARE(answer->error.english(), QStringLiteral("retention is locked"));
-        QCOMPARE(rig.topic(QStringLiteral("privacy")).value(QStringLiteral("error")).toString(),
-                 QStringLiteral("retention is locked"));
+        QCOMPARE(answer->error.english(), QStringLiteral("We couldn't save this. Try again."));
+        QVERIFY(privacyState(rig).value(QStringLiteral("dataRetentionEnabled")).toBool());
+        QVERIFY(!privacyState(rig).value(QStringLiteral("saving")).toBool());
+    }
+
+    void aChoiceShowsWhileItIsBeingSaved() {
+        AccountRig rig;
+        QVERIFY(rig.seedSession());
+        rig.sarvam.respond = [](const FakeSarvam::Request &request) {
+            if (request.path == "/v1/privacy-settings" && request.method == "PUT")
+                return FakeSarvam::Response{200, "{}", 0, true};
+            return fakeKivi(request);
+        };
+        QVERIFY(rig.start());
+        QTRY_VERIFY(rig.topic(QStringLiteral("privacy")).value(QStringLiteral("loaded")).toBool());
+        rig.call(QStringLiteral("privacy_set_retention"), {{"enabled", false}});
+        QVERIFY(privacyState(rig).value(QStringLiteral("saving")).toBool());
+        QVERIFY(!privacyState(rig).value(QStringLiteral("dataRetentionEnabled")).toBool());
+        QVERIFY(!privacyState(rig).value(QStringLiteral("deletionChanging")).toBool());
+    }
+
+    void aRunningDeletionChangeIsMarked() {
+        AccountRig rig;
+        QVERIFY(rig.seedSession());
+        rig.sarvam.respond = [](const FakeSarvam::Request &request) {
+            if (request.path == "/v1/privacy-settings/deletion-request")
+                return FakeSarvam::Response{200, "{}", 0, true};
+            return fakeKivi(request);
+        };
+        QVERIFY(rig.start());
+        QTRY_VERIFY(rig.topic(QStringLiteral("privacy")).value(QStringLiteral("loaded")).toBool());
+        rig.call(QStringLiteral("privacy_schedule_deletion"));
+        QVERIFY(privacyState(rig).value(QStringLiteral("deletionChanging")).toBool());
+        QVERIFY(privacyState(rig).value(QStringLiteral("saving")).toBool());
+    }
+
+    void retentionCanBeChangedAfterAReadThatFailed() {
+        AccountRig rig;
+        QVERIFY(rig.seedSession());
+        rig.sarvam.respond = [](const FakeSarvam::Request &request) {
+            if (request.path == "/v1/privacy-settings" && request.method == "GET")
+                return FakeSarvam::Response{500, "{}"};
+            return fakeKivi(request);
+        };
+        QVERIFY(rig.start());
+        QTRY_VERIFY(!rig.topic(QStringLiteral("privacy")).value(QStringLiteral("loading")).toBool());
+        const auto answer = rig.call(QStringLiteral("privacy_set_retention"), {{"enabled", false}});
+        QTRY_COMPARE(answer->count, 1);
+        QCOMPARE(countRequests(rig, "/v1/privacy-settings", "PUT"), 1);
+    }
+
+    // What the organisation-policy tests share: an owner, and a server whose
+    // policy save and later reads are answered as each test says.
+    static void ownerWith(AccountRig &rig, int saveStatus, int laterReadStatus, bool zdrAfter) {
+        auto saved = std::make_shared<bool>(false);
+        rig.sarvam.respond = [saved, saveStatus, laterReadStatus, zdrAfter](const FakeSarvam::Request &request) {
+            if (request.path == "/api/v2/me/orgs-with-workspaces") {
+                return FakeSarvam::Response{200, compactJson({{"orgs", QJsonArray{QJsonObject{{"org_id", "org-1"},
+                                                                                              {"role", "owner"}}}}})};
+            }
+            if (request.path == "/v1/org/privacy-policy") {
+                *saved = true;
+                return FakeSarvam::Response{saveStatus, compactJson({{"enforce_zdr", false}})};
+            }
+            if (request.path == "/v1/privacy-settings") {
+                if (*saved && laterReadStatus != 200)
+                    return FakeSarvam::Response{laterReadStatus, "{}"};
+                const bool zdr = *saved ? zdrAfter : true;
+                return FakeSarvam::Response{200, compactJson({{"data_retention_enabled", !zdr},
+                                                              {"org_policy", QJsonObject{{"org_id", "org-1"},
+                                                                                         {"enforce_zdr", zdr}}}})};
+            }
+            return fakeKivi(request);
+        };
+    }
+
+    void turningZdrOffReadsTheSettingsAgain() {
+        AccountRig rig;
+        QVERIFY(rig.seedSession());
+        ownerWith(rig, 200, 200, false);
+        QVERIFY(rig.start());
+        QTRY_VERIFY(privacyState(rig).value(QStringLiteral("orgCanEdit")).toBool());
+        const auto answer = rig.call(QStringLiteral("privacy_set_org_policy"), {{"enforceZdr", false}});
+        QTRY_COMPARE(answer->count, 1);
+        QVERIFY(answer->ok);
+        QVERIFY(privacyState(rig).value(QStringLiteral("retentionKnown")).toBool());
+        QVERIFY(privacyState(rig).value(QStringLiteral("dataRetentionEnabled")).toBool());
+    }
+
+    void turningZdrOffSaysWhenRetentionCannotBeRead() {
+        AccountRig rig;
+        QVERIFY(rig.seedSession());
+        ownerWith(rig, 200, 500, false);
+        QVERIFY(rig.start());
+        QTRY_VERIFY(privacyState(rig).value(QStringLiteral("orgCanEdit")).toBool());
+        const auto answer = rig.call(QStringLiteral("privacy_set_org_policy"), {{"enforceZdr", false}});
+        QTRY_COMPARE(answer->count, 1);
+        QVERIFY(!answer->ok);
+        QCOMPARE(answer->error.english(), QStringLiteral("Server retention couldn't be verified. Reopen this "
+                                                         "page before relying on this setting."));
+        QVERIFY(!privacyState(rig).value(QStringLiteral("retentionKnown")).toBool());
+    }
+
+    void anUnclearAnswerIsCheckedAgainstTheServer_data() {
+        QTest::addColumn<bool>("zdrAfter");
+        QTest::addColumn<bool>("ok");
+        QTest::newRow("applied") << false << true;
+        QTest::newRow("not applied") << true << false;
+    }
+
+    void anUnclearAnswerIsCheckedAgainstTheServer() {
+        QFETCH(bool, zdrAfter);
+        QFETCH(bool, ok);
+        AccountRig rig;
+        QVERIFY(rig.seedSession());
+        ownerWith(rig, 503, 200, zdrAfter);
+        QVERIFY(rig.start());
+        QTRY_VERIFY(privacyState(rig).value(QStringLiteral("orgCanEdit")).toBool());
+        const auto answer = rig.call(QStringLiteral("privacy_set_org_policy"), {{"enforceZdr", false}});
+        QTRY_COMPARE(answer->count, 1);
+        QCOMPARE(answer->ok, ok);
+        if (!ok) {
+            QCOMPARE(answer->error.english(), QStringLiteral("We couldn't save this. We had a problem on our "
+                                                             "side. Try again in a moment."));
+        }
+        QCOMPARE(privacyState(rig).value(QStringLiteral("enforceZdr")).toBool(), zdrAfter);
     }
 };
 

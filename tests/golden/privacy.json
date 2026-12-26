@@ -60,9 +60,15 @@
                     "loading": true
                 },
                 {
+                    "state": {
+                        "dataRetentionEnabled": false,
+                        "saving": true
+                    }
+                },
+                {
                     "loading": false,
                     "state": {
-                        "dataRetentionEnabled": false
+                        "saving": false
                     }
                 }
             ]
@@ -107,8 +113,15 @@
                     "loading": true
                 },
                 {
+                    "state": {
+                        "deletionChanging": true,
+                        "saving": true
+                    }
+                },
+                {
                     "loading": false,
                     "state": {
+                        "deletionChanging": false,
                         "pendingDeletion": {
                             "completedAt": "",
                             "id": "del-1",
@@ -118,7 +131,8 @@
                             "status": "pending",
                             "userId": "user-1",
                             "workspaceId": ""
-                        }
+                        },
+                        "saving": false
                     }
                 }
             ]
@@ -179,9 +193,17 @@
                     "loading": true
                 },
                 {
+                    "state": {
+                        "deletionChanging": true,
+                        "saving": true
+                    }
+                },
+                {
                     "loading": false,
                     "state": {
-                        "pendingDeletion": null
+                        "deletionChanging": false,
+                        "pendingDeletion": null,
+                        "saving": false
                     }
                 }
             ]
@@ -242,10 +264,31 @@
                     "loading": true
                 },
                 {
+                    "state": {
+                        "dataRetentionEnabled": true,
+                        "orgCanEdit": false,
+                        "orgPolicyKnown": false,
+                        "retentionKnown": false,
+                        "saving": true
+                    }
+                },
+                {
+                    "state": {
+                        "dataRetentionEnabled": false,
+                        "enforceZdr": true,
+                        "orgCanEdit": true,
+                        "orgPolicyKnown": true,
+                        "retentionKnown": true,
+                        "zdrActive": true
+                    }
+                },
+                {
                     "loading": false,
                     "state": {
-                        "enforceZdr": true,
-                        "zdrActive": true
+                        "dataRetentionEnabled": true,
+                        "enforceZdr": false,
+                        "saving": false,
+                        "zdrActive": false
                     }
                 }
             ]
@@ -272,6 +315,16 @@
                 },
                 "method": "PUT",
                 "path": "/v1/org/privacy-policy"
+            },
+            {
+                "headers": {
+                    "accept": "application/json",
+                    "authorization": "Bearer org-jwt",
+                    "host": "kivi.sarvam.ai",
+                    "user-agent": "Mozilla/5.0"
+                },
+                "method": "GET",
+                "path": "/v1/privacy-settings"
             }
         ],
         "step": "enforce zero retention"
@@ -287,11 +340,26 @@
                     "loading": true
                 },
                 {
-                    "loading": false,
+                    "state": {
+                        "orgCanEdit": false,
+                        "orgPolicyKnown": false,
+                        "saving": true
+                    }
+                },
+                {
                     "state": {
                         "enforcePrivacyMode": true,
-                        "enforceZdr": false,
+                        "orgCanEdit": true,
+                        "orgPolicyKnown": true,
                         "trainingOptOut": true
+                    }
+                },
+                {
+                    "loading": false,
+                    "state": {
+                        "enforcePrivacyMode": false,
+                        "saving": false,
+                        "trainingOptOut": false
                     }
                 }
             ]
@@ -320,6 +388,16 @@
                 },
                 "method": "PUT",
                 "path": "/v1/org/privacy-policy"
+            },
+            {
+                "headers": {
+                    "accept": "application/json",
+                    "authorization": "Bearer org-jwt",
+                    "host": "kivi.sarvam.ai",
+                    "user-agent": "Mozilla/5.0"
+                },
+                "method": "GET",
+                "path": "/v1/privacy-settings"
             }
         ],
         "step": "organisation privacy mode"
