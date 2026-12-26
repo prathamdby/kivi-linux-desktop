@@ -263,6 +263,33 @@ private slots:
         }
     }
 
+    void removingAWrongFormKeepsTheTypedOne() {
+        QTemporaryDir dir;
+        WindowFixture ui(dir.path());
+        ui.service.handler = [&](const QString &command, const QJsonObject &, Reply reply) {
+            if (command == QLatin1String("memory_get") || command == QLatin1String("memory_delete_alias"))
+                ui.service.publish(QStringLiteral("memory"), memoryEvent(emptyForest()));
+            return replyOk(reply);
+        };
+        QVERIFY(ui.open(stateWithSettings({})));
+        ui.window->setProperty("page", 4);
+        QTRY_VERIFY_WITH_TIMEOUT(!ui.models.dictionaryModel()->loading(), 2000);
+        auto *form = item(ui.window->contentItem(), QStringLiteral("dictionaryPage"));
+        auto *wrongForm = item(ui.window->contentItem(), QStringLiteral("dictionaryAliasField"));
+        QVERIFY(form && wrongForm);
+        const QVariantMap saved{
+            {QStringLiteral("id"), QStringLiteral("m1")},
+            {QStringLiteral("canonicalWords"), QStringLiteral("Quorvyn")},
+        };
+        QVERIFY(QMetaObject::invokeMethod(form, "beginEdit", Q_ARG(QVariant, saved)));
+        wrongForm->setProperty("text", QStringLiteral("half typed"));
+
+        QSignalSpy finished(ui.models.dictionaryModel(), &kivi::ui::DictionaryModel::requestFinished);
+        QVERIFY(QMetaObject::invokeMethod(form, "removeAlias", Q_ARG(QVariant, QStringLiteral("a1"))));
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 2000);
+        QCOMPARE(wrongForm->property("text").toString(), QStringLiteral("half typed"));
+    }
+
     void supersededSaveReplyKeepsPendingForm() {
         QTemporaryDir dir;
         WindowFixture ui(dir.path());

@@ -42,6 +42,7 @@ Item {
     property string editingId: ""
     property int pendingSave: -1
     property int pendingAlias: -1
+    property int pendingRemoval: -1
     property string formError: ""
     property var editingAliases: []
 
@@ -119,12 +120,17 @@ Item {
     }
 
     function removeAlias(aliasId) {
-        pendingAlias = dictionaryModel.removeAlias(aliasId);
+        pendingRemoval = dictionaryModel.removeAlias(aliasId);
     }
 
     Connections {
         target: dictionaryModel
         function onRequestFinished(requestId, ok) {
+            if (requestId === dictionaryPage.pendingRemoval) {
+                dictionaryPage.pendingRemoval = -1;
+                if (ok)
+                    dictionaryPage.syncAliases();
+            }
             if (requestId === dictionaryPage.pendingAlias) {
                 dictionaryPage.pendingAlias = -1;
                 if (ok) {
