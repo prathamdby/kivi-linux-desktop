@@ -386,7 +386,7 @@ Item {
                                     Material.roundedScale: theme.radius
                                     onEditingFinished: {
                                         settingsModel.setVoiceSendTrigger(text);
-                                        text = settingsModel.voiceSendTrigger;
+                                        text = Qt.binding(() => settingsModel.voiceSendTrigger);
                                     }
                                 }
                             }

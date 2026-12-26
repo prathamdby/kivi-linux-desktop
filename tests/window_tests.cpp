@@ -1077,6 +1077,23 @@ private slots:
         QCOMPARE(field->property("text").toString(), QStringLiteral("dispat"));
     }
 
+    void committedTriggerFieldFollowsTheService() {
+        QTemporaryDir dir;
+        WindowFixture ui(dir.path());
+        QVERIFY(ui.open(stateWithSettings({})));
+        ui.window->setProperty("page", 2);
+        auto *field = item(ui.window->contentItem(), "voiceSendTriggerField");
+        QVERIFY(field);
+        field->forceActiveFocus();
+        field->setProperty("text", QStringLiteral("dispatch"));
+        QTest::keyClick(ui.window, Qt::Key_Return);
+        QTRY_COMPARE(ui.service.count(QStringLiteral("settings_set")), 1);
+
+        ui.service.publish(QStringLiteral("state"),
+                           stateWithSettings({{QStringLiteral("voiceSendTrigger"), QStringLiteral("over")}}));
+        QTRY_COMPARE(field->property("text").toString(), QStringLiteral("over"));
+    }
+
     void pageChangesRefreshModels() {
         QTemporaryDir dir;
         WindowFixture ui(dir.path());
