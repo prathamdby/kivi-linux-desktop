@@ -40,7 +40,7 @@ public:
     Assistant(AssistantServices services, const QString &conversationPath, QObject *parent = nullptr);
     ~Assistant() override;
 
-    void press(bool down, qint64 at = Controller::keyTime()); // the Hey Kivi key, and when it moved
+    void press(bool down, qint64 at = monotonicMs()); // the Hey Kivi key, and when it moved
     // True when the take must not run this, because Hey Kivi has answered it.
     bool takesOver(TakeCommand command);
     void accountChanged(); // AccountPort::scope() may not be what it was

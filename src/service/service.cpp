@@ -3,6 +3,7 @@
 #include <QJsonArray>
 
 #include "core/paths.h"
+#include "take/heykivi/assistant.h"
 
 using namespace Qt::StringLiterals;
 
@@ -26,8 +27,15 @@ Service::Service(Config config, QObject *parent)
         m_config.timings, [this](CuePlayer::Cue cue) { m_cues.play(cue); },
         [this](bool dictating) { m_playback.setDictating(dictating); }});
     m_account->setTake(*m_take);
+    m_heyKivi = std::make_unique<take::heykivi::Assistant>(
+        take::heykivi::AssistantServices{
+            *m_desktop, *m_account, *m_take, m_settings, *this, m_config.timings,
+            m_config.makeSessions(m_config.endpoints, m_config.timings),
+            [this](CuePlayer::Cue cue) { m_cues.play(cue); },
+            [this](bool dictating) { m_playback.setDictating(dictating); }},
+        KiviPaths::dataDir() + u"/hey-kivi/conversation"_s);
     m_clipboardSync = std::make_unique<ClipboardSync>(*m_clipboard, m_settings, *m_account, *m_desktop, m_server);
-    m_keyboard = std::make_unique<Keyboard>(*m_desktop, *m_take, m_settings, m_server);
+    m_keyboard = std::make_unique<Keyboard>(*m_desktop, *m_take, *m_heyKivi, m_settings, m_server);
 
     m_cues.setEnabled(m_settings.current().sounds);
     m_playback.setMode(Kivi::playbackModeFromString(m_settings.current().audioWhenDictating));
@@ -35,6 +43,7 @@ Service::Service(Config config, QObject *parent)
     registerTopics();
     registerCommands();
     m_account->registerCommands(m_server);
+    m_heyKivi->registerCommands(m_server);
     publishChanges();
 }
 
@@ -45,6 +54,7 @@ Service::~Service() {
     m_account->disconnect(this);
     m_clipboardSync.reset();
     m_keyboard.reset();
+    m_heyKivi.reset();
     m_take.reset();
     m_account.reset();
     m_desktop.reset();
@@ -62,6 +72,7 @@ void Service::publishChanges() {
     connect(m_account.get(), &AccountModule::scopeChanged, this, [this] {
         applyScope();
         m_take->scopeChanged();
+        m_heyKivi->accountChanged();
         m_clipboardSync->sync();
         m_server.publish(u"history"_s);
     });
@@ -75,6 +86,7 @@ bool Service::listen() {
         return false;
     applyScope();
     m_account->start();
+    m_heyKivi->accountChanged();
     m_clipboardSync->sync();
     watchDesktop();
     m_cues.prewarm();
@@ -190,6 +202,10 @@ void Service::registerCommands() {
 
 void Service::registerTakeCommand(const QString &name, ipc::Access access, TakeCommand command) {
     m_server.on(name, access, [this, command](const QJsonObject &request, Reply reply) {
+        if (m_heyKivi->takesOver(command)) {
+            reply(true, stateJson(), {});
+            return;
+        }
         m_take->command(command, request.value(u"takeId"_s).toString(),
                         [this, reply](bool ok, const QJsonObject &, const Message &error) {
                             // The take answers what was waiting even while it is being destroyed.

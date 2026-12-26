@@ -41,10 +41,9 @@ public:
     void setScreenContext(bool on) { m_screenContext = on; }
     void setIncognito(bool on) { m_kept.setIncognito(on); }
 
-    // `at` is when the key itself moved, in milliseconds on the keyTime() clock or the caller's own.
-    static qint64 keyTime();
-    void keyDown(qint64 at = keyTime());
-    void keyUp(qint64 at = keyTime());
+    // `at` is when the key itself moved, on the monotonicMs() clock.
+    void keyDown(qint64 at = monotonicMs());
+    void keyUp(qint64 at = monotonicMs());
     void instruction(const QString &text);
     void cancel();
 

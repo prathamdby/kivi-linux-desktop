@@ -2,7 +2,6 @@
 
 #include "take/heykivi/target_search.h"
 
-#include <QElapsedTimer>
 #include <QPointer>
 
 #include <utility>
@@ -47,12 +46,6 @@ Controller::Controller(DesktopPort &desktop, AccountPort &account, const QString
 }
 
 Controller::~Controller() = default;
-
-qint64 Controller::keyTime() {
-    QElapsedTimer clock;
-    clock.start();
-    return clock.msecsSinceReference();
-}
 
 void Controller::keyDown(qint64 at) {
     if (m_stage == Stage::Writing || m_stage == Stage::Requesting || m_stage == Stage::Transcribing
@@ -318,7 +311,7 @@ void Controller::followUp() {
         const Turn *turn = m_view.text.isEmpty() ? m_view.selectedTurn(m_kept.value()) : nullptr;
         if (turn && turn->kind == OutcomeKind::Author)
             target.revisesTurnId = turn->turnId;
-        startListening(keyTime());
+        startListening(monotonicMs());
         targetResolved(std::move(target));
     }
     m_stage = Stage::Latched;

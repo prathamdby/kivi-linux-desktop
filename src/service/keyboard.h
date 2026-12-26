@@ -6,6 +6,10 @@
 
 #include <QObject>
 
+namespace kivi::take::heykivi {
+class Assistant;
+}
+
 namespace kivi::service {
 
 // The keys that work in any app: which chords the desktop is asked to bind, what
@@ -14,8 +18,8 @@ class Keyboard : public QObject {
     Q_OBJECT
 
 public:
-    Keyboard(DesktopPort &desktop, TakePort &take, const SettingsStore &settings, ipc::Server &server,
-             QObject *parent = nullptr);
+    Keyboard(DesktopPort &desktop, TakePort &take, take::heykivi::Assistant &heyKivi, const SettingsStore &settings,
+             ipc::Server &server, QObject *parent = nullptr);
 
     void start(); // binds the keys and listens to them
 
@@ -29,6 +33,7 @@ private:
 
     DesktopPort &m_desktop;
     TakePort &m_take;
+    take::heykivi::Assistant &m_heyKivi;
     const SettingsStore &m_settings;
     ipc::Server &m_server;
     QList<BoundShortcut> m_bound;

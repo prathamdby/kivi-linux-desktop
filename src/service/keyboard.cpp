@@ -1,5 +1,7 @@
 #include "service/keyboard.h"
 
+#include "take/heykivi/assistant.h"
+
 #include <QJsonArray>
 
 using namespace Qt::StringLiterals;
@@ -49,9 +51,9 @@ QJsonObject line(const BoundShortcut &shortcut) {
 
 } // namespace
 
-Keyboard::Keyboard(DesktopPort &desktop, TakePort &take, const SettingsStore &settings, ipc::Server &server,
-                   QObject *parent)
-    : QObject(parent), m_desktop(desktop), m_take(take), m_settings(settings), m_server(server) {
+Keyboard::Keyboard(DesktopPort &desktop, TakePort &take, take::heykivi::Assistant &heyKivi,
+                   const SettingsStore &settings, ipc::Server &server, QObject *parent)
+    : QObject(parent), m_desktop(desktop), m_take(take), m_heyKivi(heyKivi), m_settings(settings), m_server(server) {
     m_server.topic(u"hotkeys"_s, [this] { return topic(); });
     connect(&m_settings, &SettingsStore::changed, this, [this](const Settings &before) {
         const Settings &now = m_settings.current();
@@ -86,12 +88,16 @@ void Keyboard::bind() {
 void Keyboard::press(const HotkeyEvent &event) {
     if (event.action == HotkeyEvent::PasteLast && event.pressed)
         emit pasteLastPressed();
-    if (event.action != HotkeyEvent::Dictate && event.action != HotkeyEvent::Edit)
+    if (event.action == HotkeyEvent::Edit) {
+        // A backend that does not stamp its edges yet leaves the time at zero.
+        m_heyKivi.press(event.pressed, event.at > 0 ? event.at : monotonicMs());
         return;
-    const bool edit = event.action == HotkeyEvent::Edit;
-    const TakeCommand command = event.pressed ? (edit ? TakeCommand::EditStart : TakeCommand::Start)
-                                              : (edit ? TakeCommand::EditStop : TakeCommand::Stop);
-    m_take.command(command, {}, [](bool, const QJsonObject &, const Message &) {});
+    }
+    if (event.action != HotkeyEvent::Dictate)
+        return;
+    const TakeCommand command = event.pressed ? TakeCommand::Start : TakeCommand::Stop;
+    if (!m_heyKivi.takesOver(command))
+        m_take.command(command, {}, [](bool, const QJsonObject &, const Message &) {});
 }
 
 QJsonObject Keyboard::topic() const {

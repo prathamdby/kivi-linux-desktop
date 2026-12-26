@@ -1025,9 +1025,8 @@ private slots:
         rig.fakes.desktop->onHotkey(HotkeyEvent{HotkeyEvent::Dictate, false});
         QCOMPARE(rig.fakes.take->calls.last().command, TakeCommand::Stop);
         rig.fakes.desktop->onHotkey(HotkeyEvent{HotkeyEvent::Edit, true});
-        QCOMPARE(rig.fakes.take->calls.last().command, TakeCommand::EditStart);
         rig.fakes.desktop->onHotkey(HotkeyEvent{HotkeyEvent::Edit, false});
-        QCOMPARE(rig.fakes.take->calls.last().command, TakeCommand::EditStop);
+        QCOMPARE(rig.fakes.take->calls.size(), 2);
     }
 
     void onlyTalkAndEditKeysStartTakes() {

@@ -12,10 +12,15 @@
 #include "store/history.h"
 #include "store/retainedaudio.h"
 #include "store/settings_store.h"
+#include "take/session.h"
 
 #include <QObject>
 #include <functional>
 #include <memory>
+
+namespace kivi::take::heykivi {
+class Assistant;
+}
 
 namespace kivi::service {
 
@@ -51,6 +56,9 @@ struct Config {
     std::function<std::unique_ptr<DesktopPort>()> makeDesktop;
     std::function<std::unique_ptr<AccountModule>(const AccountParts &)> makeAccount;
     std::function<std::unique_ptr<TakePort>(const TakeParts &)> makeTake;
+    // Records what is said to Hey Kivi.
+    std::function<take::SessionFactory(const Kivi::Endpoints &, const Kivi::Timings &)> makeSessions =
+        take::dictationSessions;
 };
 
 // The background service: builds the modules, registers the commands that belong
@@ -97,6 +105,7 @@ private:
     std::unique_ptr<DesktopPort> m_desktop;
     std::unique_ptr<AccountModule> m_account;
     std::unique_ptr<TakePort> m_take;
+    std::unique_ptr<take::heykivi::Assistant> m_heyKivi;
     std::unique_ptr<ClipboardSync> m_clipboardSync;
     std::unique_ptr<Keyboard> m_keyboard;
 
