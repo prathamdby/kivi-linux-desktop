@@ -123,6 +123,8 @@ public:
     bool sessionHandleIsObjectPath = false;
     int failNotify = -1;
     int readDelayMs = 0;
+    // The portal closed its read end without taking the bytes, as a cancelled transfer does.
+    bool closeReadUnread = false;
     bool reportOwnerOnStart = false;
     QStringList offeredMimes;
     QHash<QString, QByteArray> offeredBytes;
@@ -159,6 +161,7 @@ public:
         sessionHandleIsObjectPath = false;
         failNotify = -1;
         readDelayMs = 0;
+        closeReadUnread = false;
         reportOwnerOnStart = false;
         offeredMimes.clear();
         offeredBytes.clear();
@@ -408,6 +411,19 @@ private:
         // WriteDone that races ahead of the bytes is visible.
         fcntl(fds[0], F_SETPIPE_SZ, kPipeBytes);
         const uint serial = message.arguments().value(1).toUInt();
+        if (closeReadUnread) {
+            ::close(fds[0]);
+            {
+                std::lock_guard<std::mutex> lock(transferMutex);
+                Transfer &done = transfers[serial];
+                done.eof = true;
+            }
+            QDBusMessage reply = message.createReply();
+            reply << QVariant::fromValue(QDBusUnixFileDescriptor(fds[1]));
+            ::close(fds[1]);
+            connection.send(reply);
+            return true;
+        }
         const int delay = readDelayMs;
         readers.fetch_add(1);
         std::thread([this, fd = fds[0], serial, delay] {

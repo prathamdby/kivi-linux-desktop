@@ -7,6 +7,7 @@
 #include "desktop/portal/session.h"
 #include "desktop/snapshot.h"
 
+#include <QPointer>
 #include <QDBusUnixFileDescriptor>
 
 #include <fcntl.h>
@@ -174,10 +175,13 @@ private:
         if (data) {
             const int fd = duplicate(
                 invoke(QLatin1String(kClipboard), QStringLiteral("SelectionWrite"), {session, serial}));
+            const bool text = isTextMime(mime);
+            const QPointer<PortalClipboard> self(this);
             if (fd >= 0) {
-                if (isTextMime(mime))
-                    ++m_requests;
                 sent = writeAndCloseWithin(fd, *data, Kivi::kTimings.desktop.clipboardTransfer);
+                // Only an app that got the text has pasted it.
+                if (sent && text && self)
+                    ++self->m_requests;
             }
         }
         // Locals only from here: the wait serves events, which may destroy this.

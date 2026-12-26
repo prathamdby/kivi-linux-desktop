@@ -1,6 +1,7 @@
 #include "support/portal_rig.h"
 
 #include "core/types.h"
+#include "desktop/paste.h"
 
 #include <QApplication>
 #include <QSignalSpy>
@@ -47,6 +48,7 @@ private slots:
     void forgetsSessionClosedByTheDesktop();
     void closesIdleSessionUnlessKdeOrOwningClipboard();
     void finishesClipboardTransferBeforeWriteDone();
+    void failedWriteIsNotAConfirmedPaste();
 
 private:
     bool idlePasses() {
@@ -220,7 +222,87 @@ void PortalClipboardTests::finishesClipboardTransferBeforeWriteDone() {
              "SelectionWriteDone ran before the clipboard bytes were written and the write end closed");
 }
 
+class PortalKeys : public kivi::desktop::KeySender {
+public:
+    bool ready(Message *) override { return true; }
+    bool paste(const std::optional<FocusedWindow> &, bool) override {
+        if (onPaste)
+            onPaste();
+        return true;
+    }
+    bool copy(const FocusedWindow &, bool) override { return false; }
+    bool pressReturn(const FocusedWindow &) override { return false; }
+    std::function<void()> onPaste;
+};
+
+class PortalWindows : public kivi::desktop::WindowTracker {
+public:
+    std::optional<FocusedWindow> current() override { return shown; }
+    kivi::desktop::Identity identity() const override { return kivi::desktop::Identity::Full; }
+    std::optional<FocusedWindow> shown;
+};
+
+class PortalReader : public kivi::desktop::AccessibilityReader {
+public:
+    Kivi::SensitiveFocus sensitivity(const std::optional<FocusedWindow> &, int) override {
+        return Kivi::SensitiveFocus::Clear;
+    }
+    Selection selection(const std::optional<FocusedWindow> &, int) override { return {}; }
+    Kivi::ScreenContext screenContext(const std::optional<FocusedWindow> &, int) override { return {}; }
+    FieldState focusedField(const std::optional<FocusedWindow> &, int) override { return {}; }
+    bool selectText(const std::optional<FocusedWindow> &, const QString &, int, int, int) override { return false; }
+    std::optional<FocusedWindow> activeWindow(int) override { return std::nullopt; }
+};
+
+kivi::desktop::PasteTimings quickPaste() {
+    kivi::desktop::PasteTimings timings;
+    timings.sensitiveFocus = 20;
+    timings.readersQuiet = 1;
+    timings.readersMax = 20;
+    timings.keyRelease = 20;
+    timings.shortcutHeld = 20;
+    timings.confirm = 1000;
+    timings.modifierRelease = 1;
+    timings.settle = 1;
+    return timings;
+}
+
 } // namespace
+
+void PortalClipboardTests::failedWriteIsNotAConfirmedPaste() {
+    rig.portal.closeReadUnread = true;
+    auto backends = rig.openBackends();
+    QVERIFY(backends.keys->ready(nullptr));
+    auto *clipboard = backends.clipboard.get();
+    const QString previous = u"previous"_s;
+    const QString transcript = u"transcript"_s;
+    rig.portal.offeredMimes = {u"text/plain;charset=utf-8"_s};
+    rig.portal.offeredBytes.insert(u"text/plain;charset=utf-8"_s, previous.toUtf8());
+    rig.portal.emitOwner(rig.portal.offeredMimes, false, false);
+    QTRY_VERIFY(clipboard->save().complete);
+
+    FocusedWindow shown;
+    shown.appId = u"firefox"_s;
+    shown.title = u"Chat"_s;
+    shown.id = u"0xabc"_s;
+    shown.pid = 4242;
+    PortalWindows windows;
+    windows.shown = shown;
+    PortalReader reader;
+    PortalKeys keys;
+    keys.onPaste = [this] { rig.portal.emitTransfer(u"text/plain;charset=utf-8"_s, 4); };
+    kivi::desktop::Paster paster(*clipboard, keys, windows, reader, quickPaste());
+
+    Delivery delivery;
+    delivery.text = transcript;
+    delivery.target = shown;
+    delivery.requireSameWindow = true;
+    const DeliveryResult result = paster.deliver(delivery);
+
+    QVERIFY2(!rig.portal.transfer(4).success, "portal write did not fail");
+    QCOMPARE(result.ok, false);
+    QCOMPARE(clipboard->text(), transcript);
+}
 
 int main(int argc, char **argv) {
     QTemporaryDir home;
