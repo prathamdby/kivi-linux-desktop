@@ -26,6 +26,15 @@ bool startedWith(qint64 pid, const QByteArray &argument) {
     return commandLine.open(QIODevice::ReadOnly) && commandLine.readAll().split('\0').contains(argument);
 }
 
+QByteArray variable(const QByteArray &environment, const char *name) {
+    const QByteArray key = QByteArray(name) + '=';
+    for (const QByteArray &entry : environment.split('\0')) {
+        if (entry.startsWith(key))
+            return entry.sliced(key.size());
+    }
+    return {};
+}
+
 } // namespace
 
 qint64 peerProcess(const QLocalSocket &socket) {
@@ -43,6 +52,16 @@ bool terminateKivi(qint64 pid, const QByteArray &argument) {
     if (!argument.isEmpty() && !startedWith(pid, argument))
         return false;
     return ::kill(pid_t(pid), SIGTERM) == 0;
+}
+
+bool servesAnotherDisplay(qint64 pid) {
+    const QByteArray wayland = qgetenv("WAYLAND_DISPLAY");
+    const QByteArray x11 = qgetenv("DISPLAY");
+    QFile environment(u"/proc/%1/environ"_s.arg(pid));
+    if ((wayland.isEmpty() && x11.isEmpty()) || pid <= 0 || !environment.open(QIODevice::ReadOnly))
+        return false;
+    const QByteArray theirs = environment.readAll();
+    return variable(theirs, "WAYLAND_DISPLAY") != wayland || variable(theirs, "DISPLAY") != x11;
 }
 
 } // namespace kivi::ipc

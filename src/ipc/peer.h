@@ -14,4 +14,8 @@ qint64 peerProcess(const QLocalSocket &socket);
 // with `argument` when one is given.
 bool terminateKivi(qint64 pid, const QByteArray &argument = {});
 
+// Whether `pid` serves another display than this process's: its WAYLAND_DISPLAY
+// or DISPLAY differs. False when this process has neither, or `pid` can't be read.
+bool servesAnotherDisplay(qint64 pid);
+
 } // namespace kivi::ipc

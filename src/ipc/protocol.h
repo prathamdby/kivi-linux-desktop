@@ -21,6 +21,9 @@ Message errorMessage(const QJsonObject &payload, const QString &errorKey = QStri
 // That error as the window shows it.
 QString shownError(const QJsonObject &payload);
 
+// A service that can be replaced: nothing in flight, and no emailed code waiting.
+bool serviceIsIdle(const QJsonObject &state);
+
 // What a window that is older than the service is told.
 Message updatedMessage();
 

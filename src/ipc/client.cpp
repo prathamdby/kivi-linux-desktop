@@ -12,12 +12,7 @@ using namespace Qt::StringLiterals;
 namespace kivi::ipc {
 namespace {
 
-bool idle(const QJsonObject &event) {
-    const QJsonObject state = event.value(u"state"_s).toObject();
-    return state.value(u"phase"_s).toString() == "idle"_L1
-           && !state.value(u"retrying"_s).toBool() && !state.value(u"busy"_s).toBool()
-           && !state.value(u"oauthPending"_s).toBool();
-}
+bool idle(const QJsonObject &event) { return serviceIsIdle(event.value(u"state"_s).toObject()); }
 
 // The service of an earlier release has no `shutdown`, so it gets SIGTERM.
 bool terminatePeer(const QLocalSocket &socket) { return terminateKivi(peerProcess(socket)); }
@@ -175,11 +170,12 @@ void Client::greeted(const QJsonObject &reply) {
     const auto ours = QVersionNumber::fromString(QCoreApplication::applicationVersion());
     const bool newer = known && (protocol > kProtocol || (protocol == kProtocol && theirs > ours));
     const bool older = !newer && (protocol < kProtocol || theirs < ours);
+    const bool wrongDisplay = !newer && servesAnotherDisplay(peerProcess(m_socket));
 
     const bool wasOutdated = std::exchange(m_outdated, newer);
     if (newer) {
         emit serviceIsNewer();
-    } else if (older && m_start && m_role == "window"_L1 && !m_replaced) {
+    } else if ((older || wrongDisplay) && m_start && m_role == "window"_L1 && !m_replaced) {
         m_older = known ? Older::Shutdown : Older::Signal;
         if (!m_state.isEmpty())
             emit event(u"state"_s, m_state);

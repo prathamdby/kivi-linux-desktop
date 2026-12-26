@@ -10,6 +10,12 @@ using namespace Qt::StringLiterals;
 
 namespace kivi::ipc {
 
+bool serviceIsIdle(const QJsonObject &state) {
+    return state.value(u"phase"_s).toString() == "idle"_L1 && !state.value(u"retrying"_s).toBool()
+           && !state.value(u"busy"_s).toBool() && !state.value(u"oauthPending"_s).toBool()
+           && !state.value(u"otpSent"_s).toBool();
+}
+
 namespace {
 
 QString argText(const QJsonValue &value) {

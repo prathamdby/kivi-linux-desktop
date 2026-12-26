@@ -25,7 +25,7 @@ public:
     ~Client() override;
 
     // Starts the service whenever none answers, and lets a window replace an older
-    // one that has been idle for `settleMs`.
+    // one, or one on another display, once it has been idle for `settleMs`.
     void keepServiceRunning(std::function<bool()> start, int retryMs = Kivi::kTimings.ipc.serviceRestart,
                             int settleMs = Kivi::kTimings.ipc.replaceSettle);
     void connectToService();
