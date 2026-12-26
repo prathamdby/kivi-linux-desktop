@@ -1,13 +1,11 @@
 #include "store/text_ring.h"
 
-#include "store/securestore.h"
-
 #include <QDateTime>
-#include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QSaveFile>
+
+#include <algorithm>
 
 using namespace Qt::StringLiterals;
 
@@ -29,21 +27,14 @@ bool purgeMatches(const AccountScope &scope, const DeletionPurge &purge) {
 
 } // namespace
 
-TextRing::TextRing(const QString &path) : m_path(path) {
-    load();
+TextRing::TextRing(const QString &path, const Kivi::Timings &timings, QObject *parent)
+    : QObject(parent), m_file(path, u"text-ring"_s, timings) {
+    connect(&m_file, &SealedFile::keyringOpened, this, &TextRing::retry);
+    catchUp();
 }
 
 void TextRing::setScope(const std::optional<AccountScope> &scope) {
-    if (m_scope == scope)
-        return;
     m_scope = scope;
-    m_text.clear();
-    if (!scope.has_value())
-        return;
-    for (const Entry &entry : m_entries) {
-        if (entry.scope == *scope)
-            m_text = entry.text;
-    }
 }
 
 void TextRing::setIncognito(bool incognito) {
@@ -59,72 +50,53 @@ void TextRing::remember(const QString &text, const QDateTime &at) {
         if (entry.scope == *m_scope && entry.text == kept && entry.at.toUTC() == when)
             return;
     }
-    Entry next{*m_scope, kept, when};
-    bool replaced = false;
-    for (Entry &entry : m_entries) {
-        if (!(entry.scope == *m_scope))
-            continue;
-        entry = next;
-        replaced = true;
-        break;
-    }
-    if (!replaced)
+    const Entry next{*m_scope, kept, when};
+    const auto same = [this](const Entry &entry) { return entry.scope == *m_scope; };
+    if (auto found = std::find_if(m_entries.begin(), m_entries.end(), same); found != m_entries.end())
+        *found = next;
+    else
         m_entries.append(next);
     // A failed save leaves this text in memory, so the key still pastes it.
-    m_text = kept;
+    m_behind = true;
     save();
 }
 
 QString TextRing::latest() const {
-    return m_scope.has_value() ? m_text : QString();
+    if (!m_scope)
+        return {};
+    for (const Entry &entry : m_entries) {
+        if (entry.scope == *m_scope)
+            return entry.text;
+    }
+    return {};
 }
 
 bool TextRing::purge(const DeletionPurge &purge) {
     if (!purge.beforeUtc.isValid() || purge.owner.isEmpty())
         return false;
-    QList<Entry> kept;
-    kept.reserve(m_entries.size());
-    for (const Entry &entry : m_entries) {
-        const bool named = purgeMatches(entry.scope, purge);
-        const bool old = !entry.at.isValid() || entry.at.toUTC() < purge.beforeUtc.toUTC();
-        if (named && old)
-            continue;
-        kept.append(entry);
-    }
-    if (kept.size() == m_entries.size())
-        return true;
-    const QList<Entry> previous = m_entries;
-    m_entries = kept;
-    if (!save()) {
-        m_entries = previous;
+    const auto named = [&purge](const Entry &entry) {
+        return purgeMatches(entry.scope, purge)
+               && (!entry.at.isValid() || entry.at.toUTC() < purge.beforeUtc.toUTC());
+    };
+    // Memory first, then again over whatever the file still adds to it.
+    m_behind = m_entries.removeIf(named) > 0 || m_behind;
+    if (!catchUp())
         return false;
-    }
-    if (m_scope.has_value() && purgeMatches(*m_scope, purge)) {
-        m_text.clear();
-        for (const Entry &entry : m_entries) {
-            if (entry.scope == *m_scope)
-                m_text = entry.text;
-        }
-    }
-    return true;
+    // Nothing can open it, so deleting it is all there is to delete.
+    if (m_file.state() == SealedFile::State::Lost && !m_file.remove())
+        return false;
+    m_behind = m_entries.removeIf(named) > 0 || m_behind;
+    return !m_behind || save();
 }
 
-void TextRing::load() {
-    m_entries.clear();
-    QFile file(m_path);
-    if (!file.exists() || !file.open(QIODevice::ReadOnly))
-        return;
-    QByteArray raw = file.readAll();
-    if (Kivi::SecureStore::isEncrypted(raw)) {
-        QByteArray plain;
-        if (!Kivi::SecureStore::decrypt(raw, Kivi::SecureStore::dataKey(u"text-ring"_s), &plain))
-            return;
-        raw = plain;
-    }
-    const QJsonDocument document = QJsonDocument::fromJson(raw);
-    if (!document.isArray())
-        return;
-    for (const QJsonValue &value : document.array()) {
+bool TextRing::catchUp() {
+    if (m_file.state() != SealedFile::State::Unreadable)
+        return true;
+    const SealedFile::Content content = m_file.read();
+    if (m_file.state() == SealedFile::State::Unreadable)
+        return false;
+    const QList<Entry> newer = m_entries;
+    for (const QJsonValue &value : QJsonDocument::fromJson(content.bytes).array()) {
         const QJsonObject object = value.toObject();
         Entry entry;
         entry.scope.userId = object.value(u"userId"_s).toString();
@@ -132,14 +104,16 @@ void TextRing::load() {
         entry.scope.workspaceId = object.value(u"workspaceId"_s).toString();
         entry.text = object.value(u"text"_s).toString().left(kMaxChars);
         entry.at = timeFrom(object.value(u"at"_s));
-        if (entry.scope.userId.isEmpty() || entry.text.isEmpty())
+        const auto same = [&entry](const Entry &other) { return other.scope == entry.scope; };
+        if (entry.scope.userId.isEmpty() || entry.text.isEmpty() || std::any_of(newer.begin(), newer.end(), same))
             continue;
         m_entries.append(entry);
     }
+    return true;
 }
 
 bool TextRing::save() {
-    if (m_path.isEmpty())
+    if (!catchUp())
         return false;
     QJsonArray array;
     for (const Entry &entry : m_entries) {
@@ -149,13 +123,17 @@ bool TextRing::save() {
                                  {u"text"_s, entry.text},
                                  {u"at"_s, entry.at.toUTC().toString(Qt::ISODateWithMs)}});
     }
-    const QByteArray payload = Kivi::SecureStore::encrypt(QJsonDocument(array).toJson(QJsonDocument::Compact),
-                                                          Kivi::SecureStore::dataKey(u"text-ring"_s));
-    QSaveFile output(m_path);
-    if (!output.open(QIODevice::WriteOnly))
-        return false;
-    output.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
-    return output.write(payload) == payload.size() && output.commit();
+    const bool saved = array.isEmpty() ? m_file.remove()
+                                       : m_file.write(QJsonDocument(array).toJson(QJsonDocument::Compact));
+    m_behind = !saved;
+    return saved;
+}
+
+void TextRing::retry() {
+    if (m_behind)
+        save();
+    else
+        catchUp();
 }
 
 } // namespace kivi::store

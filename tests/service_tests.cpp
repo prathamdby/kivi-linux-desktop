@@ -18,7 +18,7 @@
 #include "ipc/protocol.h"
 #include "store/history.h"
 #include "store/retainedaudio.h"
-#include "store/securestore.h"
+#include "store/sealed_file.h"
 
 #include "support/files.h"
 #include "support/service_fakes.h"
@@ -301,17 +301,8 @@ TakeRecord dictated(const QString &id, const QString &text, const QString &works
 }
 
 QJsonArray ringEntries() {
-    QFile file(KiviPaths::textRingFile());
-    if (!file.open(QIODevice::ReadOnly))
-        return {};
-    QByteArray raw = file.readAll();
-    if (Kivi::SecureStore::isEncrypted(raw)) {
-        QByteArray plain;
-        if (!Kivi::SecureStore::decrypt(raw, Kivi::SecureStore::dataKey(u"text-ring"_s), &plain))
-            return {};
-        raw = plain;
-    }
-    return QJsonDocument::fromJson(raw).array();
+    kivi::store::SealedFile file(KiviPaths::textRingFile(), u"text-ring"_s);
+    return QJsonDocument::fromJson(file.read().bytes).array();
 }
 
 } // namespace

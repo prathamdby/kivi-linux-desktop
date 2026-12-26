@@ -19,7 +19,7 @@ Service::Service(Config config, QObject *parent)
       m_recordings(std::make_unique<Kivi::RetainedAudioStore>(KiviPaths::dataDir() + u"/retained-audio"_s)),
       m_clipboard(std::make_unique<Kivi::ClipboardHistory>(KiviPaths::dataDir() + u"/clipboard-history.json"_s)) {
     m_desktop = m_config.makeDesktop();
-    m_textRing = std::make_unique<store::TextRing>(KiviPaths::textRingFile());
+    m_textRing = std::make_unique<store::TextRing>(KiviPaths::textRingFile(), m_config.timings);
     m_pasteLast = std::make_unique<PasteLast>(*m_textRing, *m_desktop, [this] { return pasteLastAllowed(); }, this);
     m_lastText = std::make_unique<LastText>(*m_textRing, *m_history);
     m_account = m_config.makeAccount(AccountParts{m_config.endpoints, m_config.timings, m_settings, *m_history,

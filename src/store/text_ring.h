@@ -1,20 +1,25 @@
 #pragma once
 
 #include "core/types.h"
+#include "store/sealed_file.h"
 
 #include <QDateTime>
 #include <QList>
+#include <QObject>
 #include <QString>
 
 namespace kivi::store {
 
 // The newest dictated text for one account. Kept even when clipboard history
 // is off. It does not paste, watch keys, or read settings.
-class TextRing {
+class TextRing : public QObject {
+    Q_OBJECT
+
 public:
     static constexpr int kMaxChars = 100000;
 
-    explicit TextRing(const QString &path);
+    explicit TextRing(const QString &path, const Kivi::Timings &timings = Kivi::kTimings,
+                      QObject *parent = nullptr);
 
     void setScope(const std::optional<AccountScope> &scope);
     void setIncognito(bool incognito);
@@ -28,7 +33,8 @@ public:
     // before incognito. Empty when signed out.
     QString latest() const;
 
-    // Drops text the purge names. A purge with no time does nothing.
+    // Drops text the purge names. A purge with no time does nothing. False
+    // while the file cannot be read or written, so the caller asks again.
     bool purge(const DeletionPurge &purge);
 
 private:
@@ -38,13 +44,17 @@ private:
         QDateTime at;
     };
 
-    void load();
+    // Takes what the file holds under what has been remembered since. False
+    // while the file cannot be read; it is then left as it is.
+    bool catchUp();
     bool save();
+    void retry();
 
-    QString m_path;
+    SealedFile m_file;
     std::optional<AccountScope> m_scope;
     bool m_incognito = false;
-    QString m_text;
+    // Memory holds something the file does not yet.
+    bool m_behind = false;
     QList<Entry> m_entries;
 };
 

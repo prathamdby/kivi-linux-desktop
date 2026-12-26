@@ -1,6 +1,10 @@
 #include "service/paste_last.h"
 #include "store/text_ring.h"
 
+#include "support/fake_keyring.h"
+#include "support/fake_secret_service.h"
+#include "support/files.h"
+
 #include <QDir>
 #include <QFile>
 #include <QPointer>
@@ -70,6 +74,11 @@ public:
     QPointer<QObject> hotkeyContext;
 };
 
+QByteArray bytesOf(const QString &path) {
+    QFile file(path);
+    return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+}
+
 AccountScope scope(const QString &user) {
     return AccountScope{user, u"org"_s, u"workspace"_s};
 }
@@ -79,7 +88,79 @@ AccountScope scope(const QString &user) {
 class PasteLastTests : public QObject {
     Q_OBJECT
 
+private:
+    QTemporaryDir m_data;
+    // The ring's key is made under the data directory.
+    support::ScopedEnv m_env{"KIVI_DATA_DIR", m_data.path().toUtf8()};
+    support::ScopedEnv m_secrets{"KIVI_DISABLE_SECRET_SERVICE", "1"};
+
 private slots:
+    void aFileThatCannotBeReadIsNotReplaced() {
+        QTemporaryDir dir;
+        const QString path = dir.filePath(u"ring"_s);
+        {
+            kivi::store::TextRing ring(path);
+            ring.setScope(scope(u"bea"_s));
+            ring.remember(u"bea text"_s);
+        }
+        const QByteArray sealed = bytesOf(path);
+        QVERIFY(!sealed.isEmpty());
+        QVERIFY(QFile::setPermissions(path, {}));
+
+        kivi::store::TextRing ring(path);
+        ring.setScope(scope(u"ada"_s));
+        ring.remember(u"ada text"_s);
+        QCOMPARE(ring.latest(), u"ada text"_s);
+        DeletionPurge purge;
+        purge.owner = u"bea"_s;
+        purge.accountWide = true;
+        purge.beforeUtc = QDateTime::currentDateTimeUtc().addSecs(5);
+        QVERIFY(!ring.purge(purge));
+
+        QVERIFY(QFile::setPermissions(path, QFileDevice::ReadOwner | QFileDevice::WriteOwner));
+        QCOMPARE(bytesOf(path), sealed);
+        ring.remember(u"ada again"_s);
+        kivi::store::TextRing both(path);
+        both.setScope(scope(u"bea"_s));
+        QCOMPARE(both.latest(), u"bea text"_s);
+        both.setScope(scope(u"ada"_s));
+        QCOMPARE(both.latest(), u"ada again"_s);
+
+        QVERIFY(ring.purge(purge));
+        kivi::store::TextRing after(path);
+        after.setScope(scope(u"bea"_s));
+        QVERIFY(after.latest().isEmpty());
+    }
+
+    void textTheKeyringKeptOffDiskIsSavedOnceItOpens() {
+        support::FakeSecretService service;
+        if (!service.join())
+            QSKIP("needs a session bus without a keyring");
+        QTemporaryDir dir;
+        support::FakeKeyring tool{dir.path()};
+        support::ScopedEnv data{"KIVI_DATA_DIR", dir.path().toUtf8()};
+        support::ScopedEnv secrets{"KIVI_DISABLE_SECRET_SERVICE", "0"};
+        support::ScopedEnv programs{"PATH", tool.path()};
+        QVERIFY(tool.install());
+        QVERIFY(tool.become("locked"));
+        Kivi::Timings soon;
+        soon.store.keyringRecheck = 50;
+        const QString path = dir.filePath(u"ring"_s);
+
+        kivi::store::TextRing ring(path, soon);
+        ring.setScope(scope(u"ada"_s));
+        ring.remember(u"ada text"_s);
+        QCOMPARE(ring.latest(), u"ada text"_s);
+        QVERIFY(!QFile::exists(path));
+
+        QVERIFY(tool.become(""));
+        service.locked = false;
+        QTRY_VERIFY(QFile::exists(path));
+        kivi::store::TextRing after(path);
+        after.setScope(scope(u"ada"_s));
+        QCOMPARE(after.latest(), u"ada text"_s);
+    }
+
     void remembersTheNewestTextForTheAccount() {
         QTemporaryDir dir;
         kivi::store::TextRing ring(dir.filePath(u"ring"_s));
