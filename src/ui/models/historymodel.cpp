@@ -7,9 +7,19 @@ namespace kivi::ui {
 
 HistoryModel::HistoryModel(kivi::ipc::Client &client, QObject *parent) : Model(client, parent) {
     connect(&client, &kivi::ipc::Client::event, this, [this](const QString &topic, const QJsonObject &payload) {
-        if (topic == QLatin1String("history"))
+        if (topic != QLatin1String("history"))
+            return;
+        if (m_query.isEmpty())
             applyItems(unwrapEvent(payload).value(QStringLiteral("items")));
+        else
+            refresh();
     });
+}
+
+void HistoryModel::signedOut() {
+    Model::signedOut();
+    if (!m_query.isEmpty())
+        refresh();
 }
 
 void HistoryModel::refresh() {

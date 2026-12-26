@@ -25,6 +25,9 @@ public:
 signals:
     void changed();
 
+protected:
+    void signedOut() override;
+
 private:
     void applyItems(const QJsonValue &items);
 

@@ -438,6 +438,46 @@ private slots:
         QTRY_COMPARE(link->error(), QStringLiteral("Another recording or retry is already running."));
     }
 
+    void historySearchStaysFilteredWhenHistoryChanges() {
+        Service service;
+        QVERIFY(service.ready);
+        kivi::ui::Models models(service.client);
+        auto *history = models.historyModel();
+        const auto row = [](const QString &id) {
+            return QJsonObject{{QStringLiteral("items"),
+                                QJsonArray{QJsonObject{{QStringLiteral("id"), id}}}}};
+        };
+        service.handler = [&](const QString &, const QJsonObject &, Reply reply) {
+            return replyOk(reply, row(QStringLiteral("match")));
+        };
+        const auto shown = [&] {
+            return history->items().isEmpty()
+                       ? QString()
+                       : history->items().first().toMap().value(QStringLiteral("id")).toString();
+        };
+        history->search(QStringLiteral("mango"));
+        QTRY_COMPARE(shown(), QStringLiteral("match"));
+
+        QSignalSpy arrived(&service.client, &kivi::ipc::Client::event);
+        QSignalSpy changed(history, &kivi::ui::HistoryModel::changed);
+        service.publish(QStringLiteral("history"), row(QStringLiteral("newest")));
+        QTRY_COMPARE(arrived.count(), 1);
+        QTRY_COMPARE(service.count(QStringLiteral("history_list")), 2);
+        QCOMPARE(service.lastParams(QStringLiteral("history_list")).value(QStringLiteral("query")).toString(),
+                 QStringLiteral("mango"));
+        QTRY_COMPARE(changed.count(), 1);
+        QCOMPARE(shown(), QStringLiteral("match"));
+
+        service.publish(QStringLiteral("state"), state(true));
+        QTRY_COMPARE(arrived.count(), 2);
+        service.handler = [&](const QString &, const QJsonObject &, Reply reply) {
+            return replyOk(reply, QJsonObject{{QStringLiteral("items"), QJsonArray{}}});
+        };
+        service.publish(QStringLiteral("history"), row(QStringLiteral("signed-out")));
+        service.publish(QStringLiteral("state"), state(false));
+        QTRY_COMPARE(shown(), QString());
+    }
+
     void shortcutsModelListAndForms() {
         Service service;
         QVERIFY(service.ready);
