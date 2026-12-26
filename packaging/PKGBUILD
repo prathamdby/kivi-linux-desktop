@@ -20,9 +20,10 @@ license=('MIT' 'OFL-1.1')
 install='kivi.install'
 depends=(
   'hicolor-icon-theme'
-  'hyprland'
   'layer-shell-qt'
   'libpulse'
+  'libxcb'
+  'libxkbcommon'
   'pipewire'
   'qt6-base'
   'qt6-declarative'
@@ -31,8 +32,11 @@ depends=(
   'qt6-svg'
   'qt6-wayland'
   'qt6-websockets'
+  'wayland'
   'wl-clipboard'
   'wtype'
+  'xcb-util-keysyms'
+  'xcb-util-wm'
   'xdg-utils'
 )
 optdepends=(
@@ -41,7 +45,7 @@ optdepends=(
   'at-spi2-core: screen and selection context from the accessibility tree'
   'glib2: gio fallback for opening the sign-in URL'
 )
-makedepends=('cmake' 'gcc' 'make')
+makedepends=('cmake' 'gcc' 'make' 'wayland-protocols' 'xorgproto')
 checkdepends=('dbus' 'openssl')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
 sha256sums=('SKIP')

@@ -1,0 +1,23 @@
+{
+    "appearance": "dark",
+    "audioWhenDictating": "lower",
+    "autoPaste": false,
+    "clipboardHistory": true,
+    "idleTimeoutSecs": 240,
+    "incognito": false,
+    "inputDevice": "demo-microphone",
+    "languageHint": "hi-IN",
+    "pillPosition": "top",
+    "pillScale": 1.6,
+    "pillVisibility": "auto",
+    "retainFailedTakeAudio": true,
+    "screenContext": true,
+    "sounds": false,
+    "stylePreset": "formal",
+    "voiceSendAllowTerminals": true,
+    "voiceSendAllowUnverifiedFocus": true,
+    "voiceSendAutoStop": false,
+    "voiceSendEnabled": true,
+    "voiceSendPressEnter": false,
+    "voiceSendTrigger": "send it"
+}

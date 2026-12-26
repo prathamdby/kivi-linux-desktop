@@ -1,0 +1,1281 @@
+[
+    {
+        "command": "status",
+        "reply": {
+            "ok": true,
+            "result": {
+                "busy": false,
+                "email": "demo@example.com",
+                "error": "",
+                "lastRaw": "",
+                "lastTakeId": "",
+                "lastTakeRetryable": false,
+                "lastTakeStatus": "",
+                "lastText": "",
+                "name": "Demo User",
+                "oauthPending": false,
+                "otpSent": false,
+                "outputWarning": "",
+                "partial": "",
+                "pendingEmail": "",
+                "phase": "idle",
+                "retrying": false,
+                "settings": {
+                    "appearance": "system",
+                    "audioWhenDictating": "keepPlaying",
+                    "autoPaste": false,
+                    "clipboardHistory": false,
+                    "idleTimeoutSecs": 180,
+                    "incognito": false,
+                    "inputDevice": "",
+                    "languageHint": "",
+                    "pillPosition": "bottom",
+                    "pillScale": 1.3,
+                    "pillVisibility": "show",
+                    "retainFailedTakeAudio": false,
+                    "screenContext": false,
+                    "sounds": false,
+                    "stylePreset": "",
+                    "voiceSendAllowTerminals": false,
+                    "voiceSendAllowUnverifiedFocus": false,
+                    "voiceSendAutoStop": true,
+                    "voiceSendEnabled": false,
+                    "voiceSendPressEnter": true,
+                    "voiceSendTrigger": "send"
+                },
+                "signedIn": true
+            }
+        },
+        "step": "status"
+    },
+    {
+        "command": "stop",
+        "reply": {
+            "ok": true,
+            "result": {
+                "busy": false,
+                "email": "demo@example.com",
+                "error": "",
+                "lastRaw": "",
+                "lastTakeId": "",
+                "lastTakeRetryable": false,
+                "lastTakeStatus": "",
+                "lastText": "",
+                "name": "Demo User",
+                "oauthPending": false,
+                "otpSent": false,
+                "outputWarning": "",
+                "partial": "",
+                "pendingEmail": "",
+                "phase": "idle",
+                "retrying": false,
+                "settings": {
+                    "appearance": "system",
+                    "audioWhenDictating": "keepPlaying",
+                    "autoPaste": false,
+                    "clipboardHistory": false,
+                    "idleTimeoutSecs": 180,
+                    "incognito": false,
+                    "inputDevice": "",
+                    "languageHint": "",
+                    "pillPosition": "bottom",
+                    "pillScale": 1.3,
+                    "pillVisibility": "show",
+                    "retainFailedTakeAudio": false,
+                    "screenContext": false,
+                    "sounds": false,
+                    "stylePreset": "",
+                    "voiceSendAllowTerminals": false,
+                    "voiceSendAllowUnverifiedFocus": false,
+                    "voiceSendAutoStop": true,
+                    "voiceSendEnabled": false,
+                    "voiceSendPressEnter": true,
+                    "voiceSendTrigger": "send"
+                },
+                "signedIn": true
+            }
+        },
+        "step": "stop"
+    },
+    {
+        "command": "cancel",
+        "reply": {
+            "ok": true,
+            "result": {
+                "busy": false,
+                "email": "demo@example.com",
+                "error": "",
+                "lastRaw": "",
+                "lastTakeId": "",
+                "lastTakeRetryable": false,
+                "lastTakeStatus": "",
+                "lastText": "",
+                "name": "Demo User",
+                "oauthPending": false,
+                "otpSent": false,
+                "outputWarning": "",
+                "partial": "",
+                "pendingEmail": "",
+                "phase": "idle",
+                "retrying": false,
+                "settings": {
+                    "appearance": "system",
+                    "audioWhenDictating": "keepPlaying",
+                    "autoPaste": false,
+                    "clipboardHistory": false,
+                    "idleTimeoutSecs": 180,
+                    "incognito": false,
+                    "inputDevice": "",
+                    "languageHint": "",
+                    "pillPosition": "bottom",
+                    "pillScale": 1.3,
+                    "pillVisibility": "show",
+                    "retainFailedTakeAudio": false,
+                    "screenContext": false,
+                    "sounds": false,
+                    "stylePreset": "",
+                    "voiceSendAllowTerminals": false,
+                    "voiceSendAllowUnverifiedFocus": false,
+                    "voiceSendAutoStop": true,
+                    "voiceSendEnabled": false,
+                    "voiceSendPressEnter": true,
+                    "voiceSendTrigger": "send"
+                },
+                "signedIn": true
+            }
+        },
+        "step": "cancel"
+    },
+    {
+        "command": "edit_stop",
+        "reply": {
+            "ok": true,
+            "result": {
+                "busy": false,
+                "email": "demo@example.com",
+                "error": "",
+                "lastRaw": "",
+                "lastTakeId": "",
+                "lastTakeRetryable": false,
+                "lastTakeStatus": "",
+                "lastText": "",
+                "name": "Demo User",
+                "oauthPending": false,
+                "otpSent": false,
+                "outputWarning": "",
+                "partial": "",
+                "pendingEmail": "",
+                "phase": "idle",
+                "retrying": false,
+                "settings": {
+                    "appearance": "system",
+                    "audioWhenDictating": "keepPlaying",
+                    "autoPaste": false,
+                    "clipboardHistory": false,
+                    "idleTimeoutSecs": 180,
+                    "incognito": false,
+                    "inputDevice": "",
+                    "languageHint": "",
+                    "pillPosition": "bottom",
+                    "pillScale": 1.3,
+                    "pillVisibility": "show",
+                    "retainFailedTakeAudio": false,
+                    "screenContext": false,
+                    "sounds": false,
+                    "stylePreset": "",
+                    "voiceSendAllowTerminals": false,
+                    "voiceSendAllowUnverifiedFocus": false,
+                    "voiceSendAutoStop": true,
+                    "voiceSendEnabled": false,
+                    "voiceSendPressEnter": true,
+                    "voiceSendTrigger": "send"
+                },
+                "signedIn": true
+            }
+        },
+        "step": "edit_stop"
+    },
+    {
+        "command": "edit_cancel",
+        "reply": {
+            "ok": true,
+            "result": {
+                "busy": false,
+                "email": "demo@example.com",
+                "error": "",
+                "lastRaw": "",
+                "lastTakeId": "",
+                "lastTakeRetryable": false,
+                "lastTakeStatus": "",
+                "lastText": "",
+                "name": "Demo User",
+                "oauthPending": false,
+                "otpSent": false,
+                "outputWarning": "",
+                "partial": "",
+                "pendingEmail": "",
+                "phase": "idle",
+                "retrying": false,
+                "settings": {
+                    "appearance": "system",
+                    "audioWhenDictating": "keepPlaying",
+                    "autoPaste": false,
+                    "clipboardHistory": false,
+                    "idleTimeoutSecs": 180,
+                    "incognito": false,
+                    "inputDevice": "",
+                    "languageHint": "",
+                    "pillPosition": "bottom",
+                    "pillScale": 1.3,
+                    "pillVisibility": "show",
+                    "retainFailedTakeAudio": false,
+                    "screenContext": false,
+                    "sounds": false,
+                    "stylePreset": "",
+                    "voiceSendAllowTerminals": false,
+                    "voiceSendAllowUnverifiedFocus": false,
+                    "voiceSendAutoStop": true,
+                    "voiceSendEnabled": false,
+                    "voiceSendPressEnter": true,
+                    "voiceSendTrigger": "send"
+                },
+                "signedIn": true
+            }
+        },
+        "step": "edit_cancel"
+    },
+    {
+        "args": {
+            "source": "general",
+            "text": "copied text"
+        },
+        "command": "clipboard_record",
+        "reply": {
+            "ok": true,
+            "result": {
+                "count": 0,
+                "enabled": false,
+                "error": "",
+                "loading": false,
+                "owner": "user-1",
+                "rows": [
+                ]
+            }
+        },
+        "step": "copy"
+    },
+    {
+        "args": {
+            "protocol": 2,
+            "role": "window",
+            "version": "9.9.9"
+        },
+        "command": "hello",
+        "reply": {
+            "ok": true,
+            "result": {
+                "protocol": 2,
+                "version": ""
+            }
+        },
+        "step": "a handshake"
+    },
+    {
+        "command": "shutdown",
+        "reply": {
+            "ok": true,
+            "result": {
+            }
+        },
+        "step": "a shutdown"
+    },
+    {
+        "command": "start",
+        "events": {
+            "state": [
+                {
+                    "state": {
+                        "phase": "connecting"
+                    }
+                },
+                {
+                    "state": {
+                        "lastTakeId": "<uuid-1>",
+                        "phase": "listening"
+                    }
+                }
+            ]
+        },
+        "reply": {
+            "ok": true,
+            "result": {
+                "busy": false,
+                "email": "demo@example.com",
+                "error": "",
+                "lastRaw": "",
+                "lastTakeId": "<uuid-1>",
+                "lastTakeRetryable": false,
+                "lastTakeStatus": "",
+                "lastText": "",
+                "name": "Demo User",
+                "oauthPending": false,
+                "otpSent": false,
+                "outputWarning": "",
+                "partial": "",
+                "pendingEmail": "",
+                "phase": "connecting",
+                "retrying": false,
+                "settings": {
+                    "appearance": "system",
+                    "audioWhenDictating": "keepPlaying",
+                    "autoPaste": false,
+                    "clipboardHistory": false,
+                    "idleTimeoutSecs": 180,
+                    "incognito": false,
+                    "inputDevice": "",
+                    "languageHint": "",
+                    "pillPosition": "bottom",
+                    "pillScale": 1.3,
+                    "pillVisibility": "show",
+                    "retainFailedTakeAudio": false,
+                    "screenContext": false,
+                    "sounds": false,
+                    "stylePreset": "",
+                    "voiceSendAllowTerminals": false,
+                    "voiceSendAllowUnverifiedFocus": false,
+                    "voiceSendAutoStop": true,
+                    "voiceSendEnabled": false,
+                    "voiceSendPressEnter": true,
+                    "voiceSendTrigger": "send"
+                },
+                "signedIn": true
+            }
+        },
+        "step": "start"
+    },
+    {
+        "step": "speak"
+    },
+    {
+        "command": "stop",
+        "events": {
+            "history": [
+                {
+                    "items": [
+                        {
+                            "app_class": "firefox",
+                            "app_name": "firefox",
+                            "canRetry": false,
+                            "created_at": "<now>",
+                            "duration_ms": "<ms>",
+                            "error": "",
+                            "formatted_text": "Hello there.",
+                            "id": "<uuid-1>",
+                            "language_hint": "",
+                            "mode": "dictate",
+                            "raw_text": "hello there.",
+                            "status": "complete",
+                            "style_preset": "formal"
+                        }
+                    ]
+                }
+            ],
+            "state": [
+                {
+                    "state": {
+                        "phase": "finishing"
+                    }
+                },
+                {
+                    "state": {
+                        "lastRaw": "hello there.",
+                        "lastTakeStatus": "complete",
+                        "lastText": "Hello there.",
+                        "phase": "idle"
+                    }
+                }
+            ],
+            "usage": [
+                {
+                    "loading": true
+                },
+                {
+                    "loading": false
+                }
+            ]
+        },
+        "files": {
+            "data/history.sqlite": {
+                "takes": [
+                    {
+                        "app_class": "firefox",
+                        "app_name": "firefox",
+                        "created_at": "<now>",
+                        "duration_ms": "<ms>",
+                        "error": "",
+                        "formatted_text": "Hello there.",
+                        "id": "<uuid-1>",
+                        "language_hint": "",
+                        "mode": "dictate",
+                        "org_id": "org-1",
+                        "owner_id": "user-1",
+                        "raw_text": "hello there.",
+                        "status": "complete",
+                        "style_preset": "formal",
+                        "workspace_id": "workspace-1"
+                    }
+                ]
+            }
+        },
+        "reply": {
+            "ok": true,
+            "result": {
+                "busy": false,
+                "email": "demo@example.com",
+                "error": "",
+                "lastRaw": "",
+                "lastTakeId": "<uuid-1>",
+                "lastTakeRetryable": false,
+                "lastTakeStatus": "",
+                "lastText": "",
+                "name": "Demo User",
+                "oauthPending": false,
+                "otpSent": false,
+                "outputWarning": "",
+                "partial": "",
+                "pendingEmail": "",
+                "phase": "finishing",
+                "retrying": false,
+                "settings": {
+                    "appearance": "system",
+                    "audioWhenDictating": "keepPlaying",
+                    "autoPaste": false,
+                    "clipboardHistory": false,
+                    "idleTimeoutSecs": 180,
+                    "incognito": false,
+                    "inputDevice": "",
+                    "languageHint": "",
+                    "pillPosition": "bottom",
+                    "pillScale": 1.3,
+                    "pillVisibility": "show",
+                    "retainFailedTakeAudio": false,
+                    "screenContext": false,
+                    "sounds": false,
+                    "stylePreset": "",
+                    "voiceSendAllowTerminals": false,
+                    "voiceSendAllowUnverifiedFocus": false,
+                    "voiceSendAutoStop": true,
+                    "voiceSendEnabled": false,
+                    "voiceSendPressEnter": true,
+                    "voiceSendTrigger": "send"
+                },
+                "signedIn": true
+            }
+        },
+        "requests": [
+            {
+                "headers": {
+                    "accept": "application/json",
+                    "authorization": "Bearer org-jwt",
+                    "host": "kivi.sarvam.ai",
+                    "user-agent": "Mozilla/5.0"
+                },
+                "method": "GET",
+                "path": "/v1/billing/entitlement"
+            },
+            {
+                "headers": {
+                    "accept": "application/json",
+                    "authorization": "Bearer org-jwt",
+                    "host": "kivi.sarvam.ai",
+                    "user-agent": "Mozilla/5.0"
+                },
+                "method": "GET",
+                "path": "/v1/usage"
+            }
+        ],
+        "step": "stop"
+    },
+    {
+        "command": "toggle",
+        "events": {
+            "state": [
+                {
+                    "state": {
+                        "lastTakeId": "",
+                        "lastTakeStatus": "",
+                        "phase": "connecting"
+                    }
+                },
+                {
+                    "state": {
+                        "lastTakeId": "<uuid-2>",
+                        "phase": "listening"
+                    }
+                }
+            ]
+        },
+        "reply": {
+            "ok": true,
+            "result": {
+                "busy": false,
+                "email": "demo@example.com",
+                "error": "",
+                "lastRaw": "hello there.",
+                "lastTakeId": "<uuid-2>",
+                "lastTakeRetryable": false,
+                "lastTakeStatus": "",
+                "lastText": "Hello there.",
+                "name": "Demo User",
+                "oauthPending": false,
+                "otpSent": false,
+                "outputWarning": "",
+                "partial": "",
+                "pendingEmail": "",
+                "phase": "connecting",
+                "retrying": false,
+                "settings": {
+                    "appearance": "system",
+                    "audioWhenDictating": "keepPlaying",
+                    "autoPaste": false,
+                    "clipboardHistory": false,
+                    "idleTimeoutSecs": 180,
+                    "incognito": false,
+                    "inputDevice": "",
+                    "languageHint": "",
+                    "pillPosition": "bottom",
+                    "pillScale": 1.3,
+                    "pillVisibility": "show",
+                    "retainFailedTakeAudio": false,
+                    "screenContext": false,
+                    "sounds": false,
+                    "stylePreset": "",
+                    "voiceSendAllowTerminals": false,
+                    "voiceSendAllowUnverifiedFocus": false,
+                    "voiceSendAutoStop": true,
+                    "voiceSendEnabled": false,
+                    "voiceSendPressEnter": true,
+                    "voiceSendTrigger": "send"
+                },
+                "signedIn": true
+            }
+        },
+        "step": "toggle on"
+    },
+    {
+        "step": "speak"
+    },
+    {
+        "command": "toggle",
+        "events": {
+            "history": [
+                {
+                    "items": [
+                        {
+                            "app_class": "firefox",
+                            "app_name": "firefox",
+                            "canRetry": false,
+                            "created_at": "<now>",
+                            "duration_ms": "<ms>",
+                            "error": "",
+                            "formatted_text": "Hello there.",
+                            "id": "<uuid-2>",
+                            "language_hint": "",
+                            "mode": "dictate",
+                            "raw_text": "hello there.",
+                            "status": "complete",
+                            "style_preset": "formal"
+                        },
+                        {
+                            "app_class": "firefox",
+                            "app_name": "firefox",
+                            "canRetry": false,
+                            "created_at": "<now>",
+                            "duration_ms": "<ms>",
+                            "error": "",
+                            "formatted_text": "Hello there.",
+                            "id": "<uuid-1>",
+                            "language_hint": "",
+                            "mode": "dictate",
+                            "raw_text": "hello there.",
+                            "status": "complete",
+                            "style_preset": "formal"
+                        }
+                    ]
+                }
+            ],
+            "state": [
+                {
+                    "state": {
+                        "phase": "finishing"
+                    }
+                },
+                {
+                    "state": {
+                        "lastTakeStatus": "complete",
+                        "phase": "idle"
+                    }
+                }
+            ],
+            "usage": [
+                {
+                    "loading": true
+                },
+                {
+                    "loading": false
+                }
+            ]
+        },
+        "files": {
+            "data/history.sqlite": {
+                "takes": [
+                    {
+                        "app_class": "firefox",
+                        "app_name": "firefox",
+                        "created_at": "<now>",
+                        "duration_ms": "<ms>",
+                        "error": "",
+                        "formatted_text": "Hello there.",
+                        "id": "<uuid-1>",
+                        "language_hint": "",
+                        "mode": "dictate",
+                        "org_id": "org-1",
+                        "owner_id": "user-1",
+                        "raw_text": "hello there.",
+                        "status": "complete",
+                        "style_preset": "formal",
+                        "workspace_id": "workspace-1"
+                    },
+                    {
+                        "app_class": "firefox",
+                        "app_name": "firefox",
+                        "created_at": "<now>",
+                        "duration_ms": "<ms>",
+                        "error": "",
+                        "formatted_text": "Hello there.",
+                        "id": "<uuid-2>",
+                        "language_hint": "",
+                        "mode": "dictate",
+                        "org_id": "org-1",
+                        "owner_id": "user-1",
+                        "raw_text": "hello there.",
+                        "status": "complete",
+                        "style_preset": "formal",
+                        "workspace_id": "workspace-1"
+                    }
+                ]
+            }
+        },
+        "reply": {
+            "ok": true,
+            "result": {
+                "busy": false,
+                "email": "demo@example.com",
+                "error": "",
+                "lastRaw": "hello there.",
+                "lastTakeId": "<uuid-2>",
+                "lastTakeRetryable": false,
+                "lastTakeStatus": "",
+                "lastText": "Hello there.",
+                "name": "Demo User",
+                "oauthPending": false,
+                "otpSent": false,
+                "outputWarning": "",
+                "partial": "",
+                "pendingEmail": "",
+                "phase": "finishing",
+                "retrying": false,
+                "settings": {
+                    "appearance": "system",
+                    "audioWhenDictating": "keepPlaying",
+                    "autoPaste": false,
+                    "clipboardHistory": false,
+                    "idleTimeoutSecs": 180,
+                    "incognito": false,
+                    "inputDevice": "",
+                    "languageHint": "",
+                    "pillPosition": "bottom",
+                    "pillScale": 1.3,
+                    "pillVisibility": "show",
+                    "retainFailedTakeAudio": false,
+                    "screenContext": false,
+                    "sounds": false,
+                    "stylePreset": "",
+                    "voiceSendAllowTerminals": false,
+                    "voiceSendAllowUnverifiedFocus": false,
+                    "voiceSendAutoStop": true,
+                    "voiceSendEnabled": false,
+                    "voiceSendPressEnter": true,
+                    "voiceSendTrigger": "send"
+                },
+                "signedIn": true
+            }
+        },
+        "requests": [
+            {
+                "headers": {
+                    "accept": "application/json",
+                    "authorization": "Bearer org-jwt",
+                    "host": "kivi.sarvam.ai",
+                    "user-agent": "Mozilla/5.0"
+                },
+                "method": "GET",
+                "path": "/v1/billing/entitlement"
+            },
+            {
+                "headers": {
+                    "accept": "application/json",
+                    "authorization": "Bearer org-jwt",
+                    "host": "kivi.sarvam.ai",
+                    "user-agent": "Mozilla/5.0"
+                },
+                "method": "GET",
+                "path": "/v1/usage"
+            }
+        ],
+        "step": "toggle off"
+    },
+    {
+        "command": "start",
+        "events": {
+            "state": [
+                {
+                    "state": {
+                        "lastTakeId": "",
+                        "lastTakeStatus": "",
+                        "phase": "connecting"
+                    }
+                },
+                {
+                    "state": {
+                        "lastTakeId": "<uuid-3>",
+                        "phase": "listening"
+                    }
+                }
+            ]
+        },
+        "reply": {
+            "ok": true,
+            "result": {
+                "busy": false,
+                "email": "demo@example.com",
+                "error": "",
+                "lastRaw": "hello there.",
+                "lastTakeId": "<uuid-3>",
+                "lastTakeRetryable": false,
+                "lastTakeStatus": "",
+                "lastText": "Hello there.",
+                "name": "Demo User",
+                "oauthPending": false,
+                "otpSent": false,
+                "outputWarning": "",
+                "partial": "",
+                "pendingEmail": "",
+                "phase": "connecting",
+                "retrying": false,
+                "settings": {
+                    "appearance": "system",
+                    "audioWhenDictating": "keepPlaying",
+                    "autoPaste": false,
+                    "clipboardHistory": false,
+                    "idleTimeoutSecs": 180,
+                    "incognito": false,
+                    "inputDevice": "",
+                    "languageHint": "",
+                    "pillPosition": "bottom",
+                    "pillScale": 1.3,
+                    "pillVisibility": "show",
+                    "retainFailedTakeAudio": false,
+                    "screenContext": false,
+                    "sounds": false,
+                    "stylePreset": "",
+                    "voiceSendAllowTerminals": false,
+                    "voiceSendAllowUnverifiedFocus": false,
+                    "voiceSendAutoStop": true,
+                    "voiceSendEnabled": false,
+                    "voiceSendPressEnter": true,
+                    "voiceSendTrigger": "send"
+                },
+                "signedIn": true
+            }
+        },
+        "step": "start to cancel"
+    },
+    {
+        "step": "speak"
+    },
+    {
+        "command": "cancel",
+        "events": {
+            "state": [
+                {
+                    "state": {
+                        "phase": "idle"
+                    }
+                }
+            ]
+        },
+        "reply": {
+            "ok": true,
+            "result": {
+                "busy": false,
+                "email": "demo@example.com",
+                "error": "",
+                "lastRaw": "hello there.",
+                "lastTakeId": "<uuid-3>",
+                "lastTakeRetryable": false,
+                "lastTakeStatus": "",
+                "lastText": "Hello there.",
+                "name": "Demo User",
+                "oauthPending": false,
+                "otpSent": false,
+                "outputWarning": "",
+                "partial": "",
+                "pendingEmail": "",
+                "phase": "idle",
+                "retrying": false,
+                "settings": {
+                    "appearance": "system",
+                    "audioWhenDictating": "keepPlaying",
+                    "autoPaste": false,
+                    "clipboardHistory": false,
+                    "idleTimeoutSecs": 180,
+                    "incognito": false,
+                    "inputDevice": "",
+                    "languageHint": "",
+                    "pillPosition": "bottom",
+                    "pillScale": 1.3,
+                    "pillVisibility": "show",
+                    "retainFailedTakeAudio": false,
+                    "screenContext": false,
+                    "sounds": false,
+                    "stylePreset": "",
+                    "voiceSendAllowTerminals": false,
+                    "voiceSendAllowUnverifiedFocus": false,
+                    "voiceSendAutoStop": true,
+                    "voiceSendEnabled": false,
+                    "voiceSendPressEnter": true,
+                    "voiceSendTrigger": "send"
+                },
+                "signedIn": true
+            }
+        },
+        "step": "cancel a take"
+    },
+    {
+        "command": "edit_start",
+        "events": {
+            "state": [
+                {
+                    "state": {
+                        "lastTakeId": "",
+                        "phase": "connecting"
+                    }
+                },
+                {
+                    "state": {
+                        "lastTakeId": "<uuid-4>",
+                        "phase": "listening"
+                    }
+                }
+            ]
+        },
+        "reply": {
+            "ok": true,
+            "result": {
+                "busy": false,
+                "email": "demo@example.com",
+                "error": "",
+                "lastRaw": "hello there.",
+                "lastTakeId": "<uuid-4>",
+                "lastTakeRetryable": false,
+                "lastTakeStatus": "",
+                "lastText": "Hello there.",
+                "name": "Demo User",
+                "oauthPending": false,
+                "otpSent": false,
+                "outputWarning": "",
+                "partial": "",
+                "pendingEmail": "",
+                "phase": "connecting",
+                "retrying": false,
+                "settings": {
+                    "appearance": "system",
+                    "audioWhenDictating": "keepPlaying",
+                    "autoPaste": false,
+                    "clipboardHistory": false,
+                    "idleTimeoutSecs": 180,
+                    "incognito": false,
+                    "inputDevice": "",
+                    "languageHint": "",
+                    "pillPosition": "bottom",
+                    "pillScale": 1.3,
+                    "pillVisibility": "show",
+                    "retainFailedTakeAudio": false,
+                    "screenContext": false,
+                    "sounds": false,
+                    "stylePreset": "",
+                    "voiceSendAllowTerminals": false,
+                    "voiceSendAllowUnverifiedFocus": false,
+                    "voiceSendAutoStop": true,
+                    "voiceSendEnabled": false,
+                    "voiceSendPressEnter": true,
+                    "voiceSendTrigger": "send"
+                },
+                "signedIn": true
+            }
+        },
+        "step": "edit start"
+    },
+    {
+        "step": "speak"
+    },
+    {
+        "command": "edit_cancel",
+        "events": {
+            "state": [
+                {
+                    "state": {
+                        "phase": "idle"
+                    }
+                }
+            ]
+        },
+        "reply": {
+            "ok": true,
+            "result": {
+                "busy": false,
+                "email": "demo@example.com",
+                "error": "",
+                "lastRaw": "hello there.",
+                "lastTakeId": "<uuid-4>",
+                "lastTakeRetryable": false,
+                "lastTakeStatus": "",
+                "lastText": "Hello there.",
+                "name": "Demo User",
+                "oauthPending": false,
+                "otpSent": false,
+                "outputWarning": "",
+                "partial": "",
+                "pendingEmail": "",
+                "phase": "idle",
+                "retrying": false,
+                "settings": {
+                    "appearance": "system",
+                    "audioWhenDictating": "keepPlaying",
+                    "autoPaste": false,
+                    "clipboardHistory": false,
+                    "idleTimeoutSecs": 180,
+                    "incognito": false,
+                    "inputDevice": "",
+                    "languageHint": "",
+                    "pillPosition": "bottom",
+                    "pillScale": 1.3,
+                    "pillVisibility": "show",
+                    "retainFailedTakeAudio": false,
+                    "screenContext": false,
+                    "sounds": false,
+                    "stylePreset": "",
+                    "voiceSendAllowTerminals": false,
+                    "voiceSendAllowUnverifiedFocus": false,
+                    "voiceSendAutoStop": true,
+                    "voiceSendEnabled": false,
+                    "voiceSendPressEnter": true,
+                    "voiceSendTrigger": "send"
+                },
+                "signedIn": true
+            }
+        },
+        "step": "edit cancel"
+    },
+    {
+        "command": "edit_toggle",
+        "events": {
+            "state": [
+                {
+                    "state": {
+                        "lastTakeId": "",
+                        "phase": "connecting"
+                    }
+                },
+                {
+                    "state": {
+                        "lastTakeId": "<uuid-5>",
+                        "phase": "listening"
+                    }
+                }
+            ]
+        },
+        "reply": {
+            "ok": true,
+            "result": {
+                "busy": false,
+                "email": "demo@example.com",
+                "error": "",
+                "lastRaw": "hello there.",
+                "lastTakeId": "<uuid-5>",
+                "lastTakeRetryable": false,
+                "lastTakeStatus": "",
+                "lastText": "Hello there.",
+                "name": "Demo User",
+                "oauthPending": false,
+                "otpSent": false,
+                "outputWarning": "",
+                "partial": "",
+                "pendingEmail": "",
+                "phase": "connecting",
+                "retrying": false,
+                "settings": {
+                    "appearance": "system",
+                    "audioWhenDictating": "keepPlaying",
+                    "autoPaste": false,
+                    "clipboardHistory": false,
+                    "idleTimeoutSecs": 180,
+                    "incognito": false,
+                    "inputDevice": "",
+                    "languageHint": "",
+                    "pillPosition": "bottom",
+                    "pillScale": 1.3,
+                    "pillVisibility": "show",
+                    "retainFailedTakeAudio": false,
+                    "screenContext": false,
+                    "sounds": false,
+                    "stylePreset": "",
+                    "voiceSendAllowTerminals": false,
+                    "voiceSendAllowUnverifiedFocus": false,
+                    "voiceSendAutoStop": true,
+                    "voiceSendEnabled": false,
+                    "voiceSendPressEnter": true,
+                    "voiceSendTrigger": "send"
+                },
+                "signedIn": true
+            }
+        },
+        "step": "edit toggle on"
+    },
+    {
+        "step": "speak"
+    },
+    {
+        "command": "edit_stop",
+        "events": {
+            "history": [
+                {
+                    "items": [
+                        {
+                            "app_class": "firefox",
+                            "app_name": "firefox",
+                            "canRetry": false,
+                            "created_at": "<now>",
+                            "duration_ms": "<ms>",
+                            "error": "",
+                            "formatted_text": "edited words",
+                            "id": "<uuid-5>",
+                            "language_hint": "",
+                            "mode": "edit",
+                            "raw_text": "Hello there.",
+                            "status": "complete",
+                            "style_preset": ""
+                        },
+                        {
+                            "app_class": "firefox",
+                            "app_name": "firefox",
+                            "canRetry": false,
+                            "created_at": "<now>",
+                            "duration_ms": "<ms>",
+                            "error": "",
+                            "formatted_text": "Hello there.",
+                            "id": "<uuid-2>",
+                            "language_hint": "",
+                            "mode": "dictate",
+                            "raw_text": "hello there.",
+                            "status": "complete",
+                            "style_preset": "formal"
+                        },
+                        {
+                            "app_class": "firefox",
+                            "app_name": "firefox",
+                            "canRetry": false,
+                            "created_at": "<now>",
+                            "duration_ms": "<ms>",
+                            "error": "",
+                            "formatted_text": "Hello there.",
+                            "id": "<uuid-1>",
+                            "language_hint": "",
+                            "mode": "dictate",
+                            "raw_text": "hello there.",
+                            "status": "complete",
+                            "style_preset": "formal"
+                        }
+                    ]
+                }
+            ],
+            "state": [
+                {
+                    "state": {
+                        "phase": "finishing"
+                    }
+                },
+                {
+                    "state": {
+                        "lastRaw": "Hello there.",
+                        "lastText": "edited words",
+                        "phase": "idle"
+                    }
+                }
+            ],
+            "usage": [
+                {
+                    "loading": true
+                },
+                {
+                    "loading": false
+                }
+            ]
+        },
+        "files": {
+            "data/history.sqlite": {
+                "takes": [
+                    {
+                        "app_class": "firefox",
+                        "app_name": "firefox",
+                        "created_at": "<now>",
+                        "duration_ms": "<ms>",
+                        "error": "",
+                        "formatted_text": "Hello there.",
+                        "id": "<uuid-1>",
+                        "language_hint": "",
+                        "mode": "dictate",
+                        "org_id": "org-1",
+                        "owner_id": "user-1",
+                        "raw_text": "hello there.",
+                        "status": "complete",
+                        "style_preset": "formal",
+                        "workspace_id": "workspace-1"
+                    },
+                    {
+                        "app_class": "firefox",
+                        "app_name": "firefox",
+                        "created_at": "<now>",
+                        "duration_ms": "<ms>",
+                        "error": "",
+                        "formatted_text": "Hello there.",
+                        "id": "<uuid-2>",
+                        "language_hint": "",
+                        "mode": "dictate",
+                        "org_id": "org-1",
+                        "owner_id": "user-1",
+                        "raw_text": "hello there.",
+                        "status": "complete",
+                        "style_preset": "formal",
+                        "workspace_id": "workspace-1"
+                    },
+                    {
+                        "app_class": "firefox",
+                        "app_name": "firefox",
+                        "created_at": "<now>",
+                        "duration_ms": "<ms>",
+                        "error": "",
+                        "formatted_text": "edited words",
+                        "id": "<uuid-5>",
+                        "language_hint": "",
+                        "mode": "edit",
+                        "org_id": "org-1",
+                        "owner_id": "user-1",
+                        "raw_text": "Hello there.",
+                        "status": "complete",
+                        "style_preset": "",
+                        "workspace_id": "workspace-1"
+                    }
+                ]
+            }
+        },
+        "reply": {
+            "ok": true,
+            "result": {
+                "busy": false,
+                "email": "demo@example.com",
+                "error": "",
+                "lastRaw": "hello there.",
+                "lastTakeId": "<uuid-5>",
+                "lastTakeRetryable": false,
+                "lastTakeStatus": "",
+                "lastText": "Hello there.",
+                "name": "Demo User",
+                "oauthPending": false,
+                "otpSent": false,
+                "outputWarning": "",
+                "partial": "",
+                "pendingEmail": "",
+                "phase": "finishing",
+                "retrying": false,
+                "settings": {
+                    "appearance": "system",
+                    "audioWhenDictating": "keepPlaying",
+                    "autoPaste": false,
+                    "clipboardHistory": false,
+                    "idleTimeoutSecs": 180,
+                    "incognito": false,
+                    "inputDevice": "",
+                    "languageHint": "",
+                    "pillPosition": "bottom",
+                    "pillScale": 1.3,
+                    "pillVisibility": "show",
+                    "retainFailedTakeAudio": false,
+                    "screenContext": false,
+                    "sounds": false,
+                    "stylePreset": "",
+                    "voiceSendAllowTerminals": false,
+                    "voiceSendAllowUnverifiedFocus": false,
+                    "voiceSendAutoStop": true,
+                    "voiceSendEnabled": false,
+                    "voiceSendPressEnter": true,
+                    "voiceSendTrigger": "send"
+                },
+                "signedIn": true
+            }
+        },
+        "requests": [
+            {
+                "body": {
+                    "app_bundle_id": "firefox",
+                    "app_name": "firefox",
+                    "edit_request_text": "Hello there.",
+                    "mode": "text_edit",
+                    "persona_slug": "global",
+                    "text": "selected words\n"
+                },
+                "headers": {
+                    "accept": "application/json",
+                    "authorization": "Bearer org-jwt",
+                    "content-type": "application/json",
+                    "host": "kivi.sarvam.ai",
+                    "user-agent": "Mozilla/5.0"
+                },
+                "method": "POST",
+                "path": "/v1/edit"
+            },
+            {
+                "headers": {
+                    "accept": "application/json",
+                    "authorization": "Bearer org-jwt",
+                    "host": "kivi.sarvam.ai",
+                    "user-agent": "Mozilla/5.0"
+                },
+                "method": "GET",
+                "path": "/v1/billing/entitlement"
+            },
+            {
+                "headers": {
+                    "accept": "application/json",
+                    "authorization": "Bearer org-jwt",
+                    "host": "kivi.sarvam.ai",
+                    "user-agent": "Mozilla/5.0"
+                },
+                "method": "GET",
+                "path": "/v1/usage"
+            }
+        ],
+        "step": "edit stop"
+    }
+]

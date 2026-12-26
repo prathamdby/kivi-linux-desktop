@@ -286,7 +286,7 @@ jobs:
       - name: Install the apps keys_tests types into
         # Arch gives sway a capability that a container can't grant, so it won't start until that's removed.
         run: |
-          pacman -S --noconfirm --needed sway xorg-xwayland foot gtk3 gtk4 python-gobject ttf-dejavu
+          pacman -S --noconfirm --needed sway grim xorg-xwayland xorg-server-xvfb openbox foot xterm xdotool wmctrl xorg-xprop gtk3 gtk4 python-gobject ttf-dejavu
           setcap -r /usr/bin/sway
 
       - name: Set up a user and a locale like a desktop's

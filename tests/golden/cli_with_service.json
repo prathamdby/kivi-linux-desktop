@@ -1,0 +1,104 @@
+[
+    {
+        "exit": 0,
+        "run": "kivi --status",
+        "stderr": "",
+        "stdout": "{\n    \"busy\": false,\n    \"email\": \"demo@example.com\",\n    \"error\": \"\",\n    \"lastRaw\": \"\",\n    \"lastTakeId\": \"\",\n    \"lastTakeRetryable\": false,\n    \"lastTakeStatus\": \"\",\n    \"lastText\": \"\",\n    \"name\": \"Demo User\",\n    \"oauthPending\": false,\n    \"otpSent\": false,\n    \"outputWarning\": \"\",\n    \"partial\": \"\",\n    \"pendingEmail\": \"\",\n    \"phase\": \"idle\",\n    \"retrying\": false,\n    \"settings\": {\n        \"appearance\": \"system\",\n        \"audioWhenDictating\": \"keepPlaying\",\n        \"autoPaste\": false,\n        \"clipboardHistory\": false,\n        \"idleTimeoutSecs\": 180,\n        \"incognito\": false,\n        \"inputDevice\": \"\",\n        \"languageHint\": \"\",\n        \"pillPosition\": \"bottom\",\n        \"pillScale\": 1.3,\n        \"pillVisibility\": \"show\",\n        \"retainFailedTakeAudio\": false,\n        \"screenContext\": false,\n        \"sounds\": false,\n        \"stylePreset\": \"\",\n        \"voiceSendAllowTerminals\": false,\n        \"voiceSendAllowUnverifiedFocus\": false,\n        \"voiceSendAutoStop\": true,\n        \"voiceSendEnabled\": false,\n        \"voiceSendPressEnter\": true,\n        \"voiceSendTrigger\": \"send\"\n    },\n    \"signedIn\": true\n}\n"
+    },
+    {
+        "exit": 0,
+        "run": "kivi --dictation start",
+        "stderr": "",
+        "stdout": ""
+    },
+    {
+        "exit": 0,
+        "run": "kivi --dictation cancel",
+        "stderr": "",
+        "stdout": ""
+    },
+    {
+        "exit": 0,
+        "run": "kivi --dictation toggle",
+        "stderr": "",
+        "stdout": ""
+    },
+    {
+        "exit": 0,
+        "run": "kivi --dictation toggle",
+        "stderr": "",
+        "stdout": ""
+    },
+    {
+        "exit": 0,
+        "run": "kivi --dictation cancel",
+        "stderr": "",
+        "stdout": ""
+    },
+    {
+        "exit": 0,
+        "run": "kivi --dictation start",
+        "stderr": "",
+        "stdout": ""
+    },
+    {
+        "exit": 0,
+        "run": "kivi --dictation stop",
+        "stderr": "",
+        "stdout": ""
+    },
+    {
+        "exit": 0,
+        "run": "kivi --dictation cancel",
+        "stderr": "",
+        "stdout": ""
+    },
+    {
+        "exit": 0,
+        "run": "kivi --edit start",
+        "stderr": "",
+        "stdout": ""
+    },
+    {
+        "exit": 0,
+        "run": "kivi --edit stop",
+        "stderr": "",
+        "stdout": ""
+    },
+    {
+        "exit": 0,
+        "run": "kivi --edit cancel",
+        "stderr": "",
+        "stdout": ""
+    },
+    {
+        "exit": 0,
+        "run": "kivi --edit",
+        "stderr": "",
+        "stdout": ""
+    },
+    {
+        "exit": 0,
+        "run": "kivi --edit cancel",
+        "stderr": "",
+        "stdout": ""
+    },
+    {
+        "exit": 0,
+        "run": "kivi --edit toggle",
+        "stderr": "",
+        "stdout": ""
+    },
+    {
+        "exit": 0,
+        "run": "kivi --edit cancel",
+        "stderr": "",
+        "stdout": ""
+    },
+    {
+        "exit": 0,
+        "run": "kivi --daemon",
+        "stderr": "",
+        "stdout": ""
+    }
+]

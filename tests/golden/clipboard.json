@@ -1,0 +1,508 @@
+[
+    {
+        "command": "clipboard_get",
+        "reply": {
+            "ok": true,
+            "result": {
+                "count": 0,
+                "enabled": false,
+                "error": "",
+                "loading": false,
+                "owner": "user-1",
+                "rows": [
+                ]
+            }
+        },
+        "step": "read while off"
+    },
+    {
+        "args": {
+            "text": "not kept"
+        },
+        "command": "clipboard_record",
+        "reply": {
+            "ok": true,
+            "result": {
+                "count": 0,
+                "enabled": false,
+                "error": "",
+                "loading": false,
+                "owner": "user-1",
+                "rows": [
+                ]
+            }
+        },
+        "step": "record while off"
+    },
+    {
+        "args": {
+            "settings": {
+                "clipboardHistory": true
+            }
+        },
+        "command": "settings_set",
+        "events": {
+            "clipboard": [
+                {
+                    "enabled": true
+                }
+            ],
+            "state": [
+                {
+                    "state": {
+                        "settings": {
+                            "appearance": "system",
+                            "audioWhenDictating": "keepPlaying",
+                            "autoPaste": true,
+                            "clipboardHistory": true,
+                            "idleTimeoutSecs": 180,
+                            "incognito": false,
+                            "inputDevice": "",
+                            "languageHint": "",
+                            "pillPosition": "bottom",
+                            "pillScale": 1.3,
+                            "pillVisibility": "show",
+                            "retainFailedTakeAudio": true,
+                            "screenContext": false,
+                            "sounds": true,
+                            "stylePreset": "",
+                            "voiceSendAllowTerminals": false,
+                            "voiceSendAllowUnverifiedFocus": false,
+                            "voiceSendAutoStop": true,
+                            "voiceSendEnabled": false,
+                            "voiceSendPressEnter": true,
+                            "voiceSendTrigger": "send"
+                        }
+                    }
+                }
+            ]
+        },
+        "files": {
+            "config/settings.json": {
+                "appearance": "system",
+                "audioWhenDictating": "keepPlaying",
+                "autoPaste": true,
+                "clipboardHistory": true,
+                "idleTimeoutSecs": 180,
+                "incognito": false,
+                "inputDevice": "",
+                "languageHint": "",
+                "pillPosition": "bottom",
+                "pillScale": 1.3,
+                "pillVisibility": "show",
+                "retainFailedTakeAudio": true,
+                "screenContext": false,
+                "sounds": true,
+                "stylePreset": "",
+                "voiceSendAllowTerminals": false,
+                "voiceSendAllowUnverifiedFocus": false,
+                "voiceSendAutoStop": true,
+                "voiceSendEnabled": false,
+                "voiceSendPressEnter": true,
+                "voiceSendTrigger": "send"
+            }
+        },
+        "reply": {
+            "ok": true,
+            "result": {
+                "busy": false,
+                "email": "demo@example.com",
+                "error": "",
+                "lastRaw": "",
+                "lastTakeId": "",
+                "lastTakeRetryable": false,
+                "lastTakeStatus": "",
+                "lastText": "",
+                "name": "Demo User",
+                "oauthPending": false,
+                "otpSent": false,
+                "outputWarning": "",
+                "partial": "",
+                "pendingEmail": "",
+                "phase": "idle",
+                "retrying": false,
+                "settings": {
+                    "appearance": "system",
+                    "audioWhenDictating": "keepPlaying",
+                    "autoPaste": true,
+                    "clipboardHistory": true,
+                    "idleTimeoutSecs": 180,
+                    "incognito": false,
+                    "inputDevice": "",
+                    "languageHint": "",
+                    "pillPosition": "bottom",
+                    "pillScale": 1.3,
+                    "pillVisibility": "show",
+                    "retainFailedTakeAudio": true,
+                    "screenContext": false,
+                    "sounds": true,
+                    "stylePreset": "",
+                    "voiceSendAllowTerminals": false,
+                    "voiceSendAllowUnverifiedFocus": false,
+                    "voiceSendAutoStop": true,
+                    "voiceSendEnabled": false,
+                    "voiceSendPressEnter": true,
+                    "voiceSendTrigger": "send"
+                },
+                "signedIn": true
+            }
+        },
+        "step": "turn history on"
+    },
+    {
+        "args": {
+            "text": "first copy"
+        },
+        "command": "clipboard_record",
+        "events": {
+            "clipboard": [
+                {
+                    "count": 1,
+                    "rows": [
+                        {
+                            "createdAt": "<now>",
+                            "id": "<uuid-1>",
+                            "source": "general",
+                            "text": "first copy"
+                        }
+                    ]
+                }
+            ]
+        },
+        "files": {
+            "data/clipboard-history.json": {
+                "encrypted": {
+                    "entries": [
+                        {
+                            "createdAt": "<now>",
+                            "id": "<uuid-1>",
+                            "source": "general",
+                            "text": "first copy"
+                        }
+                    ],
+                    "owner": "user-1",
+                    "version": 1
+                }
+            },
+            "data/keys/clipboard.key": "<key>"
+        },
+        "reply": {
+            "ok": true,
+            "result": {
+                "count": 1,
+                "enabled": true,
+                "error": "",
+                "loading": false,
+                "owner": "user-1",
+                "rows": [
+                    {
+                        "createdAt": "<now>",
+                        "id": "<uuid-1>",
+                        "source": "general",
+                        "text": "first copy"
+                    }
+                ]
+            }
+        },
+        "step": "record a copy"
+    },
+    {
+        "args": {
+            "source": "kivi",
+            "text": "dictated"
+        },
+        "command": "clipboard_record",
+        "events": {
+            "clipboard": [
+                {
+                    "count": 2,
+                    "rows": [
+                        {
+                            "createdAt": "<now>",
+                            "id": "<uuid-2>",
+                            "source": "kivi",
+                            "text": "dictated"
+                        },
+                        {
+                            "createdAt": "<now>",
+                            "id": "<uuid-1>",
+                            "source": "general",
+                            "text": "first copy"
+                        }
+                    ]
+                }
+            ]
+        },
+        "files": {
+            "data/clipboard-history.json": {
+                "encrypted": {
+                    "entries": [
+                        {
+                            "createdAt": "<now>",
+                            "id": "<uuid-2>",
+                            "source": "kivi",
+                            "text": "dictated"
+                        },
+                        {
+                            "createdAt": "<now>",
+                            "id": "<uuid-1>",
+                            "source": "general",
+                            "text": "first copy"
+                        }
+                    ],
+                    "owner": "user-1",
+                    "version": 1
+                }
+            }
+        },
+        "reply": {
+            "ok": true,
+            "result": {
+                "count": 2,
+                "enabled": true,
+                "error": "",
+                "loading": false,
+                "owner": "user-1",
+                "rows": [
+                    {
+                        "createdAt": "<now>",
+                        "id": "<uuid-2>",
+                        "source": "kivi",
+                        "text": "dictated"
+                    },
+                    {
+                        "createdAt": "<now>",
+                        "id": "<uuid-1>",
+                        "source": "general",
+                        "text": "first copy"
+                    }
+                ]
+            }
+        },
+        "step": "record a transcript"
+    },
+    {
+        "args": {
+            "source": "other",
+            "text": "x"
+        },
+        "command": "clipboard_record",
+        "reply": {
+            "error": "Unknown clipboard source.",
+            "errorArgs": [
+            ],
+            "errorSource": "Unknown clipboard source.",
+            "ok": false
+        },
+        "step": "unknown source"
+    },
+    {
+        "args": {
+            "source": "kivi"
+        },
+        "command": "clipboard_record",
+        "reply": {
+            "error": "Missing clipboard text.",
+            "errorArgs": [
+            ],
+            "errorSource": "Missing clipboard text.",
+            "ok": false
+        },
+        "step": "no text"
+    },
+    {
+        "args": {
+            "source": "general",
+            "text": "first copy"
+        },
+        "command": "clipboard_copy",
+        "events": {
+            "clipboard": [
+                {
+                    "count": 3,
+                    "rows": [
+                        {
+                            "createdAt": "<now>",
+                            "id": "<uuid-3>",
+                            "source": "general",
+                            "text": "first copy"
+                        },
+                        {
+                            "createdAt": "<now>",
+                            "id": "<uuid-2>",
+                            "source": "kivi",
+                            "text": "dictated"
+                        },
+                        {
+                            "createdAt": "<now>",
+                            "id": "<uuid-1>",
+                            "source": "general",
+                            "text": "first copy"
+                        }
+                    ]
+                }
+            ]
+        },
+        "files": {
+            "data/clipboard-history.json": {
+                "encrypted": {
+                    "entries": [
+                        {
+                            "createdAt": "<now>",
+                            "id": "<uuid-3>",
+                            "source": "general",
+                            "text": "first copy"
+                        },
+                        {
+                            "createdAt": "<now>",
+                            "id": "<uuid-2>",
+                            "source": "kivi",
+                            "text": "dictated"
+                        },
+                        {
+                            "createdAt": "<now>",
+                            "id": "<uuid-1>",
+                            "source": "general",
+                            "text": "first copy"
+                        }
+                    ],
+                    "owner": "user-1",
+                    "version": 1
+                }
+            }
+        },
+        "reply": {
+            "ok": true,
+            "result": {
+                "count": 3,
+                "enabled": true,
+                "error": "",
+                "loading": false,
+                "owner": "user-1",
+                "rows": [
+                    {
+                        "createdAt": "<now>",
+                        "id": "<uuid-3>",
+                        "source": "general",
+                        "text": "first copy"
+                    },
+                    {
+                        "createdAt": "<now>",
+                        "id": "<uuid-2>",
+                        "source": "kivi",
+                        "text": "dictated"
+                    },
+                    {
+                        "createdAt": "<now>",
+                        "id": "<uuid-1>",
+                        "source": "general",
+                        "text": "first copy"
+                    }
+                ]
+            }
+        },
+        "step": "copy"
+    },
+    {
+        "args": {
+            "text": "dictated"
+        },
+        "command": "clipboard_remove",
+        "events": {
+            "clipboard": [
+                {
+                    "count": 2,
+                    "rows": [
+                        {
+                            "createdAt": "<now>",
+                            "id": "<uuid-3>",
+                            "source": "general",
+                            "text": "first copy"
+                        },
+                        {
+                            "createdAt": "<now>",
+                            "id": "<uuid-1>",
+                            "source": "general",
+                            "text": "first copy"
+                        }
+                    ]
+                }
+            ]
+        },
+        "files": {
+            "data/clipboard-history.json": {
+                "encrypted": {
+                    "entries": [
+                        {
+                            "createdAt": "<now>",
+                            "id": "<uuid-3>",
+                            "source": "general",
+                            "text": "first copy"
+                        },
+                        {
+                            "createdAt": "<now>",
+                            "id": "<uuid-1>",
+                            "source": "general",
+                            "text": "first copy"
+                        }
+                    ],
+                    "owner": "user-1",
+                    "version": 1
+                }
+            }
+        },
+        "reply": {
+            "ok": true,
+            "result": {
+                "count": 2,
+                "enabled": true,
+                "error": "",
+                "loading": false,
+                "owner": "user-1",
+                "rows": [
+                    {
+                        "createdAt": "<now>",
+                        "id": "<uuid-3>",
+                        "source": "general",
+                        "text": "first copy"
+                    },
+                    {
+                        "createdAt": "<now>",
+                        "id": "<uuid-1>",
+                        "source": "general",
+                        "text": "first copy"
+                    }
+                ]
+            }
+        },
+        "step": "remove"
+    },
+    {
+        "command": "clipboard_clear",
+        "events": {
+            "clipboard": [
+                {
+                    "count": 0,
+                    "rows": [
+                    ]
+                }
+            ]
+        },
+        "files": {
+            "data/clipboard-history.json": "<removed>"
+        },
+        "reply": {
+            "ok": true,
+            "result": {
+                "count": 0,
+                "enabled": true,
+                "error": "",
+                "loading": false,
+                "owner": "user-1",
+                "rows": [
+                ]
+            }
+        },
+        "step": "clear"
+    }
+]

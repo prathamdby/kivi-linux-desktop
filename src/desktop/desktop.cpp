@@ -1,0 +1,772 @@
+#include "desktop/desktop.h"
+
+#include "core/timings.h"
+#include "desktop/a11y/reader.h"
+#include "desktop/input/hyprland.h"
+#include "desktop/input/wtype.h"
+#include "desktop/paste.h"
+#include "desktop/portal/remote_desktop.h"
+#include "desktop/targets.h"
+#include "desktop/wayland/connection.h"
+#include "desktop/wayland/data_control.h"
+#include "desktop/wayland/toplevel.h"
+#include "desktop/wayland/wl_clipboard.h"
+#include "desktop/window/compositors.h"
+#include "desktop/x11/clipboard.h"
+#include "desktop/x11/connection.h"
+#include "desktop/x11/keys.h"
+#include "desktop/x11/window.h"
+
+#include <QCoreApplication>
+#include <QPointer>
+#include <QSemaphore>
+#include <QThread>
+
+#include <deque>
+
+namespace kivi::desktop {
+
+namespace {
+
+constexpr char kJobWindow[] = "focused window";
+constexpr char kJobPasting[] = "pasting";
+constexpr char kJobClipboard[] = "clipboard";
+constexpr char kJobShortcuts[] = "shortcuts";
+constexpr char kJobScreen[] = "screen reading";
+// Copies longer than this are not text someone would look for in history.
+constexpr qsizetype kMaxHistoryBytes = 200000;
+
+Message note(const char *source) {
+    Message message;
+    message.source = source;
+    return message;
+}
+
+// Lives on the calling thread, where results are handed back.
+QObject *callerPoster() {
+    thread_local QObject poster;
+    return &poster;
+}
+
+// What the engine calls with a result: `done` then runs on the thread that
+// asked, unless its context has been destroyed there.
+template <typename... T>
+std::function<void(T...)> reply(QObject *context, std::function<void(T...)> done) {
+    return [guard = QPointer<QObject>(context), poster = callerPoster(), done = std::move(done)](T... value) {
+        QMetaObject::invokeMethod(
+            poster,
+            [guard, done, value...] {
+                if (guard)
+                    done(value...);
+            },
+            Qt::QueuedConnection);
+    };
+}
+
+// The same, for a result that is always delivered.
+template <typename T>
+std::function<void(T)> always(std::function<void(T)> done) {
+    return [poster = callerPoster(), done = std::move(done)](T value) {
+        QMetaObject::invokeMethod(
+            poster, [done, value] { done(value); }, Qt::QueuedConnection);
+    };
+}
+
+class IdleClipboard : public Clipboard {
+public:
+    ClipboardContent save() override { return {}; }
+    bool own(const Formats &) override { return false; }
+    bool clear() override { return false; }
+    bool owns() override { return false; }
+    bool reportsRequests() const override { return false; }
+    quint64 requests() const override { return 0; }
+    std::optional<QString> text() override { return std::nullopt; }
+    void setWatched(bool on) override {
+        if (on)
+            emit watchFailed(note(QT_TRANSLATE_NOOP("Desktop", "Kivi cannot use the clipboard on this desktop.")));
+    }
+};
+
+class IdleKeys : public KeySender {
+public:
+    bool ready(Message *why) override { return available(why); }
+    bool available(Message *why) override {
+        if (why)
+            *why = note(QT_TRANSLATE_NOOP("Desktop", "Copied. Press Ctrl+V."));
+        return false;
+    }
+    bool paste(const std::optional<FocusedWindow> &, bool) override { return false; }
+    bool copy(const FocusedWindow &, bool) override { return false; }
+    bool pressReturn(const FocusedWindow &) override { return false; }
+};
+
+class IdleWindows : public WindowTracker {
+public:
+    std::optional<FocusedWindow> current() override { return std::nullopt; }
+    Identity identity() const override { return Identity::None; }
+};
+
+class IdleReader : public AccessibilityReader {
+public:
+    Kivi::SensitiveFocus sensitivity(const std::optional<FocusedWindow> &, int) override {
+        return Kivi::SensitiveFocus::Unknown;
+    }
+    Selection selection(const std::optional<FocusedWindow> &, int) override { return {}; }
+    Kivi::ScreenContext screenContext(const std::optional<FocusedWindow> &, int) override { return {}; }
+    FieldState focusedField(const std::optional<FocusedWindow> &, int) override { return {}; }
+    bool selectText(const std::optional<FocusedWindow> &, const QString &, int, int, int) override { return false; }
+    std::optional<FocusedWindow> activeWindow(int) override { return std::nullopt; }
+};
+
+class IdleHotkeys : public Hotkeys {
+public:
+    bool held() const override { return false; }
+    DesktopStatus status() const override {
+        DesktopStatus line;
+        line.job = QLatin1String(kJobShortcuts);
+        line.detail = note(QT_TRANSLATE_NOOP(
+            "Desktop", "Kivi cannot grab shortcuts here. Bind them in the compositor so it runs kivi."));
+        return line;
+    }
+};
+
+} // namespace
+
+bool hyprlandSession(const Session &session) {
+    return !session.hyprland.isEmpty()
+           || session.desktop.contains(QLatin1String("hyprland"), Qt::CaseInsensitive);
+}
+
+bool kdeSession(const Session &session) {
+    return session.desktop.contains(QLatin1String("kde"), Qt::CaseInsensitive);
+}
+
+bool gnomeSession(const Session &session) {
+    return session.desktop.contains(QLatin1String("gnome"), Qt::CaseInsensitive);
+}
+
+Backends::Backends() = default;
+Backends::~Backends() = default;
+Backends::Backends(Backends &&) noexcept = default;
+Backends &Backends::operator=(Backends &&) noexcept = default;
+
+Choice chooseBackends(const Session &session, const Available &available) {
+    Choice choice;
+    if (!session.wayland && !session.x11) {
+        // Service tests put fake hyprctl, wtype and wl-clipboard on PATH.
+        choice.window = WindowChoice::Hyprland;
+        choice.clipboard = ClipboardChoice::WlClipboard;
+        choice.keys = KeysChoice::Wtype;
+        return choice;
+    }
+    if (session.wayland && hyprlandSession(session)) {
+        choice.window = WindowChoice::Hyprland;
+        choice.clipboard = available.dataControl ? ClipboardChoice::DataControl : ClipboardChoice::WlClipboard;
+        choice.keys = KeysChoice::Hyprland;
+        return choice;
+    }
+    if (session.wayland && !session.swaySocket.isEmpty()) {
+        choice.window = WindowChoice::Sway;
+        choice.clipboard = available.dataControl ? ClipboardChoice::DataControl : ClipboardChoice::WlClipboard;
+        choice.keys = KeysChoice::Wtype;
+        return choice;
+    }
+    if (session.wayland && kdeSession(session)) {
+        choice.window = available.kwin ? WindowChoice::KWin
+                        : available.toplevel ? WindowChoice::Toplevel
+                                             : WindowChoice::Accessibility;
+        choice.clipboard = available.dataControl ? ClipboardChoice::DataControl : ClipboardChoice::WlClipboard;
+        choice.keys = available.virtualKeyboard ? KeysChoice::Wtype : KeysChoice::Portal;
+        return choice;
+    }
+    if (session.wayland && gnomeSession(session)) {
+        choice.window = available.gnomeExtension ? WindowChoice::Gnome : WindowChoice::Accessibility;
+        choice.keys = KeysChoice::Portal;
+        // Mutter has no data-control. The portal clipboard, else XWayland.
+        choice.clipboard = available.portalClipboard ? ClipboardChoice::Portal
+                           : available.x11           ? ClipboardChoice::X11
+                                                     : ClipboardChoice::None;
+        return choice;
+    }
+    if (session.wayland) {
+        choice.window = available.toplevel ? WindowChoice::Toplevel : WindowChoice::Accessibility;
+        choice.clipboard = available.dataControl ? ClipboardChoice::DataControl : ClipboardChoice::WlClipboard;
+        choice.keys = available.virtualKeyboard ? KeysChoice::Wtype : KeysChoice::Portal;
+        return choice;
+    }
+    choice.window = WindowChoice::Ewmh;
+    choice.clipboard = ClipboardChoice::X11;
+    choice.keys = KeysChoice::XTest;
+    choice.hotkeysOnX11 = true;
+    return choice;
+}
+
+struct Desktop::Engine : QObject {
+    explicit Engine(std::function<Backends()> factory) : m_factory(std::move(factory)) {}
+
+    // One request at a time, in the order made. A request serves events while it
+    // waits for other apps, so whatever arrives meanwhile has to queue.
+    void run(std::function<void()> request) {
+        m_requests.push_back(std::move(request));
+        if (m_running)
+            return;
+        m_running = true;
+        while (!m_requests.empty()) {
+            const std::function<void()> next = std::move(m_requests.front());
+            m_requests.pop_front();
+            next();
+            // What a request met, a refused permission say, shows at once.
+            if (!m_subscribers.isEmpty())
+                publishStatus();
+        }
+        m_running = false;
+    }
+
+    // A request that only looks goes ahead of a delivery that is waiting for
+    // keys, so the next dictation can look around meanwhile.
+    void read(std::function<void()> request) {
+        m_reads.push_back(std::move(request));
+        if (m_deliveryWaiting)
+            serveReads();
+        else
+            run([this] { serveReads(); });
+    }
+
+    void serveReads() {
+        while (!m_reads.empty()) {
+            const std::function<void()> next = std::move(m_reads.front());
+            m_reads.pop_front();
+            next();
+        }
+    }
+
+    void build() {
+        Backends parts = m_factory ? m_factory() : Backends{};
+        m_wayland = std::move(parts.wayland);
+        m_x11 = std::move(parts.x11);
+        m_windows = std::move(parts.windows);
+        m_clipboard = std::move(parts.clipboard);
+        m_keys = std::move(parts.keys);
+        m_reader = std::move(parts.reader);
+        m_hotkeys = std::move(parts.hotkeys);
+        m_readerMissing = !m_reader;
+        m_clipboardMissing = !m_clipboard;
+        if (!m_windows)
+            m_windows = std::make_unique<IdleWindows>();
+        if (!m_clipboard)
+            m_clipboard = std::make_unique<IdleClipboard>();
+        if (!m_keys)
+            m_keys = std::make_unique<IdleKeys>();
+        if (!m_reader)
+            m_reader = std::make_unique<IdleReader>();
+        if (!m_hotkeys)
+            m_hotkeys = std::make_unique<IdleHotkeys>();
+
+        m_paster = std::make_unique<Paster>(*m_clipboard, *m_keys, *m_windows, *m_reader);
+        m_paster->setHotkeyHeld([this] { return m_hotkeys->held(); });
+        m_paster->setOnWaiting([this](bool waiting) {
+            m_deliveryWaiting = waiting;
+            if (waiting)
+                serveReads();
+        });
+
+        connect(m_clipboard.get(), &Clipboard::copied, this, [this] { run([this] { onCopied(); }); });
+        connect(m_clipboard.get(), &Clipboard::watchFailed, this, [this](const Message &why) { onWatchFailed(why); });
+        connect(m_hotkeys.get(), &Hotkeys::event, this, [this](const HotkeyEvent &event) {
+            for (const auto &pressed : std::as_const(m_hotkeyWatchers))
+                pressed(event);
+        });
+        connect(m_hotkeys.get(), &Hotkeys::statusChanged, this, [this] { publishStatus(); });
+        connect(m_windows.get(), &WindowTracker::changed, this, [this] { publishStatus(); });
+    }
+
+    void shutdown() {
+        m_watch = nullptr;
+        m_subscribers.clear();
+        if (m_clipboard)
+            m_clipboard->setWatched(false);
+        m_paster.reset();
+        m_hotkeys.reset();
+        m_keys.reset();
+        m_clipboard.reset();
+        m_windows.reset();
+        m_reader.reset();
+        m_x11.reset();
+        m_wayland.reset();
+    }
+
+    // Read from the caller's thread; Paster guards what it remembers.
+    bool wrote(const QString &text) const { return m_paster && m_paster->wrote(text); }
+
+    std::optional<FocusedWindow> focusedWindow() { return m_windows->current(); }
+
+    Selection selection(const std::optional<FocusedWindow> &window) {
+        const int budget = Kivi::kTimings.desktop.selectedText;
+        Selection result = m_reader->selection(window, budget);
+        if (result.sensitive
+            || m_reader->sensitivity(window, Kivi::kTimings.desktop.sensitiveFocus) == Kivi::SensitiveFocus::Sensitive
+            || m_reader->focusedField(window, Kivi::kTimings.desktop.sensitiveFocus).secure) {
+            result.sensitive = true;
+            result.text.clear();
+            return result;
+        }
+        if (!result.text.isEmpty() || !window || isTerminalApp(window->appId))
+            return result;
+        const CopyProbe probe = m_paster->copySelection(*window, false, Kivi::kTimings.desktop.copySelection);
+        if (probe.outcome == CopyProbe::Text)
+            result.text = probe.text;
+        return result;
+    }
+
+    void copyProbe(const FocusedWindow &window, const std::function<void(const CopyProbe &)> &done) {
+        const std::optional<FocusedWindow> current = m_windows->current();
+        if (!current || !isStillFocused(window, *current) || isSensitiveWindow(window) || isSensitiveWindow(*current)
+            || m_reader->sensitivity(current, Kivi::kTimings.desktop.sensitiveFocus) == Kivi::SensitiveFocus::Sensitive
+            || m_reader->focusedField(current, Kivi::kTimings.desktop.sensitiveFocus).secure) {
+            done({});
+            return;
+        }
+        m_paster->copySelection(window, true, Kivi::kTimings.desktop.copySelection, done);
+    }
+
+    void watch(bool on, std::function<void(QString, Message)> copied) {
+        m_watch = on ? std::move(copied) : nullptr;
+        m_clipboardFailure = {};
+        m_clipboard->setWatched(on);
+        publishStatus();
+    }
+
+    void onCopied() {
+        if (!m_watch)
+            return;
+        const std::optional<QString> copy = m_clipboard->text();
+        if (!copy || copy->trimmed().isEmpty() || copy->toUtf8().size() > kMaxHistoryBytes)
+            return;
+        m_watch(*copy, {});
+    }
+
+    void onWatchFailed(const Message &why) {
+        m_clipboardFailure = why;
+        if (const auto watch = std::exchange(m_watch, nullptr))
+            watch({}, why);
+        publishStatus();
+    }
+
+    void addHotkeys(std::function<void(HotkeyEvent)> pressed) { m_hotkeyWatchers.append(std::move(pressed)); }
+
+    QList<DesktopStatus> statusLines() const {
+        QList<DesktopStatus> lines;
+        lines.append(windowStatus());
+        lines.append(pastingStatus());
+        lines.append(clipboardStatus());
+        lines.append(shortcutStatus());
+        lines.append(screenStatus());
+        return lines;
+    }
+
+    void subscribe(std::function<void(QList<DesktopStatus>)> changed) {
+        m_published = statusLines();
+        changed(m_published);
+        m_subscribers.append(std::move(changed));
+    }
+
+    void publishStatus() {
+        const QList<DesktopStatus> lines = statusLines();
+        if (linesSame(lines, m_published))
+            return;
+        m_published = lines;
+        for (const auto &changed : std::as_const(m_subscribers))
+            changed(lines);
+    }
+
+    void requestAccess() {
+        m_keys->requestAccess();
+        m_hotkeys->requestAccess();
+        publishStatus();
+    }
+
+    // Connections outlive the backends that borrow them.
+    std::unique_ptr<WaylandConnection> m_wayland;
+    std::unique_ptr<X11Connection> m_x11;
+    std::unique_ptr<AccessibilityReader> m_reader;
+    std::unique_ptr<WindowTracker> m_windows;
+    std::unique_ptr<Clipboard> m_clipboard;
+    std::unique_ptr<KeySender> m_keys;
+    std::unique_ptr<Hotkeys> m_hotkeys;
+    std::unique_ptr<Paster> m_paster;
+
+private:
+    DesktopStatus windowStatus() const {
+        DesktopStatus line;
+        line.job = QLatin1String(kJobWindow);
+        switch (m_windows->identity()) {
+        case Identity::Full:
+            line.ok = true;
+            line.detail = note(QT_TRANSLATE_NOOP("Desktop", "Kivi can see the focused window."));
+            break;
+        case Identity::NoPid:
+            line.ok = true;
+            line.detail = note(QT_TRANSLATE_NOOP(
+                "Desktop", "Kivi can see the focused window, but not its process, so it will not press Enter."));
+            break;
+        case Identity::NameOnly:
+            line.detail = note(QT_TRANSLATE_NOOP("Desktop", "Kivi can't see which app is focused. It can't recognise "
+                                                            "password fields in apps it can't see."));
+            break;
+        case Identity::None:
+            line.detail = note(QT_TRANSLATE_NOOP("Desktop", "Kivi can't see which app is focused."));
+            break;
+        }
+        return line;
+    }
+
+    DesktopStatus pastingStatus() const {
+        DesktopStatus line;
+        line.job = QLatin1String(kJobPasting);
+        Message why;
+        line.ok = m_keys->available(&why);
+        line.detail = line.ok ? note(QT_TRANSLATE_NOOP("Desktop", "Kivi can paste into the focused window."))
+                              : (why.isEmpty() ? note(QT_TRANSLATE_NOOP("Desktop", "Copied. Press Ctrl+V.")) : why);
+        return line;
+    }
+
+    DesktopStatus clipboardStatus() const {
+        DesktopStatus line;
+        line.job = QLatin1String(kJobClipboard);
+        if (!m_clipboardFailure.isEmpty()) {
+            line.detail = m_clipboardFailure;
+            return line;
+        }
+        if (m_clipboardMissing) {
+            line.detail = note(QT_TRANSLATE_NOOP("Desktop", "Kivi cannot use the clipboard on this desktop."));
+            return line;
+        }
+        line.ok = true;
+        line.detail = m_clipboard->reportsRequests()
+                          ? note(QT_TRANSLATE_NOOP("Desktop",
+                                                   "Kivi can save the clipboard and tell when an app reads it."))
+                          : note(QT_TRANSLATE_NOOP(
+                              "Desktop", "Kivi can copy text, but cannot tell when an app reads the clipboard, "
+                                         "so a paste stays there until you paste it."));
+        return line;
+    }
+
+    DesktopStatus shortcutStatus() const {
+        DesktopStatus line = m_hotkeys->status();
+        line.job = QLatin1String(kJobShortcuts);
+        if (line.detail.isEmpty()) {
+            line.detail = note(QT_TRANSLATE_NOOP(
+                "Desktop", "Kivi cannot grab shortcuts here. Bind them in the compositor so it runs kivi."));
+        }
+        return line;
+    }
+
+    DesktopStatus screenStatus() const {
+        DesktopStatus line;
+        line.job = QLatin1String(kJobScreen);
+        if (m_readerMissing) {
+            line.detail = note(QT_TRANSLATE_NOOP(
+                "Desktop", "Kivi cannot read the screen. Select the text yourself before an edit."));
+            return line;
+        }
+        line.ok = true;
+        line.detail = note(QT_TRANSLATE_NOOP("Desktop", "Kivi reads the focused field when accessibility is on."));
+        return line;
+    }
+
+    static bool linesSame(const QList<DesktopStatus> &left, const QList<DesktopStatus> &right) {
+        if (left.size() != right.size())
+            return false;
+        for (int i = 0; i < left.size(); ++i) {
+            if (left.at(i).job != right.at(i).job || left.at(i).ok != right.at(i).ok
+                || left.at(i).bindings != right.at(i).bindings || left.at(i).detail.source != right.at(i).detail.source
+                || left.at(i).detail.raw != right.at(i).detail.raw || left.at(i).detail.args != right.at(i).detail.args)
+                return false;
+        }
+        return true;
+    }
+
+    std::function<Backends()> m_factory;
+    bool m_readerMissing = true;
+    bool m_clipboardMissing = true;
+    Message m_clipboardFailure;
+    std::function<void(QString, Message)> m_watch;
+    QList<std::function<void(HotkeyEvent)>> m_hotkeyWatchers;
+    QList<std::function<void(QList<DesktopStatus>)>> m_subscribers;
+    QList<DesktopStatus> m_published;
+    std::deque<std::function<void()>> m_requests;
+    std::deque<std::function<void()>> m_reads;
+    bool m_running = false;
+    bool m_deliveryWaiting = false;
+};
+
+namespace {
+
+Available probe(const Session &session, WaylandConnection *wayland) {
+    Available available;
+    available.x11 = session.x11;
+    if (!wayland)
+        return available;
+    available.virtualKeyboard = wayland->has("zwp_virtual_keyboard_manager_v1");
+    available.dataControl = wayland->has("ext_data_control_manager_v1") || wayland->has("zwlr_data_control_manager_v1");
+    available.toplevel = wayland->has("zwlr_foreign_toplevel_manager_v1");
+    return available;
+}
+
+bool wantsKwin(const Session &session) {
+    return session.wayland && kdeSession(session) && !hyprlandSession(session) && session.swaySocket.isEmpty();
+}
+
+bool wantsGnome(const Session &session) {
+    return session.wayland && gnomeSession(session) && !hyprlandSession(session) && session.swaySocket.isEmpty()
+           && !kdeSession(session);
+}
+
+std::function<QByteArray()> keymapOf(WaylandConnection &wayland) {
+    return [&wayland] { return wayland.keymap(); };
+}
+
+Backends detectBackends() {
+    const Session session = currentSession();
+    Backends parts;
+    parts.wayland = session.wayland ? WaylandConnection::open() : nullptr;
+
+    Available available = probe(session, parts.wayland.get());
+    std::unique_ptr<WindowTracker> kwin;
+    std::unique_ptr<WindowTracker> gnome;
+    if (wantsKwin(session)) {
+        kwin = makeKWinTracker();
+        available.kwin = static_cast<bool>(kwin);
+    }
+    if (wantsGnome(session)) {
+        gnome = makeGnomeTracker();
+        available.gnomeExtension = static_cast<bool>(gnome);
+    }
+
+    PortalBackends portal;
+    const bool gnomeSession = wantsGnome(session);
+    if (parts.wayland && gnomeSession) {
+        portal = makePortalBackends(keymapOf(*parts.wayland), true);
+        available.portalClipboard = static_cast<bool>(portal.clipboard);
+    }
+
+    const Choice choice = chooseBackends(session, available);
+    const bool needX11 = choice.clipboard == ClipboardChoice::X11 || choice.keys == KeysChoice::XTest
+                         || choice.hotkeysOnX11;
+    if (needX11 && session.x11)
+        parts.x11 = X11Connection::open();
+
+    parts.reader = makeAtspiReader();
+    switch (choice.window) {
+    case WindowChoice::Hyprland:
+        parts.windows = makeHyprlandTracker();
+        break;
+    case WindowChoice::Sway:
+        parts.windows = makeSwayTracker(session.swaySocket);
+        break;
+    case WindowChoice::KWin:
+        parts.windows = std::move(kwin);
+        break;
+    case WindowChoice::Toplevel:
+        if (parts.wayland)
+            parts.windows = makeToplevelTracker(*parts.wayland);
+        break;
+    case WindowChoice::Gnome:
+        parts.windows = std::move(gnome);
+        break;
+    case WindowChoice::Accessibility:
+        if (parts.reader)
+            parts.windows = makeAccessibilityTracker(*parts.reader);
+        break;
+    case WindowChoice::Ewmh:
+        if (parts.x11)
+            parts.windows = makeEwmhTracker(*parts.x11);
+        break;
+    case WindowChoice::None:
+        break;
+    }
+    if (!parts.windows && parts.reader && session.wayland)
+        parts.windows = makeAccessibilityTracker(*parts.reader);
+
+    switch (choice.clipboard) {
+    case ClipboardChoice::DataControl:
+        if (parts.wayland)
+            parts.clipboard = makeDataControlClipboard(*parts.wayland);
+        if (!parts.clipboard)
+            parts.clipboard = makeWlClipboard();
+        break;
+    case ClipboardChoice::Portal:
+        parts.clipboard = std::move(portal.clipboard);
+        break;
+    case ClipboardChoice::X11:
+        if (parts.x11)
+            parts.clipboard = makeX11Clipboard(*parts.x11);
+        break;
+    case ClipboardChoice::WlClipboard:
+        parts.clipboard = makeWlClipboard();
+        break;
+    case ClipboardChoice::None:
+        break;
+    }
+
+    switch (choice.keys) {
+    case KeysChoice::Wtype:
+        parts.keys = makeWtypeKeys();
+        break;
+    case KeysChoice::Hyprland:
+        parts.keys = makeHyprlandKeys(makeWtypeKeys());
+        break;
+    case KeysChoice::Portal:
+        if (!portal.keys && parts.wayland)
+            portal = makePortalBackends(keymapOf(*parts.wayland), false);
+        parts.keys = std::move(portal.keys);
+        break;
+    case KeysChoice::XTest:
+        if (parts.x11)
+            parts.keys = makeXtestKeys(*parts.x11);
+        break;
+    case KeysChoice::None:
+        break;
+    }
+
+    parts.hotkeys = makeHotkeys(choice.hotkeysOnX11 ? parts.x11.get() : nullptr);
+    return parts;
+}
+
+} // namespace
+
+std::unique_ptr<Desktop> Desktop::detect() {
+    return create(detectBackends);
+}
+
+std::unique_ptr<Desktop> Desktop::create(std::function<Backends()> factory) {
+    return std::unique_ptr<Desktop>(new Desktop(std::move(factory)));
+}
+
+Desktop::Desktop(std::function<Backends()> factory) {
+    m_thread = std::make_unique<QThread>();
+    m_engine = new Engine(std::move(factory));
+    m_engine->moveToThread(m_thread.get());
+    QSemaphore ready;
+    QObject::connect(m_thread.get(), &QThread::started, m_engine, [this, &ready] {
+        m_engine->build();
+        ready.release();
+    }, Qt::DirectConnection);
+    m_thread->start();
+    ready.acquire();
+}
+
+void Desktop::submit(std::function<void(Engine &)> request) {
+    QMetaObject::invokeMethod(
+        m_engine,
+        [engine = m_engine, request = std::move(request)] {
+            engine->run([engine, request] { request(*engine); });
+        },
+        Qt::QueuedConnection);
+}
+
+void Desktop::submitRead(std::function<void(Engine &)> request) {
+    QMetaObject::invokeMethod(
+        m_engine,
+        [engine = m_engine, request = std::move(request)] {
+            engine->read([engine, request] { request(*engine); });
+        },
+        Qt::QueuedConnection);
+}
+
+Desktop::~Desktop() {
+    // Behind whatever is queued, so nothing is torn down under a running request.
+    m_thread->requestInterruption(); // ends a wait for keys to be let go
+    QSemaphore done;
+    submit([&done](Engine &engine) {
+        engine.shutdown();
+        done.release();
+    });
+    done.acquire();
+    m_thread->quit();
+    m_thread->wait();
+    delete m_engine;
+}
+
+void Desktop::focusedWindow(QObject *context, std::function<void(std::optional<FocusedWindow>)> done) {
+    submitRead([done = reply(context, std::move(done))](Engine &engine) { done(engine.focusedWindow()); });
+}
+
+void Desktop::selection(const std::optional<FocusedWindow> &window, QObject *context,
+                        std::function<void(Selection)> done) {
+    submit([window, done = reply(context, std::move(done))](Engine &engine) { done(engine.selection(window)); });
+}
+
+void Desktop::screenContext(const std::optional<FocusedWindow> &window, int budgetMs, QObject *context,
+                            std::function<void(Kivi::ScreenContext)> done) {
+    submitRead([window, budgetMs, done = reply(context, std::move(done))](Engine &engine) {
+        done(engine.m_reader->screenContext(window, budgetMs));
+    });
+}
+
+void Desktop::sensitivity(const std::optional<FocusedWindow> &window, int budgetMs, QObject *context,
+                          std::function<void(Kivi::SensitiveFocus)> done) {
+    submitRead([window, budgetMs, done = reply(context, std::move(done))](Engine &engine) {
+        done(engine.m_reader->sensitivity(window, budgetMs));
+    });
+}
+
+void Desktop::deliver(const Delivery &delivery, std::function<void(DeliveryResult)> done) {
+    submit([delivery, done = always(std::move(done))](Engine &engine) { engine.m_paster->deliver(delivery, done); });
+}
+
+void Desktop::copy(const QString &text, std::function<void(bool)> done) {
+    submit([text, done = always(std::move(done))](Engine &engine) { done(engine.m_paster->copy(text)); });
+}
+
+bool Desktop::wroteToClipboard(const QString &text) const {
+    return m_engine->wrote(text);
+}
+
+void Desktop::watchClipboard(bool on, QObject *context, std::function<void(QString, Message)> copied) {
+    submit([on, copied = reply(context, std::move(copied))](Engine &engine) { engine.watch(on, copied); });
+}
+
+bool Desktop::isTerminal(const FocusedWindow &window) const {
+    return isTerminalApp(window.appId);
+}
+
+bool Desktop::isSensitive(const FocusedWindow &window) const {
+    return isSensitiveWindow(window);
+}
+
+bool Desktop::isKivi(const FocusedWindow &window) const {
+    return isKiviApp(window.appId);
+}
+
+void Desktop::focusedField(const std::optional<FocusedWindow> &window, QObject *context,
+                           std::function<void(FieldState)> done) {
+    submitRead([window, done = reply(context, std::move(done))](Engine &engine) {
+        done(engine.m_reader->focusedField(window, Kivi::kTimings.desktop.selectedText));
+    });
+}
+
+void Desktop::selectText(const std::optional<FocusedWindow> &window, const QString &fieldId, int start, int length,
+                         QObject *context, std::function<void(bool)> done) {
+    submit([window, fieldId, start, length, done = reply(context, std::move(done))](Engine &engine) {
+        done(engine.m_reader->selectText(window, fieldId, start, length, Kivi::kTimings.desktop.selectedText));
+    });
+}
+
+void Desktop::copyProbe(const FocusedWindow &window, QObject *context, std::function<void(CopyProbe)> done) {
+    submit([window, done = reply(context, std::move(done))](Engine &engine) { engine.copyProbe(window, done); });
+}
+
+void Desktop::watchHotkeys(QObject *context, std::function<void(HotkeyEvent)> pressed) {
+    submit([pressed = reply(context, std::move(pressed))](Engine &engine) { engine.addHotkeys(pressed); });
+}
+
+void Desktop::status(QObject *context, std::function<void(QList<DesktopStatus>)> changed) {
+    submit([changed = reply(context, std::move(changed))](Engine &engine) { engine.subscribe(changed); });
+}
+
+void Desktop::requestAccess() {
+    submit([](Engine &engine) { engine.requestAccess(); });
+}
+
+} // namespace kivi::desktop

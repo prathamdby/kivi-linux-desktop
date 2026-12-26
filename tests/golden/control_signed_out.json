@@ -1,0 +1,343 @@
+[
+    {
+        "command": "status",
+        "reply": {
+            "ok": true,
+            "result": {
+                "busy": false,
+                "email": "",
+                "error": "",
+                "lastRaw": "",
+                "lastTakeId": "",
+                "lastTakeRetryable": false,
+                "lastTakeStatus": "",
+                "lastText": "",
+                "name": "",
+                "oauthPending": false,
+                "otpSent": false,
+                "outputWarning": "",
+                "partial": "",
+                "pendingEmail": "",
+                "phase": "idle",
+                "retrying": false,
+                "settings": {
+                    "appearance": "system",
+                    "audioWhenDictating": "keepPlaying",
+                    "autoPaste": true,
+                    "clipboardHistory": false,
+                    "idleTimeoutSecs": 180,
+                    "incognito": false,
+                    "inputDevice": "",
+                    "languageHint": "",
+                    "pillPosition": "bottom",
+                    "pillScale": 1.3,
+                    "pillVisibility": "show",
+                    "retainFailedTakeAudio": true,
+                    "screenContext": false,
+                    "sounds": true,
+                    "stylePreset": "",
+                    "voiceSendAllowTerminals": false,
+                    "voiceSendAllowUnverifiedFocus": false,
+                    "voiceSendAutoStop": true,
+                    "voiceSendEnabled": false,
+                    "voiceSendPressEnter": true,
+                    "voiceSendTrigger": "send"
+                },
+                "signedIn": false
+            }
+        },
+        "step": "status"
+    },
+    {
+        "command": "stop",
+        "reply": {
+            "ok": true,
+            "result": {
+                "busy": false,
+                "email": "",
+                "error": "",
+                "lastRaw": "",
+                "lastTakeId": "",
+                "lastTakeRetryable": false,
+                "lastTakeStatus": "",
+                "lastText": "",
+                "name": "",
+                "oauthPending": false,
+                "otpSent": false,
+                "outputWarning": "",
+                "partial": "",
+                "pendingEmail": "",
+                "phase": "idle",
+                "retrying": false,
+                "settings": {
+                    "appearance": "system",
+                    "audioWhenDictating": "keepPlaying",
+                    "autoPaste": true,
+                    "clipboardHistory": false,
+                    "idleTimeoutSecs": 180,
+                    "incognito": false,
+                    "inputDevice": "",
+                    "languageHint": "",
+                    "pillPosition": "bottom",
+                    "pillScale": 1.3,
+                    "pillVisibility": "show",
+                    "retainFailedTakeAudio": true,
+                    "screenContext": false,
+                    "sounds": true,
+                    "stylePreset": "",
+                    "voiceSendAllowTerminals": false,
+                    "voiceSendAllowUnverifiedFocus": false,
+                    "voiceSendAutoStop": true,
+                    "voiceSendEnabled": false,
+                    "voiceSendPressEnter": true,
+                    "voiceSendTrigger": "send"
+                },
+                "signedIn": false
+            }
+        },
+        "step": "stop"
+    },
+    {
+        "command": "cancel",
+        "reply": {
+            "ok": true,
+            "result": {
+                "busy": false,
+                "email": "",
+                "error": "",
+                "lastRaw": "",
+                "lastTakeId": "",
+                "lastTakeRetryable": false,
+                "lastTakeStatus": "",
+                "lastText": "",
+                "name": "",
+                "oauthPending": false,
+                "otpSent": false,
+                "outputWarning": "",
+                "partial": "",
+                "pendingEmail": "",
+                "phase": "idle",
+                "retrying": false,
+                "settings": {
+                    "appearance": "system",
+                    "audioWhenDictating": "keepPlaying",
+                    "autoPaste": true,
+                    "clipboardHistory": false,
+                    "idleTimeoutSecs": 180,
+                    "incognito": false,
+                    "inputDevice": "",
+                    "languageHint": "",
+                    "pillPosition": "bottom",
+                    "pillScale": 1.3,
+                    "pillVisibility": "show",
+                    "retainFailedTakeAudio": true,
+                    "screenContext": false,
+                    "sounds": true,
+                    "stylePreset": "",
+                    "voiceSendAllowTerminals": false,
+                    "voiceSendAllowUnverifiedFocus": false,
+                    "voiceSendAutoStop": true,
+                    "voiceSendEnabled": false,
+                    "voiceSendPressEnter": true,
+                    "voiceSendTrigger": "send"
+                },
+                "signedIn": false
+            }
+        },
+        "step": "cancel"
+    },
+    {
+        "command": "edit_stop",
+        "reply": {
+            "ok": true,
+            "result": {
+                "busy": false,
+                "email": "",
+                "error": "",
+                "lastRaw": "",
+                "lastTakeId": "",
+                "lastTakeRetryable": false,
+                "lastTakeStatus": "",
+                "lastText": "",
+                "name": "",
+                "oauthPending": false,
+                "otpSent": false,
+                "outputWarning": "",
+                "partial": "",
+                "pendingEmail": "",
+                "phase": "idle",
+                "retrying": false,
+                "settings": {
+                    "appearance": "system",
+                    "audioWhenDictating": "keepPlaying",
+                    "autoPaste": true,
+                    "clipboardHistory": false,
+                    "idleTimeoutSecs": 180,
+                    "incognito": false,
+                    "inputDevice": "",
+                    "languageHint": "",
+                    "pillPosition": "bottom",
+                    "pillScale": 1.3,
+                    "pillVisibility": "show",
+                    "retainFailedTakeAudio": true,
+                    "screenContext": false,
+                    "sounds": true,
+                    "stylePreset": "",
+                    "voiceSendAllowTerminals": false,
+                    "voiceSendAllowUnverifiedFocus": false,
+                    "voiceSendAutoStop": true,
+                    "voiceSendEnabled": false,
+                    "voiceSendPressEnter": true,
+                    "voiceSendTrigger": "send"
+                },
+                "signedIn": false
+            }
+        },
+        "step": "edit_stop"
+    },
+    {
+        "command": "edit_cancel",
+        "reply": {
+            "ok": true,
+            "result": {
+                "busy": false,
+                "email": "",
+                "error": "",
+                "lastRaw": "",
+                "lastTakeId": "",
+                "lastTakeRetryable": false,
+                "lastTakeStatus": "",
+                "lastText": "",
+                "name": "",
+                "oauthPending": false,
+                "otpSent": false,
+                "outputWarning": "",
+                "partial": "",
+                "pendingEmail": "",
+                "phase": "idle",
+                "retrying": false,
+                "settings": {
+                    "appearance": "system",
+                    "audioWhenDictating": "keepPlaying",
+                    "autoPaste": true,
+                    "clipboardHistory": false,
+                    "idleTimeoutSecs": 180,
+                    "incognito": false,
+                    "inputDevice": "",
+                    "languageHint": "",
+                    "pillPosition": "bottom",
+                    "pillScale": 1.3,
+                    "pillVisibility": "show",
+                    "retainFailedTakeAudio": true,
+                    "screenContext": false,
+                    "sounds": true,
+                    "stylePreset": "",
+                    "voiceSendAllowTerminals": false,
+                    "voiceSendAllowUnverifiedFocus": false,
+                    "voiceSendAutoStop": true,
+                    "voiceSendEnabled": false,
+                    "voiceSendPressEnter": true,
+                    "voiceSendTrigger": "send"
+                },
+                "signedIn": false
+            }
+        },
+        "step": "edit_cancel"
+    },
+    {
+        "args": {
+            "source": "general",
+            "text": "copied text"
+        },
+        "command": "clipboard_record",
+        "reply": {
+            "error": "Sign in to manage clipboard history.",
+            "errorArgs": [
+            ],
+            "errorSource": "Sign in to manage clipboard history.",
+            "ok": false
+        },
+        "step": "copy"
+    },
+    {
+        "args": {
+            "protocol": 2,
+            "role": "window",
+            "version": "9.9.9"
+        },
+        "command": "hello",
+        "reply": {
+            "ok": true,
+            "result": {
+                "protocol": 2,
+                "version": ""
+            }
+        },
+        "step": "a handshake"
+    },
+    {
+        "command": "shutdown",
+        "reply": {
+            "ok": true,
+            "result": {
+            }
+        },
+        "step": "a shutdown"
+    },
+    {
+        "command": "start",
+        "events": {
+            "state": [
+                {
+                    "state": {
+                        "error": "Sign in with your Sarvam account first.",
+                        "errorArgs": [
+                        ],
+                        "errorSource": "Sign in with your Sarvam account first."
+                    }
+                }
+            ]
+        },
+        "reply": {
+            "error": "Sign in with your Sarvam account first.",
+            "errorArgs": [
+            ],
+            "errorSource": "Sign in with your Sarvam account first.",
+            "ok": false
+        },
+        "step": "start"
+    },
+    {
+        "command": "toggle",
+        "reply": {
+            "error": "Sign in with your Sarvam account first.",
+            "errorArgs": [
+            ],
+            "errorSource": "Sign in with your Sarvam account first.",
+            "ok": false
+        },
+        "step": "toggle"
+    },
+    {
+        "command": "edit_start",
+        "reply": {
+            "error": "Sign in with your Sarvam account first.",
+            "errorArgs": [
+            ],
+            "errorSource": "Sign in with your Sarvam account first.",
+            "ok": false
+        },
+        "step": "edit_start"
+    },
+    {
+        "command": "edit_toggle",
+        "reply": {
+            "error": "Sign in with your Sarvam account first.",
+            "errorArgs": [
+            ],
+            "errorSource": "Sign in with your Sarvam account first.",
+            "ok": false
+        },
+        "step": "edit_toggle"
+    }
+]

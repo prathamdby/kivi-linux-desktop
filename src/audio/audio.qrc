@@ -1,0 +1,11 @@
+<RCC>
+    <qresource prefix="/">
+        <file alias="sounds/start.wav">../../share/sounds/start.wav</file>
+        <file alias="sounds/stop.wav">../../share/sounds/stop.wav</file>
+        <file alias="sounds/complete.wav">../../share/sounds/complete.wav</file>
+        <file alias="sounds/soften.wav">../../share/sounds/soften.wav</file>
+        <file alias="sounds/error.wav">../../share/sounds/error.wav</file>
+        <file alias="sounds/blocked.wav">../../share/sounds/blocked.wav</file>
+        <file alias="sounds/notify.wav">../../share/sounds/notify.wav</file>
+    </qresource>
+</RCC>

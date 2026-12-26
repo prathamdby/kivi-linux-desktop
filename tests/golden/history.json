@@ -1,0 +1,288 @@
+[
+    {
+        "command": "history_list",
+        "reply": {
+            "ok": true,
+            "result": {
+                "items": [
+                    {
+                        "app_class": "firefox",
+                        "app_name": "firefox",
+                        "canRetry": false,
+                        "created_at": "2020-06-15T11:00:00.000Z",
+                        "duration_ms": "<ms>",
+                        "error": "",
+                        "formatted_text": "Ship notes are ready.",
+                        "id": "take-11",
+                        "language_hint": "",
+                        "mode": "dictate",
+                        "raw_text": "ship notes are ready.",
+                        "status": "complete",
+                        "style_preset": ""
+                    },
+                    {
+                        "app_class": "firefox",
+                        "app_name": "firefox",
+                        "canRetry": false,
+                        "created_at": "2020-06-15T10:00:00.000Z",
+                        "duration_ms": "<ms>",
+                        "error": "",
+                        "formatted_text": "Lunch at one?",
+                        "id": "take-10",
+                        "language_hint": "",
+                        "mode": "dictate",
+                        "raw_text": "lunch at one?",
+                        "status": "complete",
+                        "style_preset": ""
+                    },
+                    {
+                        "app_class": "firefox",
+                        "app_name": "firefox",
+                        "canRetry": false,
+                        "created_at": "2020-06-15T09:00:00.000Z",
+                        "duration_ms": "<ms>",
+                        "error": "",
+                        "formatted_text": "Ship the build today.",
+                        "id": "take-9",
+                        "language_hint": "",
+                        "mode": "dictate",
+                        "raw_text": "ship the build today.",
+                        "status": "complete",
+                        "style_preset": ""
+                    }
+                ]
+            }
+        },
+        "step": "all"
+    },
+    {
+        "args": {
+            "limit": 1
+        },
+        "command": "history_list",
+        "reply": {
+            "ok": true,
+            "result": {
+                "items": [
+                    {
+                        "app_class": "firefox",
+                        "app_name": "firefox",
+                        "canRetry": false,
+                        "created_at": "2020-06-15T11:00:00.000Z",
+                        "duration_ms": "<ms>",
+                        "error": "",
+                        "formatted_text": "Ship notes are ready.",
+                        "id": "take-11",
+                        "language_hint": "",
+                        "mode": "dictate",
+                        "raw_text": "ship notes are ready.",
+                        "status": "complete",
+                        "style_preset": ""
+                    }
+                ]
+            }
+        },
+        "step": "limited"
+    },
+    {
+        "args": {
+            "query": "ship"
+        },
+        "command": "history_list",
+        "reply": {
+            "ok": true,
+            "result": {
+                "items": [
+                    {
+                        "app_class": "firefox",
+                        "app_name": "firefox",
+                        "canRetry": false,
+                        "created_at": "2020-06-15T11:00:00.000Z",
+                        "duration_ms": "<ms>",
+                        "error": "",
+                        "formatted_text": "Ship notes are ready.",
+                        "id": "take-11",
+                        "language_hint": "",
+                        "mode": "dictate",
+                        "raw_text": "ship notes are ready.",
+                        "status": "complete",
+                        "style_preset": ""
+                    },
+                    {
+                        "app_class": "firefox",
+                        "app_name": "firefox",
+                        "canRetry": false,
+                        "created_at": "2020-06-15T09:00:00.000Z",
+                        "duration_ms": "<ms>",
+                        "error": "",
+                        "formatted_text": "Ship the build today.",
+                        "id": "take-9",
+                        "language_hint": "",
+                        "mode": "dictate",
+                        "raw_text": "ship the build today.",
+                        "status": "complete",
+                        "style_preset": ""
+                    }
+                ]
+            }
+        },
+        "step": "searched"
+    },
+    {
+        "args": {
+            "limit": 1,
+            "query": "ship"
+        },
+        "command": "history_list",
+        "reply": {
+            "ok": true,
+            "result": {
+                "items": [
+                    {
+                        "app_class": "firefox",
+                        "app_name": "firefox",
+                        "canRetry": false,
+                        "created_at": "2020-06-15T11:00:00.000Z",
+                        "duration_ms": "<ms>",
+                        "error": "",
+                        "formatted_text": "Ship notes are ready.",
+                        "id": "take-11",
+                        "language_hint": "",
+                        "mode": "dictate",
+                        "raw_text": "ship notes are ready.",
+                        "status": "complete",
+                        "style_preset": ""
+                    }
+                ]
+            }
+        },
+        "step": "searched with a limit"
+    },
+    {
+        "args": {
+            "query": "zebra"
+        },
+        "command": "history_list",
+        "reply": {
+            "ok": true,
+            "result": {
+                "items": [
+                ]
+            }
+        },
+        "step": "no match"
+    },
+    {
+        "args": {
+            "id": "take-10"
+        },
+        "command": "history_delete",
+        "events": {
+            "history": [
+                {
+                    "items": [
+                        {
+                            "app_class": "firefox",
+                            "app_name": "firefox",
+                            "canRetry": false,
+                            "created_at": "2020-06-15T11:00:00.000Z",
+                            "duration_ms": "<ms>",
+                            "error": "",
+                            "formatted_text": "Ship notes are ready.",
+                            "id": "take-11",
+                            "language_hint": "",
+                            "mode": "dictate",
+                            "raw_text": "ship notes are ready.",
+                            "status": "complete",
+                            "style_preset": ""
+                        },
+                        {
+                            "app_class": "firefox",
+                            "app_name": "firefox",
+                            "canRetry": false,
+                            "created_at": "2020-06-15T09:00:00.000Z",
+                            "duration_ms": "<ms>",
+                            "error": "",
+                            "formatted_text": "Ship the build today.",
+                            "id": "take-9",
+                            "language_hint": "",
+                            "mode": "dictate",
+                            "raw_text": "ship the build today.",
+                            "status": "complete",
+                            "style_preset": ""
+                        }
+                    ]
+                }
+            ]
+        },
+        "files": {
+            "data/history.sqlite": {
+                "takes": [
+                    {
+                        "app_class": "firefox",
+                        "app_name": "firefox",
+                        "created_at": "2020-06-15T09:00:00.000Z",
+                        "duration_ms": "<ms>",
+                        "error": "",
+                        "formatted_text": "Ship the build today.",
+                        "id": "take-9",
+                        "language_hint": "",
+                        "mode": "dictate",
+                        "org_id": "org-1",
+                        "owner_id": "user-1",
+                        "raw_text": "ship the build today.",
+                        "status": "complete",
+                        "style_preset": "",
+                        "workspace_id": "workspace-1"
+                    },
+                    {
+                        "app_class": "firefox",
+                        "app_name": "firefox",
+                        "created_at": "2020-06-15T11:00:00.000Z",
+                        "duration_ms": "<ms>",
+                        "error": "",
+                        "formatted_text": "Ship notes are ready.",
+                        "id": "take-11",
+                        "language_hint": "",
+                        "mode": "dictate",
+                        "org_id": "org-1",
+                        "owner_id": "user-1",
+                        "raw_text": "ship notes are ready.",
+                        "status": "complete",
+                        "style_preset": "",
+                        "workspace_id": "workspace-1"
+                    }
+                ]
+            }
+        },
+        "reply": {
+            "ok": true,
+            "result": {
+            }
+        },
+        "step": "delete one"
+    },
+    {
+        "command": "history_clear",
+        "events": {
+            "history": [
+                {
+                    "items": [
+                    ]
+                }
+            ]
+        },
+        "files": {
+            "data/history.sqlite": {
+                "takes": [
+                ]
+            }
+        },
+        "reply": {
+            "ok": true,
+            "result": {
+            }
+        },
+        "step": "clear"
+    }
+]

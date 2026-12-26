@@ -1,0 +1,20 @@
+[
+    {
+        "exit": 0,
+        "run": "kivi --selection-preview",
+        "stderr": "",
+        "stdout": "{\n    \"app\": \"firefox\",\n    \"selected\": \"selected words\\n\"\n}\n"
+    },
+    {
+        "exit": 0,
+        "run": "kivi --context-preview",
+        "stderr": "",
+        "stdout": "{\n    \"screen_nodes\": [\n        {\n            \"app_name\": \"firefox\",\n            \"bundle_id\": \"firefox\",\n            \"depth\": 0,\n            \"is_focused\": false,\n            \"role\": \"AXWindow\",\n            \"title\": \"Chat\",\n            \"used_visible_children\": false\n        }\n    ]\n}\n"
+    },
+    {
+        "exit": 0,
+        "run": "kivi --context-preview firefox Chat 4242",
+        "stderr": "",
+        "stdout": "{\n    \"screen_nodes\": [\n        {\n            \"app_name\": \"firefox\",\n            \"bundle_id\": \"firefox\",\n            \"depth\": 0,\n            \"is_focused\": false,\n            \"role\": \"AXWindow\",\n            \"title\": \"Chat\",\n            \"used_visible_children\": false\n        }\n    ]\n}\n"
+    }
+]

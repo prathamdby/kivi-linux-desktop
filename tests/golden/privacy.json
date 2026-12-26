@@ -1,0 +1,338 @@
+[
+    {
+        "command": "privacy_get",
+        "events": {
+            "privacy": [
+                {
+                    "loading": true
+                },
+                {
+                    "loading": false
+                }
+            ]
+        },
+        "reply": {
+            "ok": true,
+            "result": {
+                "data_retention_enabled": true,
+                "enforced_by_org": false,
+                "org_policy": {
+                    "enforce_zdr": false,
+                    "org_id": "org-1",
+                    "privacy_mode": false
+                },
+                "privacy_mode": false,
+                "zdr_active": false
+            }
+        },
+        "requests": [
+            {
+                "headers": {
+                    "accept": "application/json",
+                    "authorization": "Bearer org-jwt",
+                    "host": "auth.sarvam.ai",
+                    "user-agent": "Mozilla/5.0"
+                },
+                "method": "GET",
+                "path": "/api/v2/me/orgs-with-workspaces"
+            },
+            {
+                "headers": {
+                    "accept": "application/json",
+                    "authorization": "Bearer org-jwt",
+                    "host": "kivi.sarvam.ai",
+                    "user-agent": "Mozilla/5.0"
+                },
+                "method": "GET",
+                "path": "/v1/privacy-settings"
+            }
+        ],
+        "step": "read"
+    },
+    {
+        "args": {
+            "enabled": false
+        },
+        "command": "privacy_set_retention",
+        "events": {
+            "privacy": [
+                {
+                    "loading": true
+                },
+                {
+                    "loading": false,
+                    "state": {
+                        "dataRetentionEnabled": false
+                    }
+                }
+            ]
+        },
+        "reply": {
+            "ok": true,
+            "result": {
+                "data_retention_enabled": false,
+                "enforced_by_org": false,
+                "org_policy": {
+                    "enforce_zdr": false,
+                    "org_id": "org-1",
+                    "privacy_mode": false
+                },
+                "privacy_mode": false,
+                "zdr_active": false
+            }
+        },
+        "requests": [
+            {
+                "body": {
+                    "data_retention_enabled": false
+                },
+                "headers": {
+                    "accept": "application/json",
+                    "authorization": "Bearer org-jwt",
+                    "content-type": "application/json",
+                    "host": "kivi.sarvam.ai",
+                    "user-agent": "Mozilla/5.0"
+                },
+                "method": "PUT",
+                "path": "/v1/privacy-settings"
+            }
+        ],
+        "step": "stop keeping data"
+    },
+    {
+        "command": "privacy_schedule_deletion",
+        "events": {
+            "privacy": [
+                {
+                    "loading": true
+                },
+                {
+                    "loading": false,
+                    "state": {
+                        "pendingDeletion": {
+                            "completedAt": "",
+                            "id": "del-1",
+                            "orgId": "",
+                            "purgeAt": "2100-06-22T10:00:00Z",
+                            "requestedAt": "2020-06-15T10:00:00Z",
+                            "status": "pending",
+                            "userId": "user-1",
+                            "workspaceId": ""
+                        }
+                    }
+                }
+            ]
+        },
+        "files": {
+            "data/deletion.sqlite": {
+                "content_deletion_states": [
+                    {
+                        "applied_coverage": "[]",
+                        "last_applied_at": "",
+                        "last_applied_id": "",
+                        "owner": "user-1",
+                        "pending_id": "del-1",
+                        "pending_org": "",
+                        "pending_purge_at": "2100-06-22T10:00:00.000Z",
+                        "pending_workspace": "",
+                        "purge_owed_before": "",
+                        "purge_owed_id": "",
+                        "purge_owed_org": "",
+                        "purge_owed_workspace": "",
+                        "reconciliation_required": 0
+                    }
+                ]
+            }
+        },
+        "reply": {
+            "ok": true,
+            "result": {
+                "id": "del-1",
+                "purge_at": "2100-06-22T10:00:00Z",
+                "requested_at": "2020-06-15T10:00:00Z",
+                "status": "pending",
+                "user_id": "user-1"
+            }
+        },
+        "requests": [
+            {
+                "body": {
+                },
+                "headers": {
+                    "accept": "application/json",
+                    "authorization": "Bearer org-jwt",
+                    "content-type": "application/json",
+                    "host": "kivi.sarvam.ai",
+                    "user-agent": "Mozilla/5.0"
+                },
+                "method": "POST",
+                "path": "/v1/privacy-settings/deletion-request"
+            }
+        ],
+        "step": "schedule deletion"
+    },
+    {
+        "command": "privacy_cancel_deletion",
+        "events": {
+            "privacy": [
+                {
+                    "loading": true
+                },
+                {
+                    "loading": false,
+                    "state": {
+                        "pendingDeletion": null
+                    }
+                }
+            ]
+        },
+        "files": {
+            "data/deletion.sqlite": {
+                "content_deletion_states": [
+                    {
+                        "applied_coverage": "[]",
+                        "last_applied_at": "",
+                        "last_applied_id": "",
+                        "owner": "user-1",
+                        "pending_id": "",
+                        "pending_org": "",
+                        "pending_purge_at": "",
+                        "pending_workspace": "",
+                        "purge_owed_before": "",
+                        "purge_owed_id": "",
+                        "purge_owed_org": "",
+                        "purge_owed_workspace": "",
+                        "reconciliation_required": 0
+                    }
+                ]
+            }
+        },
+        "reply": {
+            "ok": true,
+            "result": {
+                "id": "del-1",
+                "purge_at": "2100-06-22T10:00:00Z",
+                "requested_at": "2020-06-15T10:00:00Z",
+                "status": "cancelled",
+                "user_id": "user-1"
+            }
+        },
+        "requests": [
+            {
+                "headers": {
+                    "accept": "application/json",
+                    "authorization": "Bearer org-jwt",
+                    "host": "kivi.sarvam.ai",
+                    "user-agent": "Mozilla/5.0"
+                },
+                "method": "DELETE",
+                "path": "/v1/privacy-settings/deletion-request"
+            }
+        ],
+        "step": "cancel deletion"
+    },
+    {
+        "args": {
+            "enforceZdr": true
+        },
+        "command": "privacy_set_org_policy",
+        "events": {
+            "privacy": [
+                {
+                    "loading": true
+                },
+                {
+                    "loading": false,
+                    "state": {
+                        "enforceZdr": true,
+                        "zdrActive": true
+                    }
+                }
+            ]
+        },
+        "reply": {
+            "ok": true,
+            "result": {
+                "enforce_zdr": true,
+                "org_id": "org-1",
+                "privacy_mode": false
+            }
+        },
+        "requests": [
+            {
+                "body": {
+                    "enforce_zdr": true
+                },
+                "headers": {
+                    "accept": "application/json",
+                    "authorization": "Bearer org-jwt",
+                    "content-type": "application/json",
+                    "host": "kivi.sarvam.ai",
+                    "user-agent": "Mozilla/5.0"
+                },
+                "method": "PUT",
+                "path": "/v1/org/privacy-policy"
+            }
+        ],
+        "step": "enforce zero retention"
+    },
+    {
+        "args": {
+            "privacyMode": true
+        },
+        "command": "privacy_set_org_policy",
+        "events": {
+            "privacy": [
+                {
+                    "loading": true
+                },
+                {
+                    "loading": false,
+                    "state": {
+                        "enforcePrivacyMode": true,
+                        "enforceZdr": false,
+                        "trainingOptOut": true
+                    }
+                }
+            ]
+        },
+        "reply": {
+            "ok": true,
+            "result": {
+                "enforce_privacy_mode": true,
+                "enforce_zdr": false,
+                "org_id": "org-1",
+                "privacy_mode": true
+            }
+        },
+        "requests": [
+            {
+                "body": {
+                    "enforce_privacy_mode": true,
+                    "privacy_mode": true
+                },
+                "headers": {
+                    "accept": "application/json",
+                    "authorization": "Bearer org-jwt",
+                    "content-type": "application/json",
+                    "host": "kivi.sarvam.ai",
+                    "user-agent": "Mozilla/5.0"
+                },
+                "method": "PUT",
+                "path": "/v1/org/privacy-policy"
+            }
+        ],
+        "step": "organisation privacy mode"
+    },
+    {
+        "command": "privacy_set_org_policy",
+        "reply": {
+            "error": "Missing organization policy change.",
+            "errorArgs": [
+            ],
+            "errorSource": "Missing organization policy change.",
+            "ok": false
+        },
+        "step": "no change named"
+    }
+]

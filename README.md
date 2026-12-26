@@ -64,7 +64,7 @@ cmake --build build -j"$(nproc)"
 QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
 ```
 
-Installing to `~/.local` puts `kivi`, `omarchy-dictation-kivi`, and `omarchy-install-dictation-kivi` on your PATH. It installs the Kivi Muffle plugin under `lib/kivi/`, adds `kivi.desktop` to the app launcher, and installs icons, font licenses, and the README. A system package installs the same files under `/usr`.
+Installing to `~/.local` puts `kivi`, `omarchy-dictation-kivi`, and `omarchy-install-dictation-kivi` on your PATH. It installs the Kivi Muffle plugin under `lib/kivi/`, adds `io.github.prathamdby.kivi.desktop` to the app launcher, and installs icons, font licenses, and the README. A system package installs the same files under `/usr`.
 
 ## Packaging
 
@@ -78,7 +78,7 @@ makepkg --printsrcinfo   # validates the recipe metadata
 makepkg -si              # builds from the tag archive once the tag exists
 ```
 
-`build()` configures with `-DCMAKE_INSTALL_PREFIX=/usr`. `package()` runs `cmake --install` under `$pkgdir`. A package and a manual `cmake --install build --prefix /usr` install the same files: `kivi`, `omarchy-dictation-kivi`, and `omarchy-install-dictation-kivi` in `/usr/bin`, `libkivi_muffle.so` in `/usr/lib/kivi`, `kivi.desktop` in `/usr/share/applications`, hicolor icons, licenses, and `README.md` under `/usr/share/doc/kivi`.
+`build()` configures with `-DCMAKE_INSTALL_PREFIX=/usr`. `package()` runs `cmake --install` under `$pkgdir`. A package and a manual `cmake --install build --prefix /usr` install the same files: `kivi`, `omarchy-dictation-kivi`, and `omarchy-install-dictation-kivi` in `/usr/bin`, `libkivi_muffle.so` in `/usr/lib/kivi`, `io.github.prathamdby.kivi.desktop` in `/usr/share/applications`, hicolor icons, licenses, and `README.md` under `/usr/share/doc/kivi`.
 
 The CMake `project(kivi VERSION ...)` line is the single version source; `kivi --version` prints it. Releases are cut from `main` by the Release workflow, which updates `CMakeLists.txt` and `packaging/PKGBUILD` together, builds and tests the x86_64 package, and attaches it with a `.sha256` file to the GitHub Release. The first release, `v0.1.0`, starts by hand. The PKGBUILD downloads the GitHub archive for `v$pkgver`, which unpacks to `kivi-linux-desktop-$pkgver`. This repository keeps `sha256sums=('SKIP')` because a tagged commit cannot contain the checksum of its own archive. The external `omarchy-pkgs` copy gets the real checksum manually after each release. Read [docs/releasing.md](docs/releasing.md) for dry runs, the first release, recovery, and the omarchy-pkgs step.
 
