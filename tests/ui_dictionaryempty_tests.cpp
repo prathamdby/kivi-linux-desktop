@@ -53,7 +53,7 @@ private slots:
             const kivi::ui::DictionaryEmpty empty(false, true, query);
             const auto copy = empty.copy();
             QVERIFY(copy);
-            QVERIFY(copy->subtitle.source);
+            QVERIFY(!copy->subtitle.source.isEmpty());
             QCOMPARE(QString::fromUtf8(copy->subtitle.source), format);
             QCOMPARE(copy->subtitle.args, QStringList{query});
             const QString sentence = copy->subtitle.english();

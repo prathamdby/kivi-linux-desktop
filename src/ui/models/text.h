@@ -1,13 +1,12 @@
 #pragma once
 
-#include "core/types.h"
+#include "core/message.h"
 
 #include <QString>
 
 namespace kivi::ui {
 
-// English catalog text, with args filled, or the server's raw text as it arrived.
-QString shown(const Message &message);
+using core::shown;
 
 // Indian digit groups: 12,34,567.
 QString grouped(qint64 value);

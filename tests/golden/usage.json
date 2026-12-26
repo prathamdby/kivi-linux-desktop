@@ -21,6 +21,8 @@
                 "grantAppliesToSession": true,
                 "grantOrgName": "",
                 "hasLimit": true,
+                "hasWeeklyRemaining": true,
+                "hasWordsRemaining": false,
                 "high": false,
                 "licenceActive": false,
                 "licenceNote": "",
@@ -40,11 +42,9 @@
                 "usageText": "1,234 / 5,000 words this week",
                 "valid": true,
                 "weekly": true,
+                "weeklyRemaining": 3766,
                 "words": 1234,
                 "wordsBenefit": "5,000 / week",
-                "hasWeeklyRemaining": true,
-                "weeklyRemaining": 3766,
-                "hasWordsRemaining": false,
                 "wordsRemaining": 0
             }
         },
