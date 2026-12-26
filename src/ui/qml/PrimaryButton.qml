@@ -23,6 +23,7 @@ Button {
 
     contentItem: Label {
         text: control.text
+        textFormat: Text.PlainText
         font: control.font
         color: control.enabled
                ? (theme.accentForeground || theme.background)

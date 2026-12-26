@@ -90,6 +90,7 @@ Item {
                             anchors.verticalCenter: parent.verticalCenter
                             anchors.margins: 12
                             text: usageModel.planUsage.limitText || ""
+                            textFormat: Text.PlainText
                             color: theme.colors.danger || theme.colors.error || theme.accent
                             wrapMode: Text.Wrap
                             font.pixelSize: 12

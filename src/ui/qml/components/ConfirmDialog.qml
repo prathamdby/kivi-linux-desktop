@@ -16,6 +16,8 @@ Dialog {
     focus: true
     title: confirmDialog.request && confirmDialog.request.title ? confirmDialog.request.title : ""
     Material.roundedScale: theme.radius
+    // The title can name a style of the account's own.
+    Component.onCompleted: header.textFormat = Text.PlainText
     background: Rectangle {
         color: theme.colors.surface1 || theme.background
         border.color: theme.colors.border1 || theme.colors.hairline || theme.colors.selection
@@ -30,6 +32,7 @@ Dialog {
             id: confirmLabel
             Layout.fillWidth: true
             text: confirmDialog.request && confirmDialog.request.body ? confirmDialog.request.body : ""
+            textFormat: Text.PlainText
             wrapMode: Text.Wrap
         }
         RowLayout {

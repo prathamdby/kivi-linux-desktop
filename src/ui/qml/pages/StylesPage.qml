@@ -345,6 +345,7 @@ Item {
                         Label {
                             Layout.fillWidth: true
                             text: qsTr("Styles request failed: %1").arg(stylesModel.error)
+                            textFormat: Text.PlainText
                             color: shell.danger
                             wrapMode: Text.Wrap
                             font.pixelSize: 13
@@ -456,6 +457,7 @@ Item {
                                 Label {
                                     Layout.fillWidth: true
                                     text: modelData.displayName || modelData.slug || ""
+                                    textFormat: Text.PlainText
                                     font.pixelSize: 18
                                     font.family: theme.displayFont
                                     wrapMode: Text.Wrap
@@ -597,6 +599,7 @@ Item {
                                         required property var modelData
                                         Layout.fillWidth: true
                                         text: "• " + (modelData.text || "")
+                                        textFormat: Text.PlainText
                                         color: shell.muted
                                         wrapMode: Text.Wrap
                                         font.pixelSize: 12
@@ -654,6 +657,7 @@ Item {
                         Label {
                             Layout.fillWidth: true
                             text: stylesPage.ruleScopeOption.description || ""
+                            textFormat: Text.PlainText
                             color: shell.muted
                             wrapMode: Text.Wrap
                             font.pixelSize: 12
@@ -678,6 +682,7 @@ Item {
                                 Label {
                                     Layout.fillWidth: true
                                     text: "• " + (modelData.text || "")
+                                    textFormat: Text.PlainText
                                     wrapMode: Text.Wrap
                                     font.pixelSize: 13
                                 }
@@ -740,6 +745,7 @@ Item {
                                 font.family: theme.displayFont
                             }
                             Label {
+                                textFormat: Text.PlainText
                                 Layout.fillWidth: true
                                 text: qsTr("Turn inherited rules on or off for %1. Changes apply only in %1.")
                                       .arg(stylesPage.ruleScopeOption.name
@@ -773,6 +779,7 @@ Item {
                                         Label {
                                             Layout.fillWidth: true
                                             text: modelData.text || ""
+                                            textFormat: Text.PlainText
                                             wrapMode: Text.Wrap
                                             font.pixelSize: 13
                                             opacity: modelData.excluded ? 0.6 : 1.0
@@ -821,6 +828,7 @@ Item {
                     Material.roundedScale: theme.radius
                 }
                 Label {
+                    textFormat: Text.PlainText
                     visible: stylesModel.loaded && stylesPage.filteredStyleApps().length === 0
                     Layout.fillWidth: true
                     text: stylesPage.styleAppQuery.trim() !== "" ? qsTr("No apps match that search")
@@ -862,12 +870,14 @@ Item {
                                     Label {
                                         Layout.fillWidth: true
                                         text: modelData.name || modelData.bundleId || ""
+                                        textFormat: Text.PlainText
                                         font.pixelSize: 15
                                         wrapMode: Text.Wrap
                                     }
                                     Label {
                                         Layout.fillWidth: true
                                         text: modelData.bundleId || ""
+                                        textFormat: Text.PlainText
                                         color: shell.muted
                                         elide: Text.ElideMiddle
                                         font.pixelSize: 11
@@ -948,11 +958,13 @@ Item {
                             Label {
                                 Layout.fillWidth: true
                                 text: stylesPage.styleAppOwnSummary(modelData)
+                                textFormat: Text.PlainText
                                 color: shell.muted
                                 wrapMode: Text.Wrap
                                 font.pixelSize: 11
                             }
                             Label {
+                                textFormat: Text.PlainText
                                 visible: stylesModel.undoResetBundleId === modelData.bundleId
                                 Layout.fillWidth: true
                                 text: qsTr("%1 now uses %2 settings")
@@ -1002,6 +1014,18 @@ Item {
                                     focusPolicy: Qt.NoFocus
                                     Material.roundedScale: theme.radius
                                     onClicked: stylesPage.confirmUseAcross(modelData)
+                                    // The button's own label would read markup in the style's name.
+                                    contentItem: Label {
+                                        text: styleAppUseAcrossButton.text
+                                        textFormat: Text.PlainText
+                                        font: styleAppUseAcrossButton.font
+                                        color: styleAppUseAcrossButton.enabled
+                                               ? styleAppUseAcrossButton.Material.foreground
+                                               : styleAppUseAcrossButton.Material.hintTextColor
+                                        horizontalAlignment: Text.AlignHCenter
+                                        verticalAlignment: Text.AlignVCenter
+                                        elide: Text.ElideRight
+                                    }
                                 }
                             }
                         }

@@ -997,6 +997,7 @@ Item {
                                 Label {
                                     Layout.fillWidth: true
                                     text: desktopJob.modelData.detail
+                                    textFormat: Text.PlainText
                                     color: desktopJob.modelData.ok ? shell.muted : theme.foreground
                                     wrapMode: Text.Wrap
                                     font.pixelSize: 14
@@ -1170,6 +1171,7 @@ Item {
                                 anchors.verticalCenter: parent.verticalCenter
                                 anchors.margins: 10
                                 text: privacyModel.localWarning
+                                textFormat: Text.PlainText
                                 color: shell.danger
                                 wrapMode: Text.Wrap
                                 font.pixelSize: 13
@@ -1209,6 +1211,7 @@ Item {
                                     Label {
                                         Layout.fillWidth: true
                                         text: privacyModel.error
+                                        textFormat: Text.PlainText
                                         color: shell.danger
                                         wrapMode: Text.Wrap
                                         font.pixelSize: 13
@@ -1270,6 +1273,7 @@ Item {
                                         wrapMode: Text.Wrap
                                     }
                                     Label {
+                                        textFormat: Text.PlainText
                                         Layout.fillWidth: true
                                         text: privacyModel.loaded
                                               ? qsTr("New history and learned memory stay on this PC. Audio still goes to Kivi for transcription. When retention is on, Kivi briefly reads the field where you dictated, including existing text, to learn your corrections. This differs from Read nearby text.")
@@ -1536,6 +1540,7 @@ Item {
                             font.pixelSize: 13
                         }
                         Label {
+                            textFormat: Text.PlainText
                             visible: accountModel.signedIn && settingsPage.planUsage.loaded !== true
                                      && settingsPage.planUsage.loading !== true
                             Layout.fillWidth: true
@@ -1561,6 +1566,7 @@ Item {
                                 }
                                 Label {
                                     text: settingsPage.planUsage.plan || qsTr("Plan unavailable")
+                                    textFormat: Text.PlainText
                                     color: theme.colors.accentText || theme.accent
                                     font.pixelSize: 22
                                     font.family: theme.displayFont
@@ -1569,6 +1575,7 @@ Item {
                                 Label {
                                     visible: (settingsPage.planUsage.remainingText || "") !== ""
                                     text: settingsPage.planUsage.remainingText || ""
+                                    textFormat: Text.PlainText
                                     color: shell.muted
                                     font.pixelSize: 12
                                 }
@@ -1576,6 +1583,7 @@ Item {
                             Label {
                                 Layout.fillWidth: true
                                 text: settingsPage.planUsage.usageText || ""
+                                textFormat: Text.PlainText
                                 color: theme.foreground
                                 wrapMode: Text.Wrap
                                 font.pixelSize: 16
@@ -1600,6 +1608,7 @@ Item {
                                 visible: (settingsPage.planUsage.resetLine || "") !== ""
                                 Layout.fillWidth: true
                                 text: settingsPage.planUsage.resetLine || ""
+                                textFormat: Text.PlainText
                                 color: shell.muted
                                 wrapMode: Text.Wrap
                                 font.pixelSize: 12
@@ -1609,6 +1618,7 @@ Item {
                                          && (settingsPage.planUsage.limitText || "") !== ""
                                 Layout.fillWidth: true
                                 text: settingsPage.planUsage.limitText || ""
+                                textFormat: Text.PlainText
                                 color: shell.danger
                                 wrapMode: Text.Wrap
                                 font.pixelSize: 12
@@ -1630,6 +1640,7 @@ Item {
                                     }
                                     Label {
                                         text: settingsPage.planUsage.wordsBenefit || qsTr("Unavailable")
+                                        textFormat: Text.PlainText
                                         color: theme.foreground
                                         font.pixelSize: 13
                                     }
@@ -1653,6 +1664,7 @@ Item {
                                 visible: settingsPage.planUsage.licenceActive === true
                                 Layout.fillWidth: true
                                 text: settingsPage.planUsage.licenceText || ""
+                                textFormat: Text.PlainText
                                 color: theme.colors.accentText || theme.accent
                                 font.pixelSize: 13
                             }
@@ -1660,6 +1672,7 @@ Item {
                                 visible: (settingsPage.planUsage.licenceNote || "") !== ""
                                 Layout.fillWidth: true
                                 text: settingsPage.planUsage.licenceNote || ""
+                                textFormat: Text.PlainText
                                 color: shell.muted
                                 wrapMode: Text.Wrap
                                 font.pixelSize: 12
@@ -1703,6 +1716,7 @@ Item {
                                 Layout.fillWidth: true
                                 spacing: 8
                                 Label {
+                                    textFormat: Text.PlainText
                                     Layout.fillWidth: true
                                     text: accountModel.signedIn
                                           ? (accountModel.name !== "" ? accountModel.name : accountModel.email)
@@ -1716,6 +1730,7 @@ Item {
                                              && (settingsPage.planUsage.plan || "") !== ""
                                              && (settingsPage.planUsage.plan || "").toLowerCase() !== "free"
                                     text: settingsPage.planUsage.plan || ""
+                                    textFormat: Text.PlainText
                                     color: theme.colors.accentText || theme.accent
                                     font.pixelSize: 11
                                     font.bold: true
@@ -1725,6 +1740,7 @@ Item {
                                 Layout.fillWidth: true
                                 visible: accountModel.signedIn && accountModel.email !== ""
                                 text: accountModel.email
+                                textFormat: Text.PlainText
                                 color: shell.muted
                                 elide: Text.ElideRight
                             }

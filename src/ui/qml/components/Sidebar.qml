@@ -121,6 +121,7 @@ Rectangle {
             Layout.fillWidth: true
             Layout.topMargin: 8
             text: accountModel.signedIn ? (accountModel.name !== "" ? accountModel.name : accountModel.email) : qsTr("Not signed in")
+            textFormat: Text.PlainText
             color: theme.colors.sideText || theme.foreground
             elide: Text.ElideRight
             font.pixelSize: 13
@@ -152,6 +153,7 @@ Rectangle {
             Layout.fillWidth: true
             visible: accountModel.signedIn && accountModel.email !== ""
             text: accountModel.email
+            textFormat: Text.PlainText
             color: theme.colors.sideSecondary || shell.muted
             font.pixelSize: 11
             elide: Text.ElideRight
@@ -175,6 +177,7 @@ Rectangle {
                 Label {
                     Layout.fillWidth: true
                     text: usageModel.planUsage.usageText || ""
+                    textFormat: Text.PlainText
                     color: theme.colors.sideSecondary || shell.muted
                     font.pixelSize: 11
                     elide: Text.ElideRight
@@ -197,6 +200,7 @@ Rectangle {
                     Layout.fillWidth: true
                     visible: (usageModel.planUsage.resetLine || "") !== ""
                     text: usageModel.planUsage.resetLine || ""
+                    textFormat: Text.PlainText
                     color: theme.colors.sideSecondary || shell.muted
                     font.pixelSize: 10
                     wrapMode: Text.Wrap

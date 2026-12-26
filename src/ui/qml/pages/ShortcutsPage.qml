@@ -177,6 +177,7 @@ Item {
                         Label {
                             Layout.fillWidth: true
                             text: qsTr("Shortcut request failed: %1").arg(shortcutsModel.error)
+                            textFormat: Text.PlainText
                             color: shell.danger
                             wrapMode: Text.Wrap
                             font.pixelSize: 13
@@ -390,6 +391,7 @@ Item {
                                 Label {
                                     Layout.fillWidth: true
                                     text: modelData.trigger || ""
+                                    textFormat: Text.PlainText
                                     font.pixelSize: 15
                                     wrapMode: Text.Wrap
                                 }
@@ -411,6 +413,7 @@ Item {
                             Label {
                                 Layout.fillWidth: true
                                 text: modelData.replacement || ""
+                                textFormat: Text.PlainText
                                 color: theme.foreground
                                 wrapMode: Text.Wrap
                                 maximumLineCount: 4
@@ -421,6 +424,7 @@ Item {
                                 visible: (modelData.description || "") !== ""
                                 Layout.fillWidth: true
                                 text: modelData.description || ""
+                                textFormat: Text.PlainText
                                 color: shell.muted
                                 wrapMode: Text.Wrap
                                 font.pixelSize: 12

@@ -239,6 +239,7 @@ Item {
                         Label {
                             Layout.fillWidth: true
                             text: qsTr("Memory request failed: %1").arg(dictionaryModel.error)
+                            textFormat: Text.PlainText
                             color: shell.danger
                             wrapMode: Text.Wrap
                             font.pixelSize: 13
@@ -370,6 +371,7 @@ Item {
                                     Label {
                                         Layout.fillWidth: true
                                         text: modelData.heardForm || ""
+                                        textFormat: Text.PlainText
                                         wrapMode: Text.Wrap
                                         font.pixelSize: 13
                                     }
@@ -492,6 +494,7 @@ Item {
                                 Label {
                                     Layout.fillWidth: true
                                     text: modelData.canonicalWords || ""
+                                    textFormat: Text.PlainText
                                     font.pixelSize: 15
                                     wrapMode: Text.Wrap
                                 }
@@ -517,6 +520,7 @@ Item {
                                          && modelData.description !== modelData.canonicalWords
                                 Layout.fillWidth: true
                                 text: modelData.description || ""
+                                textFormat: Text.PlainText
                                 color: shell.muted
                                 wrapMode: Text.Wrap
                                 font.pixelSize: 12
@@ -548,6 +552,7 @@ Item {
                                 Layout.fillWidth: true
                                 text: qsTr("Also heard as: %1")
                                       .arg(dictionaryPage.wrongFormList(modelData.wrongForms || []))
+                                textFormat: Text.PlainText
                                 color: shell.muted
                                 wrapMode: Text.Wrap
                                 font.pixelSize: 12

@@ -1378,6 +1378,77 @@ private slots:
         QCOMPARE(category->property("currentValue").toString(), QStringLiteral("other"));
     }
 
+    void namesAndServerTextAreShownAsWritten() {
+        const QString marked = QStringLiteral("<b>x</b>");
+        const auto mark = [&](const char *json) { return parse(json); };
+        QTemporaryDir dir;
+        WindowFixture ui(dir.path());
+        ui.service.handler = [&](const QString &command, const QJsonObject &, Reply reply) {
+            if (command == QLatin1String("memory_get"))
+                ui.service.publish(QStringLiteral("memory"), memoryEvent(mark(R"({
+                    "scope_catalog":[{"id":"scope-all","scope_type":"everywhere"}],
+                    "trees":[{"node":{"id":"m1","canonical_words":"<b>word</b>","description":"<b>note</b>",
+                        "state":"active","kind":"term","origin":"manual","learning_enabled":true,
+                        "scopes":[{"scope_node_id":"scope-all","display_name":"<b>scope</b>"}]},
+                        "aliases":[{"id":"a1","heard_form":"<b>heard</b>","state":"active"}],"children":[]}],
+                    "tombstones":[{"id":"t1","canonical_words":"<b>gone</b>","description":"<b>why</b>",
+                        "scopes":[]}]})"), false, marked));
+            else if (command == QLatin1String("shortcuts_list"))
+                ui.service.publish(QStringLiteral("shortcuts"), mark(R"({"activeCount":1,"activeLimit":20,
+                    "loading":false,"error":"<b>refused</b>","shortcuts":[{"id":"s1","trigger":"<b>say</b>",
+                    "replacement":"<b>type</b>","description":"<b>about</b>","is_active":true}]})"));
+            else if (command == QLatin1String("styles_get"))
+                ui.service.publish(QStringLiteral("styles"), mark(R"({"loaded":true,"loading":false,
+                    "error":"<b>refused</b>","snapshot":{
+                    "everywhere":{"rules_revision":1,"rules":[{"id":"e1","text":"<b>rule</b>","applied":true}]},
+                    "personas":[{"slug":"global","display_name":"<b>persona</b>","active_card":"standard"}],
+                    "apps":[{"bundle_id":"<b>id</b>","name":"<b>app</b>","persona_slug":"global",
+                             "placement":"assigned"}]}})"));
+            return replyOk(reply);
+        };
+        QJsonObject signedIn = stateWithSettings({});
+        signedIn.insert(QStringLiteral("name"), marked);
+        signedIn.insert(QStringLiteral("email"), QStringLiteral("<b>mail</b>"));
+        QVERIFY(ui.open(signedIn));
+        ui.service.publish(QStringLiteral("usage"), mark(R"({"loaded":true,"loading":false,"capped":true,
+            "plan":"<b>plan</b>","usageText":"<b>used</b>","remainingText":"<b>left</b>",
+            "resetLine":"<b>reset</b>","limitText":"<b>limit</b>","wordsBenefit":"<b>words</b>",
+            "licenceText":"<b>licence</b>","licenceNote":"<b>seat</b>","error":"<b>refused</b>"})"));
+        ui.service.publish(QStringLiteral("privacy"), mark(R"({"state":{},"loaded":true,"loading":false,
+            "error":"<b>refused</b>","localWarning":"<b>warning</b>"})"));
+        ui.service.publish(QStringLiteral("desktop"), mark(R"({"jobs":[
+            {"job":"pasting","ok":false,"detail":"<b>job</b>","bindings":[]}]})"));
+
+        for (int page = 0; page < 8; ++page) {
+            ui.window->setProperty("page", page);
+            QTest::qWait(200);
+        }
+        QStringList rendered;
+        int shown = 0;
+        const std::function<void(QQuickItem *)> look = [&](QQuickItem *from) {
+            const QVariant format = from->property("textFormat");
+            const QString text = from->property("text").toString();
+            if (format.isValid() && text.contains(QStringLiteral("<b>"))) {
+                ++shown;
+                if (format.toInt() != Qt::PlainText && !rendered.contains(text))
+                    rendered.append(text);
+            }
+            for (QQuickItem *child : from->childItems())
+                look(child);
+        };
+        look(ui.window->contentItem());
+        auto *styles = item(ui.window->contentItem(), QStringLiteral("stylesPage"));
+        QVERIFY(styles);
+        ui.window->setProperty("page", 6);
+        QVERIFY(QMetaObject::invokeMethod(styles, "confirmUseAcross",
+                                          Q_ARG(QVariant, QVariantMap({{"name", marked}, {"bundleId", "id"},
+                                                                       {"personaSlug", "global"}}))));
+        QTest::qWait(300);
+        look(ui.window->contentItem());
+        QVERIFY2(rendered.isEmpty(), qPrintable(rendered.join(QStringLiteral(" | "))));
+        QVERIFY2(shown > 30, qPrintable(QString::number(shown)));
+    }
+
     void busyOlderServiceShowsItsGoogleSignIn() {
         QTemporaryDir dir;
         WindowFixture ui(dir.path(), Service::Mode::Down);
