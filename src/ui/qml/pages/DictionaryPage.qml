@@ -41,6 +41,7 @@ Item {
 
     property string editingId: ""
     property int pendingSave: -1
+    property string savingId: ""
     property int pendingAlias: -1
     property int pendingRemoval: -1
     property string formError: ""
@@ -101,6 +102,7 @@ Item {
         formError = "";
         const note = dictionaryNoteField.text.trim();
         const category = dictionaryPage.dictionaryCategoryOptions[dictionaryCategoryBox.currentIndex].value;
+        savingId = editingId;
         if (editingId !== "")
             pendingSave = dictionaryModel.updateTerm(editingId, word, note, category);
         else
@@ -140,7 +142,8 @@ Item {
             }
             if (requestId === dictionaryPage.pendingSave) {
                 dictionaryPage.pendingSave = -1;
-                if (ok)
+                // The form may hold another word by now.
+                if (ok && dictionaryPage.editingId === dictionaryPage.savingId)
                     dictionaryPage.resetForm();
             }
         }

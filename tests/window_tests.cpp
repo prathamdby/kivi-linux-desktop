@@ -290,6 +290,52 @@ private slots:
         QCOMPARE(wrongForm->property("text").toString(), QStringLiteral("half typed"));
     }
 
+    void aSaveReplyKeepsTheWordOpenedMeanwhile_data() {
+        QTest::addColumn<QString>("savedId");
+
+        QTest::newRow("an edited word") << "m1";
+        QTest::newRow("a new word") << QString();
+    }
+
+    void aSaveReplyKeepsTheWordOpenedMeanwhile() {
+        QFETCH(QString, savedId);
+
+        QTemporaryDir dir;
+        WindowFixture ui(dir.path());
+        ui.service.handler = [&](const QString &command, const QJsonObject &, Reply reply) {
+            if (command == QLatin1String("memory_update") || command == QLatin1String("memory_create")) {
+                ui.service.hold(std::move(reply));
+                return true;
+            }
+            if (command == QLatin1String("memory_get"))
+                ui.service.publish(QStringLiteral("memory"), memoryEvent(emptyForest()));
+            return replyOk(reply);
+        };
+        QVERIFY(ui.open(stateWithSettings({})));
+        ui.window->setProperty("page", 4);
+        QTRY_VERIFY_WITH_TIMEOUT(!ui.models.dictionaryModel()->loading(), 2000);
+        auto *form = item(ui.window->contentItem(), QStringLiteral("dictionaryPage"));
+        auto *word = item(ui.window->contentItem(), QStringLiteral("dictionaryWordField"));
+        QVERIFY(form && word);
+
+        if (savedId.isEmpty())
+            word->setProperty("text", QStringLiteral("Quorvyn"));
+        else
+            QVERIFY(QMetaObject::invokeMethod(
+                form, "beginEdit",
+                Q_ARG(QVariant, QVariantMap({{"id", savedId}, {"canonicalWords", "Quorvyn"}}))));
+        QVERIFY(QMetaObject::invokeMethod(form, "submitForm"));
+        QTRY_COMPARE_WITH_TIMEOUT(ui.service.held.size(), 1, 2000);
+        QVERIFY(QMetaObject::invokeMethod(
+            form, "beginEdit", Q_ARG(QVariant, QVariantMap({{"id", "m2"}, {"canonicalWords", "Nimbu"}}))));
+
+        QSignalSpy finished(ui.models.dictionaryModel(), &kivi::ui::DictionaryModel::requestFinished);
+        ui.service.releaseAll();
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 2000);
+        QCOMPARE(form->property("editingId").toString(), QStringLiteral("m2"));
+        QCOMPARE(word->property("text").toString(), QStringLiteral("Nimbu"));
+    }
+
     void supersededSaveReplyKeepsPendingForm() {
         QTemporaryDir dir;
         WindowFixture ui(dir.path());
