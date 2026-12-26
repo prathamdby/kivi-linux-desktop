@@ -152,6 +152,8 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 currentIndex: win.page
+                // An older service that is finishing its work is shown and takes no commands.
+                enabled: serviceLink.connected || !serviceLink.showing
 
                 // Record
                 RecordPage {

@@ -1233,6 +1233,31 @@ private slots:
         QVERIFY2(phase->isVisible() && !status->isVisible(),
                  qPrintable(QStringLiteral("record page shows \"%1\" instead of Listening…")
                                 .arg(status->property("text").toString())));
+
+        QQuickItem *stop = findItemByText(ui.window->contentItem(), QStringLiteral("Stop"));
+        QVERIFY(stop);
+        QVERIFY(!stop->isEnabled());
+        QTest::keyClick(ui.window, Qt::Key_Space);
+        QTest::keyClick(ui.window, Qt::Key_Escape);
+        QCOMPARE(ui.models.serviceLink()->error(), QString());
+    }
+
+    void busyOlderServiceShowsItsGoogleSignIn() {
+        QTemporaryDir dir;
+        WindowFixture ui(dir.path(), Service::Mode::Down);
+        BusyOlder older;
+        older.state = state(false);
+        older.state.insert(QStringLiteral("oauthPending"), true);
+        QVERIFY(older.listen(ui.service.path));
+        ui.service.client.keepServiceRunning([] { return false; }, 40, 40);
+        ui.service.client.connectToService();
+        QTRY_VERIFY_WITH_TIMEOUT(ui.models.accountModel()->oauthPending(), 2000);
+        QVERIFY(ui.open(state(true)));
+
+        QQuickItem *cancel = item(ui.window->contentItem(), QStringLiteral("googleCancelButton"));
+        QVERIFY(cancel);
+        QVERIFY(cancel->isVisible());
+        QVERIFY(!cancel->isEnabled());
     }
 
     void restartedServiceIsAskedForTheOpenPageAgain() {

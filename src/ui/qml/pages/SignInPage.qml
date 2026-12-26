@@ -10,7 +10,7 @@ Item {
     property bool usePassword: true
     property string lastRequestedEmail: ""
 
-    visible: serviceLink.connected && !accountModel.signedIn
+    visible: serviceLink.showing && !accountModel.signedIn
     Layout.fillWidth: true
     Layout.fillHeight: true
 
@@ -114,6 +114,7 @@ Item {
                 visible: accountModel.oauthPending
                 Layout.alignment: Qt.AlignLeft
                 flat: true
+                objectName: "googleCancelButton"
                 text: qsTr("Cancel sign-in")
                 focusPolicy: Qt.NoFocus
                 Material.roundedScale: theme.radius

@@ -34,12 +34,13 @@ protected:
     void request(const QString &command, const QJsonObject &params = {}, Reply reply = {});
     void reportNotice(const QString &text);
     // True when a command must not be sent. `error` is the down-service sentence
-    // only when the service is down. An outdated window leaves it empty.
+    // only when no service answers.
     bool unavailable(QString &error) const;
     QJsonObject unwrapEvent(const QJsonObject &payload) const;
     QJsonObject stateFrom(const QJsonObject &payload) const;
 
 private:
+    bool takesNoCommands() const;
     void dropReplies();
 
     kivi::ipc::Client *m_client;

@@ -33,7 +33,7 @@ void Model::dropReplies() {
 }
 
 void Model::request(const QString &command, const QJsonObject &params, Reply reply) {
-    if (m_client->outdated())
+    if (takesNoCommands())
         return;
     m_client->request(command, params, m_requests.get(), std::move(reply));
 }
@@ -44,7 +44,7 @@ void Model::reportNotice(const QString &text) {
 }
 
 bool Model::unavailable(QString &error) const {
-    if (m_client->outdated()) {
+    if (takesNoCommands()) {
         error.clear();
         return true;
     }
@@ -53,6 +53,11 @@ bool Model::unavailable(QString &error) const {
         return true;
     }
     return false;
+}
+
+// A newer service, or an older one that is finishing its work.
+bool Model::takesNoCommands() const {
+    return m_client->outdated() || (m_client->showing() && !m_client->connected());
 }
 
 QJsonObject Model::unwrapEvent(const QJsonObject &payload) const {
