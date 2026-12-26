@@ -205,7 +205,11 @@ void Account::registerSignIn(Commands &commands) {
         else
             emit signInStateChanged();
     });
-    on("sign_out", [this](const QJsonObject &) { signOut(); });
+    // Answers last, so that whoever ends the service on the answer stays signed out.
+    commands.command(QStringLiteral("sign_out"), [this](const QJsonObject &, Reply reply) {
+        m_notices.clearError();
+        signOut([this, reply = std::move(reply)] { reply(true, m_commands->status(), {}); });
+    });
 }
 
 } // namespace kivi::account

@@ -51,7 +51,8 @@ private:
 
     void registerSignIn(Commands &commands);
     // Sign-out with the removal of the account's local data.
-    void signOut();
+    // `removed` runs once the stored sign-in has been dealt with.
+    void signOut(std::function<void()> removed);
     // A sign-in attempt's end, told to the person through the shared notice.
     Reply signInEnded();
     void applyScope();
