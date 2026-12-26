@@ -109,10 +109,14 @@ void Account::applyScope() {
         m_data->usage().refresh(true);
 }
 
-void Account::signOut() {
+void Account::signOut(std::function<void()> removed) {
     m_take->signedOut();
-    m_deletions->removeAccountData(
-        [this](std::function<void(bool)> removed) { m_auth.signOut(m_deletions.get(), std::move(removed)); });
+    m_deletions->removeAccountData([this, removed = std::move(removed)](std::function<void(bool)> report) {
+        m_auth.signOut(m_deletions.get(), [report = std::move(report), removed](bool gone) {
+            report(gone);
+            removed();
+        });
+    });
 }
 
 Reply Account::signInEnded() {

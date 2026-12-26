@@ -708,10 +708,11 @@ private slots:
         QCOMPARE(readFile(entry), session);
 
         const auto signOut = rig.call("sign_out");
-        QCOMPARE(signOut->count, 1);
         QVERIFY(!rig.account->signInState().signedIn);
+        QTRY_COMPARE(signOut->count, 1);
+        // The answer comes once the keyring no longer holds the sign-in.
+        QVERIFY(!QFile::exists(entry));
         QVERIFY(!QFile::exists(rig.sessionFile()));
-        QTRY_VERIFY(!QFile::exists(entry));
         QVERIFY(tools.lines().contains(QStringLiteral("clear service kivi key ") + key));
     }
 

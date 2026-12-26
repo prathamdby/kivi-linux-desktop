@@ -152,10 +152,6 @@ private slots:
         QVERIFY(harness.call("sign_out"));
         QVERIFY(!QFile::exists(entry));
 
-        // Sign-out may still be with the keyring; stopping the service finishes it.
-        QVERIFY(harness.restart());
-        QVERIFY(!signedIn());
-
         // A session file from a machine that had no keyring moves into it.
         QVERIFY(writeDemoSession(dir + "/data"));
         QVERIFY(harness.restart());
