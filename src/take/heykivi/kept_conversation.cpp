@@ -24,10 +24,14 @@ void KeptConversation::save() {
     m_store.save(m_closed ? Conversation() : m_conversation, account);
 }
 
-void KeptConversation::clear() {
+void KeptConversation::drop() {
     m_conversation = {};
     m_closed = false;
     m_restored = false;
+}
+
+void KeptConversation::clear() {
+    drop();
     m_store.clear();
 }
 

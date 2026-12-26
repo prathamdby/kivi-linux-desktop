@@ -10,7 +10,6 @@
 #include "take/heykivi/target.h"
 #include "take/heykivi/undo.h"
 
-#include <QElapsedTimer>
 #include <QObject>
 #include <QTimer>
 #include <QVariantMap>
@@ -42,13 +41,16 @@ public:
     void setScreenContext(bool on) { m_screenContext = on; }
     void setIncognito(bool on) { m_kept.setIncognito(on); }
 
-    void keyDown();
-    void keyUp();
+    // `at` is when the key itself moved, in milliseconds on the keyTime() clock or the caller's own.
+    static qint64 keyTime();
+    void keyDown(qint64 at = keyTime());
+    void keyUp(qint64 at = keyTime());
     void instruction(const QString &text);
     void cancel();
 
     void restore();
-    void forget();
+    void forget();          // signed out: what is kept is deleted
+    void accountSwitched(); // another account or workspace: what is kept stays its owner's
     void dictationStarted();
     void dictationHeard();
     void dictationDelivered(const FocusedWindow &window, const QString &raw, const QString &pasted);
@@ -73,6 +75,7 @@ signals:
     void listenDiscarded();
     void changed();
     void hintChanged();
+    void resultReady(); // Kivi's answer has arrived
 
 private:
     enum class Stage {
@@ -84,7 +87,8 @@ private:
         Writing
     };
 
-    void startListening();
+    void leaveConversation();
+    void startListening(qint64 at);
     void finishListening();
     void search(bool answering, std::function<void(Target)> done);
     void retarget(std::function<void()> then); // looks again if Kivi asked which text
@@ -109,7 +113,7 @@ private:
     std::unique_ptr<QObject> m_job;         // the request in flight
     std::optional<Instruction> m_waiting;   // heard before the target was found
 
-    QElapsedTimer m_press;
+    qint64 m_pressedAt = 0;
     QTimer m_editHint, m_boxLinger;
     QString m_hint;
     bool m_screenContext = false;

@@ -150,8 +150,12 @@ public:
 
 class FakeAccountPort : public QObject, public AccountPort {
 public:
-    std::optional<AccountScope> scope() const override { return AccountScope{"user-1", "org-1", "workspace-1"}; }
-    void bearer(QObject *, BearerCallback) override {}
+    std::optional<AccountScope> scope() const override { return current; }
+    void bearer(QObject *context, BearerCallback done) override {
+        if (silentBearer)
+            return;
+        QTimer::singleShot(0, context, [this, done] { done(bearerError.isEmpty(), "org-jwt", bearerError); });
+    }
     void refreshBearer(QObject *, BearerCallback) override {}
     void usageChanged() override { ++usage; }
     void get(const QString &path, QObject *context, ApiCallback done) override {
@@ -181,7 +185,9 @@ public:
     }
 
     int readyStatus = 200, status = 200;
-    bool silent = false, silentReady = false, readyContextOutlivedReply = false;
+    bool silent = false, silentReady = false, silentBearer = false, readyContextOutlivedReply = false;
+    std::optional<AccountScope> current = AccountScope{"user-1", "org-1", "workspace-1"};
+    QString bearerError;
     int usage = 0;
     QJsonObject envelope;
     QString edited;

@@ -2,6 +2,7 @@
 
 #include "take/heykivi/target_search.h"
 
+#include <QElapsedTimer>
 #include <QPointer>
 
 #include <utility>
@@ -47,7 +48,13 @@ Controller::Controller(DesktopPort &desktop, AccountPort &account, const QString
 
 Controller::~Controller() = default;
 
-void Controller::keyDown() {
+qint64 Controller::keyTime() {
+    QElapsedTimer clock;
+    clock.start();
+    return clock.msecsSinceReference();
+}
+
+void Controller::keyDown(qint64 at) {
     if (m_stage == Stage::Writing || m_stage == Stage::Requesting || m_stage == Stage::Transcribing
         || m_undo.running())
         return;
@@ -55,7 +62,7 @@ void Controller::keyDown() {
         finishListening();
         return;
     }
-    startListening();
+    startListening(at);
     if (m_kept.openQuestion()) {
         setHint(tr("answer kivi"));
         retarget([] {});
@@ -64,10 +71,10 @@ void Controller::keyDown() {
     }
 }
 
-void Controller::keyUp() {
+void Controller::keyUp(qint64 at) {
     if (m_stage != Stage::Listening)
         return;
-    if (m_press.elapsed() >= m_timings.heyKivi.holdToSubmit) {
+    if (at - m_pressedAt >= m_timings.heyKivi.holdToSubmit) {
         finishListening();
         return;
     }
@@ -75,11 +82,11 @@ void Controller::keyUp() {
     setHint(tr("listening — tap again to finish"));
 }
 
-void Controller::startListening() {
+void Controller::startListening(qint64 at) {
     m_search.reset();
     m_editHint.stop();
     m_stage = Stage::Listening;
-    m_press.start();
+    m_pressedAt = at;
     m_waiting.reset();
     m_undo.drop();
     m_boxLinger.stop();
@@ -188,10 +195,12 @@ void Controller::send(const Instruction &instruction) {
 
 void Controller::answered(Answered result) {
     m_target = std::move(result.target);
-    if (result.failure)
+    if (result.failure) {
         m_place.fail(*result.failure);
-    else
-        m_place.apply(*result.applied);
+        return;
+    }
+    m_place.apply(*result.applied);
+    emit resultReady();
 }
 
 void Controller::undo() {
@@ -220,12 +229,23 @@ void Controller::restore() {
 }
 
 void Controller::forget() {
+    leaveConversation();
+    m_kept.clear();
+    closeBox();
+}
+
+void Controller::accountSwitched() {
+    leaveConversation();
+    m_kept.drop();
+    closeBox();
+    restore();
+}
+
+void Controller::leaveConversation() {
     cancel();
     m_recent.clear();
-    m_kept.clear();
     m_target = {};
     m_undo.drop();
-    closeBox();
 }
 
 void Controller::dictationStarted() {
@@ -298,7 +318,7 @@ void Controller::followUp() {
         const Turn *turn = m_view.text.isEmpty() ? m_view.selectedTurn(m_kept.value()) : nullptr;
         if (turn && turn->kind == OutcomeKind::Author)
             target.revisesTurnId = turn->turnId;
-        startListening();
+        startListening(keyTime());
         targetResolved(std::move(target));
     }
     m_stage = Stage::Latched;

@@ -23,7 +23,8 @@ public:
     void take(const Applied &applied);
     bool restore(); // false when there is nothing to read back into
     void save();
-    void clear();
+    void drop();  // from memory only
+    void clear(); // from memory and disk
 
 private:
     QString owner() const;
