@@ -981,5 +981,12 @@
   "This setting is managed by your organization.": "Denne indstilling styres af din organisation.",
   "Your organization enforces zero data retention. This can't be changed here.": "Din organisation kræver ingen datalagring. Det kan ikke ændres her.",
   "We couldn't save this. We had a problem on our side. Try again in a moment.": "Vi kunne ikke gemme dette. Der opstod et problem hos os. Prøv igen om et øjeblik.",
-  "We couldn't save this. Try again.": "Vi kunne ikke gemme dette. Prøv igen."
+  "We couldn't save this. Try again.": "Vi kunne ikke gemme dette. Prøv igen.",
+  "Cancelling…": "Annullerer…",
+  "Keeps new history and learned memory on each team member’s device.": "Gemmer ny historik og lært hukommelse på hvert teammedlems enhed.",
+  "New history and learned memory stay on this PC. Audio still goes to Kivi for transcription.": "Ny historik og lært hukommelse bliver på denne pc. Lyd sendes stadig til Kivi til transskription.",
+  "Saving organization policy. The change is not active until the server confirms it.": "Gemmer organisationspolitikken. Ændringen er ikke aktiv, før serveren bekræfter den.",
+  "Scheduling…": "Planlægger…",
+  "Wipes your dictation data from our servers in 7 days. History and memory on this PC are cleared too.": "Sletter dine dikteringsdata fra vores servere om 7 dage. Historik og hukommelse på denne pc ryddes også.",
+  "Your dictation data will be wiped on %1. You can cancel until then.": "Dine dikteringsdata slettes %1. Du kan annullere indtil da."
 }

@@ -1027,5 +1027,12 @@
   "This setting is managed by your organization.": "This setting is managed by your organization.",
   "Your organization enforces zero data retention. This can't be changed here.": "Your organization enforces zero data retention. This can't be changed here.",
   "We couldn't save this. We had a problem on our side. Try again in a moment.": "We couldn't save this. We had a problem on our side. Try again in a moment.",
-  "We couldn't save this. Try again.": "We couldn't save this. Try again."
+  "We couldn't save this. Try again.": "We couldn't save this. Try again.",
+  "Cancelling…": "Cancelling…",
+  "Keeps new history and learned memory on each team member’s device.": "Keeps new history and learned memory on each team member’s device.",
+  "New history and learned memory stay on this PC. Audio still goes to Kivi for transcription.": "New history and learned memory stay on this PC. Audio still goes to Kivi for transcription.",
+  "Saving organization policy. The change is not active until the server confirms it.": "Saving organization policy. The change is not active until the server confirms it.",
+  "Scheduling…": "Scheduling…",
+  "Wipes your dictation data from our servers in 7 days. History and memory on this PC are cleared too.": "Wipes your dictation data from our servers in 7 days. History and memory on this PC are cleared too.",
+  "Your dictation data will be wiped on %1. You can cancel until then.": "Your dictation data will be wiped on %1. You can cancel until then."
 }
