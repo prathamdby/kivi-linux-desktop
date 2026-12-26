@@ -68,8 +68,10 @@ public:
     }
 
     bool own(const Formats &formats) override {
-        m_owned = formats;
+        // The wait for a timestamp also serves the news that an earlier selection
+        // was lost, which must not clear the new one.
         m_since = freshTime();
+        m_owned = formats;
         xcb_set_selection_owner(m_x.get(), m_window, m_x.atom("CLIPBOARD"), m_since);
         return owns();
     }
@@ -163,7 +165,8 @@ private:
         m_read.active = true;
         m_read.limit = limit;
         xcb_delete_property(m_x.get(), m_window, property);
-        xcb_convert_selection(m_x.get(), m_window, m_x.atom("CLIPBOARD"), target, property, m_x.lastTime());
+        // An owner may refuse a request stamped before it took the selection.
+        xcb_convert_selection(m_x.get(), m_window, m_x.atom("CLIPBOARD"), target, property, XCB_CURRENT_TIME);
         m_x.flush();
         const QPointer<X11Clipboard> self(this);
         waitUntil(
@@ -303,11 +306,13 @@ private:
             reply.property = property;
         } else {
             const QByteArray name = m_x.atomName(request.target);
-            for (const Format &format : m_owned) {
+            for (Format format : std::as_const(m_owned)) {
                 if (format.mime.toUtf8() != name)
                     continue;
-                if (isTextTarget(name))
+                if (isTextTarget(name) && fromFocusedClient(request.requestor))
                     ++m_requests;
+                if (name == "STRING")
+                    format.data = latin1(format.data);
                 if (format.data.size() > chunk()) {
                     const int stalled = Kivi::kTimings.desktop.x11StalledTransfer;
                     m_transfers.remove_if([stalled](const Transfer &t) { return t.idle.elapsed() > stalled; });
@@ -329,6 +334,26 @@ private:
         xcb_send_event(m_x.get(), 0, request.requestor, XCB_EVENT_MASK_NO_EVENT,
                        reinterpret_cast<const char *>(&reply));
         m_x.flush();
+    }
+
+    // ICCCM's STRING is Latin-1. One copied from another app already is.
+    QByteArray latin1(const QByteArray &string) const {
+        for (const Format &format : m_owned) {
+            if (format.mime == QLatin1String("UTF8_STRING") && format.data == string)
+                return QString::fromUtf8(string).toLatin1();
+        }
+        return string;
+    }
+
+    // Clipboard managers read too, and theirs is not the paste. With no window
+    // manager to say who has the focus, any reader counts.
+    bool fromFocusedClient(xcb_window_t requestor) {
+        const QByteArray active = m_x.property(m_x.root(), m_x.atom("_NET_ACTIVE_WINDOW"));
+        if (active.size() < qsizetype(sizeof(xcb_window_t)))
+            return true;
+        const auto window = *reinterpret_cast<const xcb_window_t *>(active.constData());
+        const uint32_t client = ~xcb_get_setup(m_x.get())->resource_id_mask;
+        return window == XCB_WINDOW_NONE || (window & client) == (requestor & client);
     }
 
     struct Read {

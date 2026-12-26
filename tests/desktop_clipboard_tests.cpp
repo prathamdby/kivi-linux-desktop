@@ -291,6 +291,7 @@ public:
     QList<QPair<QByteArray, QByteArray>> formats;
     bool silent = false;
     bool password = false;
+    bool mindsTime = false; // refuses a request stamped before it took the selection
     std::atomic<bool> ready{false};
     QByteArray readBack;
     std::atomic<bool> readDone{false};
@@ -303,6 +304,8 @@ public:
             QTest::qWait(10);
         return ready && !failed;
     }
+
+    xcb_window_t id() const { return window; }
 
     void request(const QByteArray &mime) {
         wanted = mime;
@@ -324,6 +327,22 @@ private:
         const xcb_atom_t atom = reply ? reply->atom : xcb_atom_t(XCB_ATOM_NONE);
         std::free(reply);
         return atom;
+    }
+
+    // The server stamps the event that a change to our own window raises.
+    xcb_timestamp_t serverTime(xcb_connection_t *connection) {
+        xcb_change_property(connection, XCB_PROP_MODE_APPEND, window, XCB_ATOM_WM_NAME, XCB_ATOM_STRING, 8, 0,
+                            nullptr);
+        xcb_flush(connection);
+        while (xcb_generic_event_t *event = xcb_wait_for_event(connection)) {
+            const bool stamped = (event->response_type & 0x7f) == XCB_PROPERTY_NOTIFY;
+            const xcb_timestamp_t time =
+                stamped ? reinterpret_cast<xcb_property_notify_event_t *>(event)->time : XCB_CURRENT_TIME;
+            std::free(event);
+            if (stamped)
+                return time;
+        }
+        return XCB_CURRENT_TIME;
     }
 
     void reply(xcb_connection_t *connection, const xcb_selection_request_event_t &request, xcb_atom_t property) {
@@ -356,7 +375,8 @@ private:
         const xcb_atom_t clipboard = intern(connection, "CLIPBOARD");
         const xcb_atom_t targets = intern(connection, "TARGETS");
         const xcb_atom_t incr = intern(connection, "INCR");
-        xcb_set_selection_owner(connection, window, clipboard, XCB_CURRENT_TIME);
+        const xcb_timestamp_t since = serverTime(connection);
+        xcb_set_selection_owner(connection, window, clipboard, since);
         xcb_flush(connection);
         ready = true;
 
@@ -383,7 +403,9 @@ private:
             if (type == XCB_SELECTION_REQUEST && !silent) {
                 const auto &request = *reinterpret_cast<xcb_selection_request_event_t *>(event);
                 const xcb_atom_t property = request.property ? request.property : request.target;
-                if (request.target == targets) {
+                if (mindsTime && request.time != XCB_CURRENT_TIME && request.time < since) {
+                    reply(connection, request, XCB_ATOM_NONE);
+                } else if (request.target == targets) {
                     QList<xcb_atom_t> atoms{targets};
                     for (const auto &format : formats)
                         atoms.append(intern(connection, format.first));
@@ -904,6 +926,57 @@ private slots:
         QVERIFY(!copied.wait(Kivi::kTimings.desktop.clipboardRead));
         QCOMPARE(copied.count(), 0);
         QCOMPARE(clipboard->text(), QStringLiteral("secret"));
+    }
+
+    void aCopyMadeAfterKivisLastEventIsReadable() {
+        auto connection = X11Connection::open();
+        auto clipboard = makeX11Clipboard(*connection);
+        QVERIFY(clipboard->own(textFormats(QStringLiteral("ours"))));
+        QTest::qWait(50);
+        X11Peer peer;
+        peer.mindsTime = true;
+        peer.formats = {{"UTF8_STRING", "theirs"}};
+        QVERIFY(peer.start());
+        QCOMPARE(clipboard->text(), QStringLiteral("theirs"));
+    }
+
+    void onlyTheFocusedAppsReadCounts() {
+        auto connection = X11Connection::open();
+        auto clipboard = makeX11Clipboard(*connection);
+        QVERIFY(clipboard->own(textFormats(QStringLiteral("ours"))));
+        X11Peer app;
+        QVERIFY(app.start());
+        QVERIFY(clipboard->clear());
+        QVERIFY(clipboard->own(textFormats(QStringLiteral("ours"))));
+        // What a window manager says has the focus.
+        const xcb_window_t focused = app.id();
+        xcb_change_property(connection->get(), XCB_PROP_MODE_REPLACE, connection->root(),
+                            connection->atom("_NET_ACTIVE_WINDOW"), XCB_ATOM_WINDOW, 32, 1, &focused);
+        connection->flush();
+
+        X11Peer manager;
+        QVERIFY(manager.start());
+        QVERIFY(clipboard->own(textFormats(QStringLiteral("ours"))));
+        manager.request("UTF8_STRING");
+        QTRY_VERIFY_WITH_TIMEOUT(manager.readDone.load(), 2000);
+        QCOMPARE(clipboard->requests(), 0u);
+        app.request("UTF8_STRING");
+        QTRY_VERIFY_WITH_TIMEOUT(app.readDone.load(), 2000);
+        QCOMPARE(clipboard->requests(), 1u);
+
+        xcb_delete_property(connection->get(), connection->root(), connection->atom("_NET_ACTIVE_WINDOW"));
+        connection->flush();
+    }
+
+    void stringIsServedAsLatin1() {
+        auto connection = X11Connection::open();
+        auto clipboard = makeX11Clipboard(*connection);
+        X11Peer peer;
+        QVERIFY(peer.start());
+        QVERIFY(clipboard->own(textFormats(QStringLiteral("caf\u00e9"))));
+        peer.request("STRING");
+        QTRY_VERIFY_WITH_TIMEOUT(peer.readDone.load(), 2000);
+        QCOMPARE(peer.readBack, QByteArray("caf\xe9"));
     }
 };
 
