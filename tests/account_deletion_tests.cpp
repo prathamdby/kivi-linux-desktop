@@ -226,6 +226,48 @@ private slots:
         QVERIFY(!owed(rig, QStringLiteral("receipt-wide")));
     }
 
+    void deletionDropsThePasteTextItCovers() {
+        AccountRig rig;
+        QVERIFY(rig.seedSession(kOrg, kWorkspace));
+        PrivacyHold privacy(rig);
+        QVERIFY(rig.start());
+        QTRY_VERIFY(rig.topic(QStringLiteral("privacy")).value(QStringLiteral("loaded")).toBool());
+        const AccountScope here{kUser, kOrg, kWorkspace};
+        const AccountScope elsewhere{kUser, kOrg, kElsewhere};
+        rig.textRing->setScope(elsewhere);
+        rig.textRing->remember(QStringLiteral("other workspace"));
+        rig.textRing->setScope(here);
+        rig.textRing->remember(QStringLiteral("deleted words"));
+
+        privacy.body = receipt(QStringLiteral("receipt-paste"), kUser,
+                               QDateTime::currentDateTimeUtc().addSecs(120).toString(Qt::ISODateWithMs), kOrg,
+                               kWorkspace);
+        const auto answer = rig.call(QStringLiteral("privacy_get"));
+        QTRY_COMPARE(answer->count, 1);
+        QCOMPARE(rig.textRing->latest(), QString());
+        rig.textRing->setScope(elsewhere);
+        QCOMPARE(rig.textRing->latest(), QStringLiteral("other workspace"));
+    }
+
+    void signOutDropsThePasteTextAndKeepsOtherAccounts() {
+        AccountRig rig;
+        QVERIFY(rig.seedSession(kOrg, kWorkspace));
+        QVERIFY(rig.start());
+        const AccountScope mine{kUser, kOrg, kWorkspace};
+        const AccountScope theirs{QStringLiteral("user-2"), kOrg, kWorkspace};
+        rig.textRing->setScope(theirs);
+        rig.textRing->remember(QStringLiteral("their words"));
+        rig.textRing->setScope(mine);
+        rig.textRing->remember(QStringLiteral("my words"));
+
+        const auto answer = rig.call(QStringLiteral("sign_out"));
+        QCOMPARE(answer->count, 1);
+        rig.textRing->setScope(mine);
+        QCOMPARE(rig.textRing->latest(), QString());
+        rig.textRing->setScope(theirs);
+        QCOMPARE(rig.textRing->latest(), QStringLiteral("their words"));
+    }
+
     void anotherUsersReceiptPurgesNothing() {
         AccountRig rig;
         QVERIFY(rig.seedSession(kOrg, kWorkspace));

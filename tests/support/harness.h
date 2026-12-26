@@ -132,7 +132,8 @@ public:
         };
         config.makeAccount = [](const kivi::service::AccountParts &parts) {
             return std::make_unique<kivi::account::Account>(parts.endpoints, parts.timings, parts.history,
-                                                            parts.recordings, parts.clipboard, parts.notices);
+                                                            parts.recordings, parts.clipboard, parts.textRing,
+                                                            parts.notices);
         };
         config.makeTake = [this](const kivi::service::TakeParts &parts) {
             const kivi::take::SessionFactory sessions = [this, &endpoints = parts.endpoints, &timings = parts.timings](

@@ -32,7 +32,8 @@ std::unique_ptr<kivi::service::Service> makeService() {
     config.makeDesktop = [] { return std::make_unique<FakeDesktopPort>(); };
     config.makeAccount = [](const kivi::service::AccountParts &parts) {
         return std::make_unique<kivi::account::Account>(parts.endpoints, parts.timings, parts.history,
-                                                        parts.recordings, parts.clipboard, parts.notices);
+                                                        parts.recordings, parts.clipboard, parts.textRing,
+                                                        parts.notices);
     };
     config.makeTake = [](const kivi::service::TakeParts &parts) {
         return std::make_unique<kivi::take::Controller>(kivi::take::Services{

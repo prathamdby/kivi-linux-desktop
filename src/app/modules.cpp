@@ -21,7 +21,8 @@ service::Config serviceConfig() {
     config.makeDesktop = [] { return desktop::Desktop::detect(); };
     config.makeAccount = [](const service::AccountParts &parts) {
         return std::make_unique<account::Account>(parts.endpoints, parts.timings, parts.history, parts.recordings,
-                                                  parts.clipboard, parts.notices);
+                                                  parts.clipboard, parts.textRing,
+                                                  parts.notices);
     };
     config.makeTake = [](const service::TakeParts &parts) {
         return std::make_unique<take::Controller>(take::Services{

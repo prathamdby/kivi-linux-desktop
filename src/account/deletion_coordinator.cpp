@@ -3,6 +3,7 @@
 #include "store/clipboard.h"
 #include "store/history.h"
 #include "store/retainedaudio.h"
+#include "store/text_ring.h"
 
 #include <QHash>
 #include <QSet>
@@ -11,8 +12,9 @@ namespace kivi::account {
 
 DeletionCoordinator::DeletionCoordinator(DeletionLedger &ledger, HistoryStore &history,
                                          Kivi::RetainedAudioStore &recordings, Kivi::ClipboardHistory &clipboard,
-                                         TakePort &take)
-    : m_ledger(ledger), m_history(history), m_recordings(recordings), m_clipboard(clipboard), m_take(take) {}
+                                         store::TextRing &textRing, TakePort &take)
+    : m_ledger(ledger), m_history(history), m_recordings(recordings), m_clipboard(clipboard),
+      m_textRing(textRing), m_take(take) {}
 
 void DeletionCoordinator::setWarning(const Message &warning) {
     m_warning = warning;
@@ -63,6 +65,7 @@ bool DeletionCoordinator::purge(const DeletionPurge &deletion) {
          && ok;
     if (deletion.accountWide)
         ok = m_clipboard.purgeOwnerBefore(deletion.owner, deletion.beforeUtc) && ok;
+    ok = m_textRing.purge(deletion) && ok;
     if (m_scope && m_scope->userId == deletion.owner) {
         if (deletion.accountWide)
             emit accountWidePurged();
@@ -140,6 +143,14 @@ void DeletionCoordinator::removeAccountData(const std::function<void(std::functi
     const QString departing = m_scope ? m_scope->userId : QString();
     // While the clipboard history still belongs to the departing account.
     m_clipboard.clear();
+    if (!departing.isEmpty()) {
+        DeletionPurge everything;
+        everything.owner = departing;
+        everything.accountWide = true;
+        everything.beforeUtc = QDateTime::currentDateTimeUtc().addSecs(1);
+        // Gone from memory at once; a file that cannot be read now keeps it, shown to no other account.
+        m_textRing.purge(everything);
+    }
     const bool recordingsGone = departing.isEmpty() || m_recordings.clearOwner(departing);
     signOut([this, recordingsGone](bool secretsGone) {
         // Someone who has signed in since has nothing to be told about this.

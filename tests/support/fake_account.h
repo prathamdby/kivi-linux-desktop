@@ -9,6 +9,7 @@
 #include "store/deletion.h"
 #include "store/history.h"
 #include "store/retainedaudio.h"
+#include "store/text_ring.h"
 
 #include "fake_kivi.h"
 #include "files.h"
@@ -129,6 +130,7 @@ struct AccountRig {
     std::unique_ptr<HistoryStore> history;
     std::unique_ptr<Kivi::RetainedAudioStore> recordings;
     std::unique_ptr<Kivi::ClipboardHistory> clipboard;
+    std::unique_ptr<kivi::store::TextRing> textRing;
     FakeTake take;
     FakeNotices notices;
     FakeCommands commands;
@@ -143,14 +145,16 @@ private:
         if (scope && !now.userId.isEmpty())
             history->claimUnclaimed(now.userId, now.orgId, now.workspaceId);
         clipboard->setOwner(now.userId);
+        textRing->setScope(scope);
     }
 
     void build() {
         history = std::make_unique<HistoryStore>(dataDir() + "/history.sqlite");
         recordings = std::make_unique<Kivi::RetainedAudioStore>(dataDir() + "/retained-audio");
         clipboard = std::make_unique<Kivi::ClipboardHistory>(dataDir() + "/clipboard-history.json");
+        textRing = std::make_unique<kivi::store::TextRing>(dataDir() + "/text-ring.json");
         account = std::make_unique<kivi::account::Account>(Kivi::kEndpoints, timings, *history, *recordings,
-                                                           *clipboard, notices);
+                                                           *clipboard, *textRing, notices);
         commands.statusOf = [this] {
             const SignInState state = account->signInState();
             return QJsonObject{{"signedIn", state.signedIn}, {"email", state.email},

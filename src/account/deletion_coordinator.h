@@ -10,6 +10,9 @@ namespace Kivi {
 class ClipboardHistory;
 class RetainedAudioStore;
 }
+namespace kivi::store {
+class TextRing;
+}
 
 namespace kivi::account {
 
@@ -21,7 +24,7 @@ class DeletionCoordinator : public QObject {
 
 public:
     DeletionCoordinator(DeletionLedger &ledger, HistoryStore &history, Kivi::RetainedAudioStore &recordings,
-                        Kivi::ClipboardHistory &clipboard, TakePort &take);
+                        Kivi::ClipboardHistory &clipboard, store::TextRing &textRing, TakePort &take);
 
     // The account signed in now, if any.
     void setScope(const std::optional<AccountScope> &scope) { m_scope = scope; }
@@ -30,8 +33,8 @@ public:
     bool retryOwed();
     // Brings back the rows of failed recordings that history has lost.
     void reconcile();
-    // Signs out of this machine: the account's clipboard history and failed
-    // recordings go, and `signOut` drops the sign-in, telling what it is given
+    // Signs out of this machine: the account's clipboard history, paste text and
+    // failed recordings go, and `signOut` drops the sign-in, telling what it is given
     // whether the stored copy is gone. What could not be removed then shows as
     // localWarning().
     void removeAccountData(const std::function<void(std::function<void(bool)>)> &signOut);
@@ -52,6 +55,7 @@ private:
     HistoryStore &m_history;
     Kivi::RetainedAudioStore &m_recordings;
     Kivi::ClipboardHistory &m_clipboard;
+    store::TextRing &m_textRing;
     TakePort &m_take;
     std::optional<AccountScope> m_scope;
     Message m_warning;

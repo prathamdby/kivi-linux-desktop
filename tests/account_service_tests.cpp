@@ -24,7 +24,8 @@ private slots:
         kivi::service::Config config = fakes.config();
         config.makeAccount = [](const kivi::service::AccountParts &parts) {
             return std::make_unique<kivi::account::Account>(parts.endpoints, parts.timings, parts.history,
-                                                            parts.recordings, parts.clipboard, parts.notices);
+                                                            parts.recordings, parts.clipboard, parts.textRing,
+                                                            parts.notices);
         };
         kivi::service::Service service(config);
         QVERIFY(service.listen());

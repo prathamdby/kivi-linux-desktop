@@ -12,6 +12,9 @@ namespace Kivi {
 class ClipboardHistory;
 class RetainedAudioStore;
 }
+namespace kivi::store {
+class TextRing;
+}
 
 namespace kivi::account {
 
@@ -24,8 +27,8 @@ class Account : public AccountModule {
 public:
     // The sign-in and the deletion ledger live where KiviPaths says.
     Account(const Kivi::Endpoints &endpoints, const Kivi::Timings &timings, HistoryStore &history,
-            Kivi::RetainedAudioStore &recordings, Kivi::ClipboardHistory &clipboard, Notices &notices,
-            QObject *parent = nullptr);
+            Kivi::RetainedAudioStore &recordings, Kivi::ClipboardHistory &clipboard, store::TextRing &textRing,
+            Notices &notices, QObject *parent = nullptr);
     ~Account() override;
 
     void setTake(TakePort &take) override { m_take = &take; }
@@ -47,6 +50,7 @@ private:
         HistoryStore &history;
         Kivi::RetainedAudioStore &recordings;
         Kivi::ClipboardHistory &clipboard;
+        store::TextRing &textRing;
     };
 
     void registerSignIn(Commands &commands);
