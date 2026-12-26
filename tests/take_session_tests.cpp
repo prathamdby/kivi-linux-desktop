@@ -567,14 +567,15 @@ private slots:
                                    {"output_suspect", true}});
             return true;
         };
-        take.config.replay = Replay{"12345678-1234-5678-9abc-def012345678", QByteArray(2 * kFrameBytes, 'z')};
+        take.config.takeId = "12345678-1234-5678-9abc-def012345678";
+        take.config.replay = Replay{QByteArray(2 * kFrameBytes, 'z')};
         auto capture = std::make_unique<Mic>();
         take.mic = capture.get();
         take.open(std::move(capture));
         QVERIFY2(take.ended(), qPrintable(take.failure));
         QCOMPARE(take.failure, "");
         QVERIFY(!take.mic->running);
-        QCOMPARE(take.ear.context.value("client_take_id").toString(), take.config.replay->takeId);
+        QCOMPARE(take.ear.context.value("client_take_id").toString(), take.config.takeId);
         QCOMPARE(take.ear.pcm, take.config.replay->pcm);
         QCOMPARE(take.text.formatted, "polished");
         QCOMPARE(take.text.raw, "raw");
