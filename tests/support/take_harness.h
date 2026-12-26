@@ -89,7 +89,11 @@ public:
     }
 
     void start() override { started = true; }
-    void stopCapture() override { captureStopped = true; }
+    void stopCapture() override {
+        captureStopped = true;
+        if (failsOnStop)
+            emit failed({QStringLiteral("CAPTURE_FAILED"), {"Microphone capture failed.", {}, {}}});
+    }
     void finish(const Kivi::ScreenContext &context) override {
         finished = true;
         screen = context;
@@ -120,6 +124,7 @@ public:
     Kivi::ScreenContext screen;
     bool started = false;
     bool captureStopped = false;
+    bool failsOnStop = false; // the microphone fails as it stops
     bool finished = false;
     bool ended = false;
     std::shared_ptr<QString> cancelReason;

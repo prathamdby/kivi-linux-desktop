@@ -165,6 +165,25 @@ private slots:
         QVERIFY(app.desktop.deliveries.isEmpty());
     }
 
+    void aMicrophoneThatFailsAsItStopsEndsTheTake_data() {
+        QTest::addColumn<bool>("screenContext");
+        QTest::newRow("plain") << false;
+        QTest::newRow("with the screen") << true;
+    }
+
+    void aMicrophoneThatFailsAsItStopsEndsTheTake() {
+        QFETCH(bool, screenContext);
+        TakeHarness app;
+        app.edit([&](Settings &all) { all.screenContext = screenContext; });
+        QVERIFY(app.call(TakeCommand::Start));
+        QVERIFY(app.untilListening());
+        app.session()->failsOnStop = true;
+        QVERIFY(app.call(TakeCommand::Stop));
+        QCOMPARE(app.phase(), "idle");
+        QVERIFY(app.call(TakeCommand::Start));
+        QVERIFY(app.untilListening());
+    }
+
     void kivisOwnWindowIsNamedKivi() {
         TakeHarness app;
         app.desktop.window = FocusedWindow{"io.github.prathamdby.kivi", "History", "0x1", 1};

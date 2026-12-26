@@ -164,6 +164,8 @@ void Take::endSpeech() {
         return;
     setStage(Stage::Finishing);
     m_session->stopCapture();
+    if (!m_session) // the microphone failed as it stopped, which ended the take
+        return;
     const bool withScreen = m_spec.kind == Kind::Dictation && m_spec.settings.screenContext && !isPrivate()
                             && !m_windowIsKivi;
     if (!withScreen) {
