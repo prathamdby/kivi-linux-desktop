@@ -1,10 +1,13 @@
 #pragma once
 
+#include "core/hotkey_chords.h"
+
 #include <QDateTime>
 #include <QJsonObject>
 #include <QString>
 #include <QStringList>
 
+#include <chrono>
 #include <functional>
 #include <optional>
 
@@ -71,11 +74,36 @@ struct CopyProbe {
     QString text;
 };
 
+// The clock every key edge is stamped with: milliseconds that only go forward,
+// the same in every process.
+inline qint64 monotonicMs() {
+    using namespace std::chrono;
+    return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
+}
+
 // A shortcut pressed or released, where the desktop layer grabs it itself.
 struct HotkeyEvent {
-    enum Action { Dictate, Edit };
+    enum Action { Dictate, Edit, PasteLast, Cancel }; // Cancel is Escape, while grabbed
     Action action = Dictate;
     bool pressed = false;
+    qint64 at = 0; // monotonicMs() of the key itself
+};
+
+// The chords to bind. Empty: not bound.
+struct Shortcuts {
+    std::optional<kivi::core::HotkeyChord> dictate, edit, pasteLast;
+};
+
+// What the desktop really bound for one action.
+struct BoundShortcut {
+    enum Change { Here, Dialog, Config }; // Kivi rebinds it, the desktop asks, or the person edits a config
+    HotkeyEvent::Action action = HotkeyEvent::Dictate;
+    bool bound = false;
+    QString keys;      // as this desktop names them
+    bool hold = false; // the release arrives, so holding works
+    Change change = Here;
+    QStringList lines; // Config only
+    Message problem;   // why it is not bound
 };
 
 // One line of Settings: whether a job works on this desktop.

@@ -27,6 +27,7 @@ Service::Service(Config config, QObject *parent)
         [this](bool dictating) { m_playback.setDictating(dictating); }});
     m_account->setTake(*m_take);
     m_clipboardSync = std::make_unique<ClipboardSync>(*m_clipboard, m_settings, *m_account, *m_desktop, m_server);
+    m_keyboard = std::make_unique<Keyboard>(*m_desktop, *m_take, m_settings, m_server);
 
     m_cues.setEnabled(m_settings.current().sounds);
     m_playback.setMode(Kivi::playbackModeFromString(m_settings.current().audioWhenDictating));
@@ -43,6 +44,7 @@ Service::~Service() {
     m_take->disconnect(this);
     m_account->disconnect(this);
     m_clipboardSync.reset();
+    m_keyboard.reset();
     m_take.reset();
     m_account.reset();
     m_desktop.reset();
@@ -249,19 +251,11 @@ void Service::applyScope() {
 }
 
 void Service::watchDesktop() {
-    m_desktop->watchHotkeys(this, [this](const HotkeyEvent &event) { press(event); });
+    m_keyboard->start();
     m_desktop->status(this, [this](const QList<DesktopStatus> &status) {
         m_desktopStatus = status;
         m_server.publish(u"desktop"_s);
     });
-}
-
-// A refusal reaches the person through the notice the take raises.
-void Service::press(const HotkeyEvent &event) {
-    const bool edit = event.action == HotkeyEvent::Edit;
-    const TakeCommand command = event.pressed ? (edit ? TakeCommand::EditStart : TakeCommand::Start)
-                                              : (edit ? TakeCommand::EditStop : TakeCommand::Stop);
-    m_take->command(command, {}, [](bool, const QJsonObject &, const Message &) {});
 }
 
 } // namespace kivi::service

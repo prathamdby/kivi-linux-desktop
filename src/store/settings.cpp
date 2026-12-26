@@ -1,5 +1,6 @@
 #include "store/settings.h"
 
+#include "core/hotkey_chords.h"
 #include "core/paths.h"
 #include "core/trigger.h"
 
@@ -48,6 +49,12 @@ const QStringList kAudioWhenDictatingModes = {
     QStringLiteral("muffle"),
 };
 
+// A chord that does not parse counts as absent.
+std::optional<QString> chordIn(const QJsonObject &object, const QString &key) {
+    const std::optional<kivi::core::HotkeyChord> chord = kivi::core::parseHotkeyChord(object.value(key).toString());
+    return chord ? std::optional<QString>(chord->storage()) : std::nullopt;
+}
+
 } // namespace
 
 QStringList Settings::languageHints() {
@@ -67,7 +74,7 @@ QStringList Settings::audioWhenDictatingModes() {
 }
 
 QJsonObject Settings::toJson() const {
-    return QJsonObject{
+    QJsonObject json{
         {QStringLiteral("languageHint"), languageHint},
         {QStringLiteral("stylePreset"), stylePreset},
         {QStringLiteral("appearance"), appearance},
@@ -90,6 +97,18 @@ QJsonObject Settings::toJson() const {
         {QStringLiteral("sounds"), sounds},
         {QStringLiteral("audioWhenDictating"), audioWhenDictating},
     };
+    // The key settings are written only once they differ from the defaults.
+    if (hotkeyChord)
+        json.insert(QStringLiteral("hotkeyChord"), *hotkeyChord);
+    if (heyKiviChord)
+        json.insert(QStringLiteral("heyKiviChord"), *heyKiviChord);
+    if (heyKiviMovedNotice)
+        json.insert(QStringLiteral("heyKiviMovedNotice"), *heyKiviMovedNotice);
+    if (!pasteLastChord.isEmpty())
+        json.insert(QStringLiteral("pasteLastChord"), pasteLastChord);
+    if (!escapeCancelsTake)
+        json.insert(QStringLiteral("escapeCancelsTake"), false);
+    return json;
 }
 
 Settings Settings::fromJson(const QJsonObject &object) {
@@ -136,6 +155,14 @@ Settings Settings::fromJson(const QJsonObject &object) {
     settings.audioWhenDictating = kAudioWhenDictatingModes.contains(audioMode)
                                       ? audioMode
                                       : QStringLiteral("keepPlaying");
+    settings.hotkeyChord = chordIn(object, QStringLiteral("hotkeyChord"));
+    const QJsonValue heyKivi = object.value(QStringLiteral("heyKiviChord"));
+    settings.heyKiviChord = heyKivi.isString() && heyKivi.toString().isEmpty()
+                                ? std::optional<QString>(QString())
+                                : chordIn(object, QStringLiteral("heyKiviChord"));
+    settings.heyKiviMovedNotice = chordIn(object, QStringLiteral("heyKiviMovedNotice"));
+    settings.pasteLastChord = chordIn(object, QStringLiteral("pasteLastChord")).value_or(QString());
+    settings.escapeCancelsTake = object.value(QStringLiteral("escapeCancelsTake")).toBool(true);
     return settings;
 }
 

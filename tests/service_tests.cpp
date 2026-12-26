@@ -1030,6 +1030,78 @@ private slots:
         QCOMPARE(rig.fakes.take->calls.last().command, TakeCommand::EditStop);
     }
 
+    void onlyTalkAndEditKeysStartTakes() {
+        Rig rig(true);
+        QVERIFY(rig.listen());
+        rig.fakes.desktop->onHotkey(HotkeyEvent{HotkeyEvent::PasteLast, true});
+        rig.fakes.desktop->onHotkey(HotkeyEvent{HotkeyEvent::PasteLast, false});
+        rig.fakes.desktop->onHotkey(HotkeyEvent{HotkeyEvent::Cancel, true});
+        QCOMPARE(rig.fakes.take->calls.size(), 0);
+    }
+
+    void theDesktopsOwnKeysAreBoundUntilOthersAreChosen() {
+        Rig rig(true);
+        QVERIFY(rig.listen());
+        const QList<Shortcuts> &bindings = rig.fakes.desktop->bindings;
+        QCOMPARE(bindings.size(), 1);
+        QCOMPARE(bindings.last().dictate->storage(), u"Alt_R"_s);
+        QCOMPARE(bindings.last().edit->storage(), u"Super+Alt+E"_s);
+        QVERIFY(!bindings.last().pasteLast);
+
+        Lines raw;
+        QVERIFY(raw.open());
+        QVERIFY(raw.hello());
+        const auto set = [&](const QJsonObject &changes) {
+            QVERIFY(raw.request(u"settings_set"_s, {{u"settings"_s, changes}}).value(u"ok"_s).toBool());
+        };
+        set({{u"hotkeyChord"_s, u"Ctrl+Alt+Space"_s}, {u"heyKiviChord"_s, u""_s}, {u"pasteLastChord"_s, u"Super+V"_s}});
+        QCOMPARE(bindings.size(), 2);
+        QCOMPARE(bindings.last().dictate->storage(), u"Ctrl+Alt+Space"_s);
+        QVERIFY(!bindings.last().edit);
+        QCOMPARE(bindings.last().pasteLast->storage(), u"Super+V"_s);
+
+        set({{u"sounds"_s, true}});
+        QCOMPARE(bindings.size(), 2);
+
+        set({{u"hotkeyChord"_s, QJsonValue::Null}, {u"heyKiviChord"_s, QJsonValue::Null}});
+        QCOMPARE(bindings.size(), 3);
+        QCOMPARE(bindings.last().dictate->storage(), u"Alt_R"_s);
+        QCOMPARE(bindings.last().edit->storage(), u"Super+Alt+E"_s);
+    }
+
+    void windowsHearWhatIsBound() {
+        Rig rig(true);
+        QVERIFY(rig.build());
+        BoundShortcut talk;
+        talk.bound = true;
+        talk.keys = u"Right Alt"_s;
+        talk.hold = true;
+        talk.change = BoundShortcut::Config;
+        talk.lines = {u"bind = , Alt_R, exec, kivi"_s};
+        talk.problem = Message{QT_TRANSLATE_NOOP("Kivi", "Kivi can't see which app is focused."), {}, {}};
+        rig.fakes.desktop->bound = {talk};
+        rig.fakes.desktop->escapeGrabs = true;
+        QVERIFY(rig.service->listen());
+        Lines raw;
+        QVERIFY(raw.open());
+        QVERIFY(raw.hello());
+        QVERIFY(rig.fakes.desktop->onBound);
+        rig.fakes.desktop->onBound(rig.fakes.desktop->bound);
+        QVERIFY(raw.until([&] { return !raw.events(u"hotkeys"_s).isEmpty(); }));
+        const QJsonObject event = raw.events(u"hotkeys"_s).last();
+        QVERIFY(event.value(u"canGrabEscape"_s).toBool());
+        QCOMPARE(event.value(u"defaults"_s).toObject().value(u"dictate"_s).toString(), u"Alt_R"_s);
+        QCOMPARE(event.value(u"defaults"_s).toObject().value(u"pasteLast"_s).toString(), u""_s);
+        const QJsonObject line = event.value(u"bound"_s).toArray().at(0).toObject();
+        QCOMPARE(line.value(u"action"_s).toString(), u"dictate"_s);
+        QCOMPARE(line.value(u"bound"_s).toBool(), true);
+        QCOMPARE(line.value(u"keys"_s).toString(), u"Right Alt"_s);
+        QCOMPARE(line.value(u"hold"_s).toBool(), true);
+        QCOMPARE(line.value(u"change"_s).toString(), u"config"_s);
+        QCOMPARE(line.value(u"lines"_s).toArray().at(0).toString(), u"bind = , Alt_R, exec, kivi"_s);
+        QCOMPARE(line.value(u"errorSource"_s).toString(), u"Kivi can't see which app is focused."_s);
+    }
+
     void onlyOneServiceOwnsTheSocket() {
         ServiceProfile profile;
         ServiceFakes firstFakes;

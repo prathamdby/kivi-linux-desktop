@@ -7,6 +7,7 @@
 #include "core/timings.h"
 #include "ipc/server.h"
 #include "service/clipboard_sync.h"
+#include "service/keyboard.h"
 #include "store/clipboard.h"
 #include "store/history.h"
 #include "store/retainedaudio.h"
@@ -84,7 +85,6 @@ private:
 
     void applySettings(const QJsonObject &changes);
     void applyScope();
-    void press(const HotkeyEvent &event);
 
     const Config m_config;
     SettingsStore m_settings;
@@ -98,6 +98,7 @@ private:
     std::unique_ptr<AccountModule> m_account;
     std::unique_ptr<TakePort> m_take;
     std::unique_ptr<ClipboardSync> m_clipboardSync;
+    std::unique_ptr<Keyboard> m_keyboard;
 
     Message m_error;
     QList<DesktopStatus> m_desktopStatus;

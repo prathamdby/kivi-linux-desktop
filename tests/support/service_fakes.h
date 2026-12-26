@@ -63,6 +63,17 @@ public:
     bool isSensitive(const FocusedWindow &) const override { return false; }
     bool isKivi(const FocusedWindow &) const override { return false; }
 
+    Shortcuts defaultShortcuts() const override { return defaults; }
+    void bindShortcuts(const Shortcuts &wanted) override { bindings.append(wanted); }
+    void shortcuts(QObject *context, std::function<void(QList<BoundShortcut>)> changed) override {
+        onBound = std::move(changed);
+        post(context, [this] {
+            if (onBound)
+                onBound(bound);
+        });
+    }
+    bool canGrabEscape() const override { return escapeGrabs; }
+
     void watchHotkeys(QObject *context, std::function<void(HotkeyEvent)> pressed) override {
         ++hotkeyCalls;
         hotkeyContext = context;
@@ -79,6 +90,12 @@ public:
     }
     void requestAccess() override { ++accessRequests; }
 
+    Shortcuts defaults{kivi::core::parseHotkeyChord(QStringLiteral("Alt_R")),
+                       kivi::core::parseHotkeyChord(QStringLiteral("Super+Alt+E")), std::nullopt};
+    QList<Shortcuts> bindings;
+    QList<BoundShortcut> bound;
+    bool escapeGrabs = false;
+    std::function<void(QList<BoundShortcut>)> onBound;
     bool copyOk = true;
     bool watching = false;
     int watchCalls = 0;

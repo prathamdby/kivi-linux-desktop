@@ -50,6 +50,17 @@ public:
         later(context, [done] { done(CopyProbe{}); });
     }
 
+    // What this desktop binds when the settings name no chord.
+    virtual Shortcuts defaultShortcuts() const { return {}; }
+    virtual void bindShortcuts(const Shortcuts &) {} // replaces what was bound before
+    // What is bound; `changed` runs now and after every change.
+    virtual void shortcuts(QObject *context, std::function<void(QList<BoundShortcut>)> changed) {
+        later(context, [changed] { changed({}); });
+    }
+    // Escape as a shortcut in every app, only for as long as it is wanted.
+    virtual bool canGrabEscape() const { return false; }
+    virtual void grabEscape(bool on) { Q_UNUSED(on) }
+
     // Shortcuts the desktop layer grabs. `pressed` runs for each change until
     // `context` is destroyed; where the compositor runs `kivi`, never.
     virtual void watchHotkeys(QObject *context, std::function<void(HotkeyEvent)> pressed) {

@@ -4,6 +4,8 @@
 #include <QString>
 #include <QStringList>
 
+#include <optional>
+
 // Everything the user can change that is not part of the account. Stored as
 // JSON at ~/.config/kivi/settings.json.
 struct Settings {
@@ -36,6 +38,12 @@ struct Settings {
     // "keepPlaying" leaves background audio alone; "muffle" low-passes music
     // through Kivi's PipeWire filter only while a take is active.
     QString audioWhenDictating = QStringLiteral("keepPlaying");
+    // Chords, as HotkeyChord::storage(). Absent: the desktop's default.
+    std::optional<QString> hotkeyChord;
+    std::optional<QString> heyKiviChord; // empty: off
+    std::optional<QString> heyKiviMovedNotice; // the chord Kivi moved Hey Kivi to, until the person is told
+    QString pasteLastChord;                    // empty: off
+    bool escapeCancelsTake = true;
 
     QJsonObject toJson() const;
     static Settings fromJson(const QJsonObject &object);
