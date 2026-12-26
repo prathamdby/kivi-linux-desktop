@@ -3,5 +3,6 @@
         <file alias="heykivi/Corners.js">qml/heykivi/Corners.js</file>
         <file alias="heykivi/AnswerBox.qml">qml/heykivi/AnswerBox.qml</file>
         <file alias="heykivi/BoxButton.qml">qml/heykivi/BoxButton.qml</file>
+        <file alias="heykivi/BoxHost.qml">qml/heykivi/BoxHost.qml</file>
     </qresource>
 </RCC>
