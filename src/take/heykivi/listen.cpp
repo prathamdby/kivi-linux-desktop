@@ -60,7 +60,8 @@ void Listen::open() {
 void Listen::finish() {
     if (m_session) {
         m_session->stopCapture();
-        m_session->finish({});
+        if (m_session)
+            m_session->finish({});
         return;
     }
     if (!m_waiting)

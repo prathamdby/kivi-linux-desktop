@@ -60,7 +60,11 @@ public:
     explicit Session(SessionConfig config) : config(std::move(config)) {}
 
     void start() override {}
-    void stopCapture() override { stopped = true; }
+    void stopCapture() override {
+        stopped = true;
+        if (!failureOnStop.isEmpty())
+            fail(failureOnStop);
+    }
     void finish(const Kivi::ScreenContext &) override { finished = true; }
     void cancel(const QString &) override { cancelled = true; }
     QByteArray pcm() const override { return {}; }
@@ -71,6 +75,7 @@ public:
 
     const SessionConfig config;
     bool stopped = false, finished = false, cancelled = false;
+    QString failureOnStop;
 };
 
 // What the service's command table would hold.
@@ -202,6 +207,15 @@ private slots:
         QCOMPARE(rig.notices.shown, "Kivi did not receive any audio.");
         QVERIFY(!rig.listening());
         QCOMPARE(rig.lowered.constLast(), false);
+    }
+
+    void aMicrophoneThatFailsAsItStopsSaysWhy() {
+        Rig rig;
+        QVERIFY(rig.press());
+        rig.session->failureOnStop = "Microphone capture stopped unexpectedly.";
+        rig.release();
+        QCOMPARE(rig.notices.shown, "Microphone capture stopped unexpectedly.");
+        QVERIFY(!rig.listening());
     }
 
     void aSignInThatCannotBeUsedSaysWhy() {
