@@ -66,8 +66,10 @@ Rectangle {
     }
 
     function submit() {
-        if (draft.trim() !== "")
-            answerSubmitted(draft);
+        if (draft.trim() === "")
+            return;
+        input.focus = false;
+        answerSubmitted(draft);
     }
 
     function answerComposing() {

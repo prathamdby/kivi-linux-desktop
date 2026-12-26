@@ -172,6 +172,19 @@ private slots:
         QTRY_VERIFY(refusesFocus());
     }
 
+    void sendingAReplyGivesTheKeyboardBack() {
+        Rig rig;
+        QVERIFY(rig.start());
+        rig.publish(boxWith({section("question", "Who is it to?"), section("input", "Reply…", "answer")}));
+        QVERIFY(Rig::click("answerField"));
+        QTRY_VERIFY(!refusesFocus());
+        QVERIFY(QTest::qWaitForWindowActive(Rig::window()));
+        QTest::keyClick(Rig::window(), 'P');
+        QTest::keyClick(Rig::window(), Qt::Key_Return);
+        QVERIFY(refusesFocus());
+        QTRY_COMPARE(rig.count("hey_kivi_answer"), 1);
+    }
+
     void whatIsClickedReachesTheService() {
         Rig rig;
         QVERIFY(rig.start());
