@@ -1,5 +1,7 @@
 #include "ui/models/models.h"
 
+#include "ui/answer_window.h"
+
 #include <QQmlContext>
 
 namespace kivi::ui {
@@ -17,15 +19,22 @@ Models::Models(kivi::ipc::Client &client, QObject *parent)
       m_stylesModel(client, this),
       m_privacyModel(client, this),
       m_usageModel(client, this),
-      m_clipboardModel(client, this) {
+      m_clipboardModel(client, this),
+      m_heyKiviModel(client, this) {
     for (Model *model : {static_cast<Model *>(&m_accountModel), static_cast<Model *>(&m_recordModel),
                          static_cast<Model *>(&m_settingsModel), static_cast<Model *>(&m_historyModel),
                          static_cast<Model *>(&m_shortcutsModel), static_cast<Model *>(&m_dictionaryModel),
                          static_cast<Model *>(&m_memoryModel), static_cast<Model *>(&m_stylesModel),
                          static_cast<Model *>(&m_privacyModel), static_cast<Model *>(&m_usageModel),
-                         static_cast<Model *>(&m_clipboardModel)}) {
+                         static_cast<Model *>(&m_clipboardModel), static_cast<Model *>(&m_heyKiviModel)}) {
         connect(model, &Model::notice, &m_serviceLink, &ServiceLink::showError);
     }
+}
+
+Models::~Models() = default;
+
+void Models::openAnswerWindow(const QQmlContext &pill) {
+    m_answerWindow = std::make_unique<AnswerWindow>(pill, m_heyKiviModel, m_settingsModel);
 }
 
 void Models::install(QQmlContext *context) {
@@ -41,12 +50,15 @@ void Models::install(QQmlContext *context) {
     context->setContextProperty(QStringLiteral("privacyModel"), &m_privacyModel);
     context->setContextProperty(QStringLiteral("usageModel"), &m_usageModel);
     context->setContextProperty(QStringLiteral("clipboardModel"), &m_clipboardModel);
+    context->setContextProperty(QStringLiteral("heyKiviModel"), &m_heyKiviModel);
 }
 
 void addViewModels(kivi::ipc::Client &client, QQmlContext &context,
                    std::function<void(const QString &appearance)> appearanceChanged) {
     auto *models = new Models(client, &context);
     models->install(&context);
+    if (client.role() == QLatin1String("pill"))
+        models->openAnswerWindow(context);
     if (!appearanceChanged)
         return;
     auto *settings = models->settingsModel();

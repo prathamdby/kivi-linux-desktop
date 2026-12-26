@@ -3,6 +3,7 @@
 #include "ui/models/accountmodel.h"
 #include "ui/models/clipboardmodel.h"
 #include "ui/models/dictionarymodel.h"
+#include "ui/models/heykivimodel.h"
 #include "ui/models/historymodel.h"
 #include "ui/models/memorymodel.h"
 #include "ui/models/privacymodel.h"
@@ -14,10 +15,13 @@
 #include "ui/models/usagemodel.h"
 
 #include <functional>
+#include <memory>
 
 class QQmlContext;
 
 namespace kivi::ui {
+
+class AnswerWindow;
 
 // The window's view models for one service connection.
 class Models : public QObject {
@@ -25,6 +29,7 @@ class Models : public QObject {
 
 public:
     explicit Models(kivi::ipc::Client &client, QObject *parent = nullptr);
+    ~Models() override;
 
     ServiceLink *serviceLink() { return &m_serviceLink; }
     AccountModel *accountModel() { return &m_accountModel; }
@@ -38,8 +43,10 @@ public:
     PrivacyModel *privacyModel() { return &m_privacyModel; }
     UsageModel *usageModel() { return &m_usageModel; }
     ClipboardModel *clipboardModel() { return &m_clipboardModel; }
+    HeyKiviModel *heyKiviModel() { return &m_heyKiviModel; }
 
     void install(QQmlContext *context);
+    void openAnswerWindow(const QQmlContext &pill);
 
 private:
     ServiceLink m_serviceLink;
@@ -54,6 +61,8 @@ private:
     PrivacyModel m_privacyModel;
     UsageModel m_usageModel;
     ClipboardModel m_clipboardModel;
+    HeyKiviModel m_heyKiviModel;
+    std::unique_ptr<AnswerWindow> m_answerWindow;
 };
 
 void addViewModels(kivi::ipc::Client &client, QQmlContext &context, std::function<void(const QString &appearance)> appearanceChanged = {});
