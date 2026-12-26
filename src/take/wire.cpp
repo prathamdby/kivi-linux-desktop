@@ -208,7 +208,8 @@ QJsonObject endOfSpeechMessage(const QString &traceId, const QString &stylePrese
     QJsonObject message = screenContextJson(screen);
     message.insert("type"_L1, "end_of_speech"_L1);
     message.insert("evidence_capture_enabled"_L1, false);
-    message.insert("audio_manifest"_L1, audioManifest);
+    if (!audioManifest.isEmpty())
+        message.insert("audio_manifest"_L1, audioManifest);
     insertText(message, "trace_id"_L1, traceId);
     insertText(message, "general_app_style_preset"_L1, stylePreset);
     insertText(message, "language_hint"_L1, languageHint);
