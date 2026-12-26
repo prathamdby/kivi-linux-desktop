@@ -422,6 +422,8 @@ class CountingSurface : public kivi::desktop::PillSurface {
 public:
     bool attach(QWindow *) override { return true; }
     void place(QScreen *, bool, const QSize &, const QMargins &) override { ++m_places; }
+    void moveTo(QScreen *, const QPoint &) override {}
+    void setInputRegion(const QRegion &) override {}
     int places() const { return m_places; }
 
 private:
