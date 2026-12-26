@@ -71,7 +71,7 @@ DeliveryResult Paster::send(const Delivery &delivery, std::optional<Pasted> &pas
     }
 
     const std::optional<FocusedWindow> current = m_guard.window();
-    if (!PasteGuard::mayTypeInto(current))
+    if (PasteGuard::isKiviInFront(current))
         return m_guard.passwordFocused(current) ? PasteGuard::passwordRefusal() : leaveUntyped(delivery);
     if (const auto refusal = m_guard.refusal(delivery, current, PasteGuard::Stage::BeforePaste))
         return *refusal;
@@ -119,7 +119,7 @@ DeliveryResult Paster::pasteText(const Delivery &delivery, std::optional<Pasted>
     // Everything above took time, so look again right before typing.
     const std::optional<FocusedWindow> current = m_guard.window();
     std::optional<DeliveryResult> refusal;
-    if (!PasteGuard::mayTypeInto(current)) {
+    if (PasteGuard::isKiviInFront(current)) {
         if (!m_guard.passwordFocused(current))
             return leaveUntyped(delivery);
         refusal = PasteGuard::passwordRefusal();
@@ -179,7 +179,7 @@ DeliveryResult Paster::pressReturnOnly(const Delivery &delivery) {
     if (!m_keys.ready(&why) || !waitForKeys(m_timings.shortcutHeld))
         return failed(QT_TRANSLATE_NOOP("Desktop", "Could not press Enter."));
     const std::optional<FocusedWindow> current = m_guard.window();
-    if (!PasteGuard::mayTypeInto(current))
+    if (PasteGuard::isKiviInFront(current))
         return m_guard.passwordFocused(current) ? PasteGuard::passwordRefusal() : leaveUntyped(delivery);
     if (const auto refusal = m_guard.refusal(delivery, current, PasteGuard::Stage::BeforePaste))
         return *refusal;
@@ -221,7 +221,7 @@ CopyProbe Paster::copySelection(const FocusedWindow &window, bool allowTerminal,
     const bool terminal = isTerminalApp(window.appId);
     Message why;
     // A probe is for what is selected now, so it does not wait out a held shortcut.
-    if (!PasteGuard::mayTypeInto(window) || isSensitiveWindow(window) || (terminal && !allowTerminal)
+    if (PasteGuard::isKiviInFront(window) || isSensitiveWindow(window) || (terminal && !allowTerminal)
         || !m_keys.ready(&why) || !waitForKeys(m_timings.keyRelease))
         return answered();
     const std::optional<FocusedWindow> current = m_guard.window();

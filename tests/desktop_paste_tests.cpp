@@ -473,20 +473,9 @@ private slots:
         QVERIFY(fixture.keys.pastes.isEmpty());
     }
 
-    // Typing blind could put the text into a password field.
-    void anUnknownOrKiviWindowIsNeverTypedInto_data() {
-        QTest::addColumn<bool>("kivi");
-        QTest::newRow("unknown") << false;
-        QTest::newRow("kivi") << true;
-    }
-
-    void anUnknownOrKiviWindowIsNeverTypedInto() {
-        QFETCH(bool, kivi);
+    void kivisOwnWindowIsNeverTypedInto() {
         Fixture fixture;
-        if (kivi)
-            fixture.windows.shown = window("kivi", "Kivi", "0x1", 7);
-        else
-            fixture.windows.shown = std::nullopt;
+        fixture.windows.shown = window("kivi", "Kivi", "0x1", 7);
         fixture.keys.onPaste = [&] { fixture.clipboard.readByApp(); };
         Delivery delivery;
         delivery.text = QStringLiteral("dictated");
@@ -507,16 +496,51 @@ private slots:
         QVERIFY(fixture.keys.copies.isEmpty());
     }
 
-    void aWindowLostBeforeTypingKeepsTheText() {
+    // Some desktops cannot see every app; dictation still reaches it.
+    void anUnknownWindowIsPastedIntoWithoutEnter() {
         Fixture fixture;
+        fixture.windows.shown = std::nullopt;
         fixture.keys.onPaste = [&] { fixture.clipboard.readByApp(); };
+        fixture.clipboard.saved = {textFormats(QStringLiteral("previous")), true};
+        Delivery delivery;
+        delivery.text = QStringLiteral("dictated");
+        const DeliveryResult result = fixture.paster.deliver(delivery);
+        QVERIFY(result.ok);
+        QCOMPARE(fixture.keys.pastes.size(), 1);
+        QCOMPARE(fixture.keys.returns, 0);
+        QCOMPARE(fixture.clipboard.owned, textFormats(QStringLiteral("previous")));
+    }
+
+    void anUnconfirmedPasteIntoAnUnknownWindowStaysCopied() {
+        Fixture fixture;
+        fixture.windows.shown = std::nullopt;
+        Delivery delivery;
+        delivery.text = QStringLiteral("dictated");
+        const DeliveryResult result = fixture.paster.deliver(delivery);
+        QCOMPARE(english(result), QStringLiteral("Copied. Press Ctrl+V."));
+        QCOMPARE(fixture.clipboard.owned, textFormats(QStringLiteral("dictated")));
+    }
+
+    void aPasswordFieldInAnUnknownWindowIsNotPastedInto() {
+        Fixture fixture;
+        fixture.windows.shown = std::nullopt;
+        fixture.reader.focus = Kivi::SensitiveFocus::Sensitive;
+        Delivery delivery;
+        delivery.text = QStringLiteral("dictated");
+        QVERIFY(!fixture.paster.deliver(delivery).ok);
+        QCOMPARE(fixture.clipboard.ownCount, 0);
+        QVERIFY(fixture.keys.pastes.isEmpty());
+    }
+
+    void aWindowLostBeforeTypingIsNotPastedInto() {
+        Fixture fixture;
         fixture.clipboard.onOwn = [&] { fixture.windows.shown = std::nullopt; };
+        fixture.clipboard.saved = {textFormats(QStringLiteral("previous")), true};
         Delivery delivery;
         delivery.text = QStringLiteral("dictated");
         delivery.target = fixture.windows.shown;
         const DeliveryResult result = fixture.paster.deliver(delivery);
-        QCOMPARE(english(result), QStringLiteral("Copied. Press Ctrl+V."));
-        QCOMPARE(fixture.clipboard.lastOwned, textFormats(QStringLiteral("dictated")));
+        QCOMPARE(english(result), QStringLiteral("The active window changed. Your text is still in Kivi."));
         QVERIFY(fixture.keys.pastes.isEmpty());
     }
 

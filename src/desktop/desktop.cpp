@@ -410,6 +410,9 @@ private:
                 "Desktop", "Kivi can see the focused window, but not its process, so it will not press Enter."));
             break;
         case Identity::NameOnly:
+            line.detail = note(QT_TRANSLATE_NOOP("Desktop", "Kivi can't see which app is focused. It can't recognise "
+                                                            "password fields in apps it can't see."));
+            break;
         case Identity::None:
             line.detail = note(QT_TRANSLATE_NOOP("Desktop", "Kivi can't see which app is focused."));
             break;

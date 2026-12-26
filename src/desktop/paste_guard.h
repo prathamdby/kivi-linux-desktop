@@ -17,9 +17,8 @@ public:
     PasteGuard(WindowTracker &windows, AccessibilityReader &reader, int sensitiveFocusMs);
 
     std::optional<FocusedWindow> window() { return m_windows.current(); }
-    // False with no window to check, or with Kivi's own in front: the text
-    // could land anywhere, a password field included.
-    static bool mayTypeInto(const std::optional<FocusedWindow> &current);
+    // Nothing is ever typed into Kivi's own windows.
+    static bool isKiviInFront(const std::optional<FocusedWindow> &current);
     bool passwordFocused(const std::optional<FocusedWindow> &current);
     // Why this delivery must not go on in `current`, if it must not.
     std::optional<DeliveryResult> refusal(const Delivery &delivery, const std::optional<FocusedWindow> &current,

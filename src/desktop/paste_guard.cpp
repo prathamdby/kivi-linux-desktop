@@ -42,8 +42,8 @@ DeliveryResult delivered() {
 PasteGuard::PasteGuard(WindowTracker &windows, AccessibilityReader &reader, int sensitiveFocusMs)
     : m_windows(windows), m_reader(reader), m_sensitiveFocus(sensitiveFocusMs) {}
 
-bool PasteGuard::mayTypeInto(const std::optional<FocusedWindow> &current) {
-    return current && !isKiviApp(current->appId);
+bool PasteGuard::isKiviInFront(const std::optional<FocusedWindow> &current) {
+    return current && isKiviApp(current->appId);
 }
 
 bool PasteGuard::passwordFocused(const std::optional<FocusedWindow> &current) {
@@ -122,7 +122,9 @@ std::optional<DeliveryResult> PasteGuard::replacementRefusal(const Replaced &rep
 
 bool PasteGuard::stillThere(const std::optional<FocusedWindow> &checked) {
     const std::optional<FocusedWindow> now = m_windows.current();
-    return checked && now && isStillFocused(*checked, *now);
+    if (!checked || !now)
+        return !checked && !now;
+    return isStillFocused(*checked, *now);
 }
 
 } // namespace kivi::desktop

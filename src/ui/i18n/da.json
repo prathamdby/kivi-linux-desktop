@@ -448,6 +448,7 @@
   "Kivi can save the clipboard and tell when an app reads it.": "Kivi kan gemme udklipsholderen og se, hvornår en app læser den.",
   "Kivi can see the focused window, but not its process, so it will not press Enter.": "Kivi kan se det aktive vindue, men ikke dets proces, så den trykker ikke Enter.",
   "Kivi can see the focused window.": "Kivi kan se det aktive vindue.",
+  "Kivi can't see which app is focused. It can't recognise password fields in apps it can't see.": "Kivi kan ikke se, hvilken app der er aktiv. Den kan ikke genkende adgangskodefelter i apps, den ikke kan se.",
   "Kivi can't see which app is focused.": "Kivi kan ikke se, hvilken app der er aktiv.",
   "Kivi couldn't read the field again, so it did not replace the selection.": "Kivi kunne ikke læse feltet igen, så markeringen blev ikke erstattet.",
   "The selection changed, so Kivi did not replace it.": "Markeringen har ændret sig, så Kivi erstattede den ikke.",
