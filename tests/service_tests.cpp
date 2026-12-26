@@ -502,6 +502,41 @@ private slots:
         QVERIFY(!missing.contains(u"errorSource"_s));
     }
 
+    void incognitoEndsWithTheAccountThatSignedOut_data() {
+        QTest::addColumn<QString>("then");
+        QTest::addColumn<bool>("stays");
+        QTest::newRow("signed out") << u""_s << false;
+        QTest::newRow("another account") << u"user-2"_s << false;
+        QTest::newRow("another workspace") << u"user-1"_s << true;
+    }
+
+    void incognitoEndsWithTheAccountThatSignedOut() {
+        QFETCH(QString, then);
+        QFETCH(bool, stays);
+        Rig rig;
+        QVERIFY(rig.listen());
+        Lines raw;
+        QVERIFY(raw.open());
+        QVERIFY(raw.hello());
+        const auto incognito = [&raw] {
+            return statusOf(raw.request(u"status"_s)).value(u"settings"_s).toObject().value(u"incognito"_s).toBool();
+        };
+        const auto on = [&raw] {
+            return raw.request(u"settings_set"_s, {{u"settings"_s, QJsonObject{{u"incognito"_s, true}}}})
+                .value(u"ok"_s).toBool();
+        };
+        // Signing in keeps what was chosen while signed out.
+        QVERIFY(on());
+        signIn(rig, {u"user-1"_s, u"org-1"_s, u"workspace-1"_s});
+        QVERIFY(incognito());
+
+        if (then.isEmpty())
+            signOut(rig);
+        else
+            signIn(rig, {then, u"org-1"_s, u"workspace-2"_s});
+        QCOMPARE(incognito(), stays);
+    }
+
     void settingsSetChangesOnlyGivenKeys() {
         Rig rig;
         QVERIFY(rig.listen());

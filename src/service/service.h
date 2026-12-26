@@ -99,6 +99,8 @@ private:
     std::unique_ptr<TakePort> m_take;
     std::unique_ptr<ClipboardSync> m_clipboardSync;
 
+    // Whose history is being written.
+    QString m_userId;
     Message m_error;
     QList<DesktopStatus> m_desktopStatus;
 };

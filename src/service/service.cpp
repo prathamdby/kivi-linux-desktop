@@ -240,7 +240,14 @@ void Service::applySettings(const QJsonObject &changes) {
 // History belongs to the signed-in account and workspace; rows written before
 // accounts existed become theirs.
 void Service::applyScope() {
-    if (const std::optional<AccountScope> scope = m_account->scope(); scope && !scope->userId.isEmpty()) {
+    const std::optional<AccountScope> scope = m_account->scope();
+    const QString userId = scope ? scope->userId : QString();
+    // Incognito was chosen by the account that is now leaving. A session that
+    // only expired keeps its account, and so the choice.
+    if (!m_userId.isEmpty() && userId != m_userId && m_settings.current().incognito)
+        m_settings.apply({{u"incognito"_s, false}});
+    m_userId = userId;
+    if (!userId.isEmpty()) {
         m_history->setOwner(scope->userId, scope->orgId, scope->workspaceId);
         m_history->claimUnclaimed(scope->userId, scope->orgId, scope->workspaceId);
     } else {
