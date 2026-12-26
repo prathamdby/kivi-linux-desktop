@@ -1368,6 +1368,16 @@ private slots:
         QCOMPARE(ui.models.serviceLink()->error(), QString());
     }
 
+    void aNewWordStartsAsOther() {
+        QTemporaryDir dir;
+        WindowFixture ui(dir.path());
+        QVERIFY(ui.open(stateWithSettings({})));
+        ui.window->setProperty("page", 4);
+        QQuickItem *category = item(ui.window->contentItem(), QStringLiteral("dictionaryCategoryBox"));
+        QVERIFY(category);
+        QCOMPARE(category->property("currentValue").toString(), QStringLiteral("other"));
+    }
+
     void busyOlderServiceShowsItsGoogleSignIn() {
         QTemporaryDir dir;
         WindowFixture ui(dir.path(), Service::Mode::Down);

@@ -324,6 +324,7 @@ Item {
                                 model: dictionaryPage.dictionaryCategoryOptions
                                 textRole: "label"
                                 valueRole: "value"
+                                Component.onCompleted: currentIndex = shell.indexOfValue(dictionaryPage.dictionaryCategoryOptions, "other")
                                 enabled: !dictionaryModel.loading
                                 Accessible.name: qsTr("Category")
                                 Material.roundedScale: theme.radius
