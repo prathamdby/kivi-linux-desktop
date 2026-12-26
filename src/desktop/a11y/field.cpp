@@ -13,7 +13,7 @@ namespace kivi::desktop {
 namespace {
 
 void fillCaret(Budget &budget, FieldState &field, const Ref &ref, const QString &text) {
-    const std::optional<int> caret = integer(budget.call(ref, kText, QStringLiteral("GetCaretOffset")));
+    const std::optional<int> caret = numberProperty(budget, ref, kText, QStringLiteral("CaretOffset"));
     if (caret && *caret >= 0)
         field.caret = utf16At(text, *caret);
     const std::optional<int> selections = integer(budget.call(ref, kText, QStringLiteral("GetNSelections")));
@@ -31,7 +31,7 @@ void fillCaret(Budget &budget, FieldState &field, const Ref &ref, const QString 
 }
 
 bool fillValue(Budget &budget, FieldState &field, Kivi::FocusedField &wire, const Ref &ref) {
-    const std::optional<int> count = integer(budget.call(ref, kText, QStringLiteral("GetCharacterCount")));
+    const std::optional<int> count = numberProperty(budget, ref, kText, QStringLiteral("CharacterCount"));
     if (budget.timedOut())
         return false;
     if (count && *count >= 0) {
@@ -166,7 +166,12 @@ bool selectInField(Budget &budget, const std::optional<FocusedWindow> &window, c
         const CallReply reply = budget.call(node->ref, kText, QStringLiteral("SetCaretOffset"), {startPoint});
         return reply.ok && !reply.args.isEmpty() && reply.args.constFirst().toBool();
     }
-    const CallReply reply = budget.call(node->ref, kText, QStringLiteral("SetSelection"), {0, startPoint, endPoint});
+    // A field with nothing selected has no selection to set: one is added.
+    const std::optional<int> selections = integer(budget.call(node->ref, kText, QStringLiteral("GetNSelections")));
+    const CallReply reply =
+        selections && *selections == 0
+            ? budget.call(node->ref, kText, QStringLiteral("AddSelection"), {startPoint, endPoint})
+            : budget.call(node->ref, kText, QStringLiteral("SetSelection"), {0, startPoint, endPoint});
     return reply.ok && !reply.args.isEmpty() && reply.args.constFirst().toBool();
 }
 

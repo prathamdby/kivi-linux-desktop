@@ -33,7 +33,7 @@ void captureCursor(Walk &walk, const Ref &ref, int count) {
     if (selections && *selections > 0)
         haveSelection = selectionOf(walk.budget->call(ref, kText, QStringLiteral("GetSelection"), {0}), &start, &end);
     if (!haveSelection) {
-        const std::optional<int> caret = integer(walk.budget->call(ref, kText, QStringLiteral("GetCaretOffset")));
+        const std::optional<int> caret = numberProperty(*walk.budget, ref, kText, QStringLiteral("CaretOffset"));
         if (!caret)
             return;
         start = *caret;
@@ -90,7 +90,7 @@ NodeText readNodeText(Walk &walk, const Ref &ref, const QString &role, bool focu
     NodeText out;
     if (!textRole(role) && !focused)
         return out;
-    const std::optional<int> count = integer(walk.budget->call(ref, kText, QStringLiteral("GetCharacterCount")));
+    const std::optional<int> count = numberProperty(*walk.budget, ref, kText, QStringLiteral("CharacterCount"));
     if (!count || *count <= 0)
         return out;
     out.count = *count;

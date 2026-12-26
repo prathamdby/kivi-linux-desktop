@@ -29,6 +29,7 @@ private:
 };
 
 QString property(Budget &budget, const Ref &ref, const QString &interface, const QString &name);
+std::optional<int> numberProperty(Budget &budget, const Ref &ref, const QString &interface, const QString &name);
 QList<Ref> children(Budget &budget, const Ref &ref);
 QList<Ref> directChildren(Budget &budget, const Ref &ref);
 QList<uint> states(Budget &budget, const Ref &ref);

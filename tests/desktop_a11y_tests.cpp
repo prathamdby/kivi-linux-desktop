@@ -95,6 +95,10 @@ uint stateBits(std::initializer_list<int> bits) {
     return value;
 }
 
+int codePoints(const QString &text) {
+    return int(text.toUcs4().size());
+}
+
 QString sliceCodePoints(const QString &text, int start, int end) {
     if (start < 0)
         start = 0;
@@ -317,6 +321,10 @@ public:
                 value = node.identifier;
             else if (property == QLatin1String("ChildCount"))
                 value = int(node.children.size());
+            else if (property == QLatin1String("CharacterCount"))
+                value = codePoints(node.text);
+            else if (property == QLatin1String("CaretOffset"))
+                value = node.caret;
             else
                 return false;
             QDBusMessage reply = message.createReply();
@@ -360,17 +368,7 @@ private:
     bool text(const QDBusMessage &message, const QDBusConnection &connection, Node &node) {
         const QVariantList arguments = message.arguments();
         QDBusMessage reply = message.createReply();
-        if (message.member() == QLatin1String("GetCharacterCount")) {
-            int points = 0;
-            for (int index = 0; index < node.text.size();) {
-                index = node.text.at(index).isHighSurrogate() && index + 1 < node.text.size()
-                                && node.text.at(index + 1).isLowSurrogate()
-                            ? index + 2
-                            : index + 1;
-                ++points;
-            }
-            reply << points;
-        } else if (message.member() == QLatin1String("GetText")) {
+        if (message.member() == QLatin1String("GetText")) {
             if (node.failText)
                 return false;
             if (node.dropFocusOnText)
@@ -378,16 +376,16 @@ private:
             const int start = arguments.value(0).toInt();
             const int end = arguments.value(1).toInt();
             reply << sliceCodePoints(node.text, start, end);
-        } else if (message.member() == QLatin1String("GetCaretOffset")) {
-            reply << node.caret;
         } else if (message.member() == QLatin1String("GetNSelections")) {
             reply << (node.hasSelection ? 1 : 0);
         } else if (message.member() == QLatin1String("GetSelection")) {
             reply << node.selectionStart << node.selectionEnd;
         } else if (message.member() == QLatin1String("SetCaretOffset")) {
             reply << !node.rejectSelection;
-        } else if (message.member() == QLatin1String("SetSelection")) {
+        } else if (message.member() == QLatin1String("AddSelection")) {
             reply << !node.rejectSelection;
+        } else if (message.member() == QLatin1String("SetSelection")) {
+            reply << (node.hasSelection && !node.rejectSelection);
         } else {
             return false;
         }
@@ -749,6 +747,7 @@ private slots:
         QVERIFY(field.answered);
         {
             QMutexLocker locker(&m_bus.tree.mutex);
+            m_bus.tree.edit(QStringLiteral("/org/a11y/atspi/accessible/message"))->hasSelection = true;
             m_bus.tree.clearCalls();
         }
         QVERIFY(reader->selectText(chat, field.id, 1, 3, 2000));
@@ -799,6 +798,21 @@ private slots:
             QCOMPARE(calls.last().at(1).toInt(), 1);
             QCOMPARE(calls.last().at(2).toInt(), 2);
         }
+    }
+
+    void selectTextAddsASelectionWhereThereIsNone() {
+        ScopedEnv bus("AT_SPI_BUS_ADDRESS", m_bus.address.toUtf8());
+        auto reader = kivi::desktop::makeAtspiReader();
+        const auto chat = windowFor(QStringLiteral("firefox"), QStringLiteral("Chat"));
+        const FieldState field = reader->focusedField(chat, 2000);
+        QVERIFY(reader->selectText(chat, field.id, 1, 3, 2000));
+        QMutexLocker locker(&m_bus.tree.mutex);
+        const QList<QVariantList> calls =
+            m_bus.tree.arguments(QStringLiteral("/org/a11y/atspi/accessible/message"), QStringLiteral("AddSelection"));
+        QCOMPARE(calls.size(), 1);
+        QCOMPARE(calls.first().at(0).toInt(), 1);
+        QCOMPARE(calls.first().at(1).toInt(), 4);
+        QVERIFY(!m_bus.tree.called(QStringLiteral("/org/a11y/atspi/accessible/message"), QStringLiteral("SetSelection")));
     }
 
     void screenContextMatchesToday() {
@@ -958,6 +972,8 @@ private slots:
         QVERIFY(!reader->selectText(chat, field.id, 1, 3, 2000));
         {
             QMutexLocker locker(&m_bus.tree.mutex);
+            QVERIFY(!m_bus.tree.called(QStringLiteral("/org/a11y/atspi/accessible/message"),
+                                       QStringLiteral("AddSelection")));
             QVERIFY(m_bus.tree.arguments(QStringLiteral("/org/a11y/atspi/accessible/message"),
                                          QStringLiteral("SetSelection"))
                         .isEmpty());

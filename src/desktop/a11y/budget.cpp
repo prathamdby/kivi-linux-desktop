@@ -28,6 +28,12 @@ QString property(Budget &budget, const Ref &ref, const QString &interface, const
     return first(reply).toString();
 }
 
+std::optional<int> numberProperty(Budget &budget, const Ref &ref, const QString &interface, const QString &name) {
+    bool ok = false;
+    const int number = property(budget, ref, interface, name).toInt(&ok);
+    return ok ? std::optional<int>(number) : std::nullopt;
+}
+
 QList<Ref> children(Budget &budget, const Ref &ref) {
     const CallReply countReply = budget.call(ref, kProperties, QStringLiteral("Get"),
                                              {kAccessible, QStringLiteral("ChildCount")});
