@@ -301,6 +301,9 @@ public:
             return text(message, connection, nodes[path]);
         if (message.interface() == QLatin1String("org.a11y.atspi.Component")
             && method == QLatin1String("GetExtents")) {
+            // at-spi takes the coordinate type as an unsigned number and rejects any other type.
+            if (message.arguments().value(0).userType() != QMetaType::UInt)
+                return false;
             QDBusMessage reply = message.createReply();
             if (splitExtents)
                 reply << node.extents.x << node.extents.y << node.extents.width << node.extents.height;

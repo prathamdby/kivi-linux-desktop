@@ -113,7 +113,7 @@ void appendNode(Walk &walk, const Ref &ref, const QString &role, const QList<uin
     node.description = description;
     node.identifier = identifier;
     node.depth = depth;
-    const CallReply extents = walk.budget->call(ref, kComponent, QStringLiteral("GetExtents"), {0});
+    const CallReply extents = walk.budget->call(ref, kComponent, QStringLiteral("GetExtents"), {quint32(0)});
     node.hasFrame = extentsOf(extents, &node.frame);
     node.hasIsFocused = true;
     node.isFocused = focused;
