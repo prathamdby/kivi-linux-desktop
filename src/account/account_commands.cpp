@@ -202,6 +202,8 @@ void Account::registerSignIn(Commands &commands) {
     on("google_cancel", [this](const QJsonObject &) {
         if (m_auth.state().oauthPending)
             m_auth.cancelSignIn();
+        else
+            emit signInStateChanged();
     });
     on("sign_out", [this](const QJsonObject &) { signOut(); });
 }
