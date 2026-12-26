@@ -38,6 +38,10 @@ QString appLabel(const HistoryTake &take) {
 Message missingReply(const HistoryTake &take) {
     if (take.conversationStatusText)
         return Message::text(*take.conversationStatusText);
+    return unansweredLine();
+}
+
+Message unansweredLine() {
     return Message{QT_TRANSLATE_NOOP("Kivi", "Kivi couldn\u2019t finish this one."), {}, {}};
 }
 
@@ -52,15 +56,19 @@ bool hasOriginal(const HistoryTake &take) {
     return !isConversation(take) && !raw.isEmpty() && raw != fullText(take).trimmed();
 }
 
+QString quotedAsk(const QString &ask, const QString &title, const QString &headed) {
+    QString question = (ask.isNull() ? title : ask).trimmed();
+    if (question.isEmpty() || collapsed(question) == collapsed(headed))
+        return {};
+    question.replace(u'\n', u' ');
+    question.replace(u'\r', u' ');
+    return u"\u201c%1\u201d"_s.arg(question);
+}
+
 QString quotedAsk(const HistoryTake &take) {
     if (!isConversation(take))
         return {};
-    QString ask = (take.conversationAsk.isEmpty() ? take.conversationTitle : take.conversationAsk).trimmed();
-    if (ask.isEmpty() || collapsed(ask) == collapsed(fullText(take)))
-        return {};
-    ask.replace(u'\n', u' ');
-    ask.replace(u'\r', u' ');
-    return u"\u201c%1\u201d"_s.arg(ask);
+    return quotedAsk(take.conversationAsk, take.conversationTitle, fullText(take));
 }
 
 RetryFacts retryFacts(const HistoryTake &take, bool stillFailed) {

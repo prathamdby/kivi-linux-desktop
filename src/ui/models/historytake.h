@@ -43,6 +43,12 @@ bool failed(const HistoryTake &take);
 bool unfinished(const HistoryTake &take);
 bool isConversation(const HistoryTake &take);
 
+// The sentence of a session Kivi could not answer, when the service sent none.
+Message unansweredLine();
+// The question of a session in quotes. The title stands in only for a null ask, and the result is empty
+// when it would repeat the text it heads.
+QString quotedAsk(const QString &ask, const QString &title, const QString &headed);
+
 QString appLabel(const HistoryTake &take);
 // What a conversation shows in place of a reply it does not have.
 Message missingReply(const HistoryTake &take);

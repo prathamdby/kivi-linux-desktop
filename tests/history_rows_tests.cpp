@@ -231,6 +231,8 @@ private slots:
         QCOMPARE(rows.row(take).quotedAsk, QString());
         take.conversationAsk.clear();
         QCOMPARE(rows.row(take).quotedAsk, u"\u201cThe title\u201d"_s);
+        take.conversationAsk = u""_s;
+        QCOMPARE(rows.row(take).quotedAsk, QString());
 
         take.status = HistoryStatus::Failed;
         QCOMPARE(rows.row(take).badge, HistoryBadge::HeyKivi);
