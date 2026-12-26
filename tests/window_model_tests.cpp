@@ -1311,6 +1311,21 @@ private slots:
         QTRY_COMPARE(models.serviceLink()->error(), QStringLiteral("Could not ask."));
     }
 
+    void aSavedMicrophoneReportedAfterTheListIsStillListed() {
+        Service service;
+        QVERIFY(service.ready);
+        kivi::ui::Models models(service.client);
+        auto *settings = models.settingsModel();
+        settings->refreshAudioDevices();
+        QTRY_VERIFY(!settings->audioDevices().isEmpty());
+
+        service.publish(QStringLiteral("state"),
+                        stateWithSettings({{QStringLiteral("inputDevice"), QStringLiteral("unplugged-mic")}}));
+        QTRY_COMPARE(settings->inputDevice(), QStringLiteral("unplugged-mic"));
+        QCOMPARE(settings->audioDevices().constLast().toMap().value(QStringLiteral("name")).toString(),
+                 QStringLiteral("unplugged-mic"));
+    }
+
     void signedOutPageRefreshEmitsOnce() {
         Service service;
         QVERIFY(service.ready);

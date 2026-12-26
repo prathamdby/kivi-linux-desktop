@@ -96,6 +96,7 @@ private:
     void showVoiceSendTrigger(const QString &trigger);
     void sendSetting(const QString &key, const QJsonValue &value);
     void applyAudioDevices(std::optional<QList<AudioInputDevice>> inputs);
+    void listSelectedDevice();
 
     QString m_languageHint;
     QString m_stylePreset;

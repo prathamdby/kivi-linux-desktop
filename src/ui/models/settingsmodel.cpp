@@ -7,6 +7,8 @@
 #include <QJsonObject>
 #include <QPointer>
 
+#include <algorithm>
+
 namespace kivi::ui {
 
 SettingsModel::SettingsModel(kivi::ipc::Client &client, QObject *parent) : Model(client, parent) {
@@ -42,6 +44,7 @@ void SettingsModel::applyState(const QJsonObject &state) {
     const QString audioMode = settings.value(QStringLiteral("audioWhenDictating")).toString();
     m_audioWhenDictating = Kivi::playbackModeKey(Kivi::playbackModeFromString(audioMode));
     m_inputDevice = settings.value(QStringLiteral("inputDevice")).toString();
+    listSelectedDevice();
     emit changed();
 }
 
@@ -275,24 +278,29 @@ void SettingsModel::applyAudioDevices(std::optional<QList<AudioInputDevice>> inp
         {QStringLiteral("name"), QString()},
         {QStringLiteral("label"), tr("System default")},
     });
-    bool selectedFound = m_inputDevice.isEmpty();
     m_audioDevicesFailed = !inputs.has_value();
     for (const AudioInputDevice &device : inputs.value_or(QList<AudioInputDevice>())) {
         devices.append(QVariantMap{
             {QStringLiteral("name"), device.name},
             {QStringLiteral("label"), device.description.isEmpty() ? device.name : device.description},
         });
-        if (device.name == m_inputDevice)
-            selectedFound = true;
-    }
-    if (!selectedFound) {
-        devices.append(QVariantMap{
-            {QStringLiteral("name"), m_inputDevice},
-            {QStringLiteral("label"), m_inputDevice},
-        });
     }
     m_audioDevices = std::move(devices);
+    listSelectedDevice();
     emit changed();
+}
+
+// A saved microphone that the list lacks, such as an unplugged one, is listed under its own name.
+void SettingsModel::listSelectedDevice() {
+    const bool listed = std::any_of(m_audioDevices.cbegin(), m_audioDevices.cend(), [this](const QVariant &device) {
+        return device.toMap().value(QStringLiteral("name")).toString() == m_inputDevice;
+    });
+    if (m_audioDevices.isEmpty() || listed)
+        return;
+    m_audioDevices.append(QVariantMap{
+        {QStringLiteral("name"), m_inputDevice},
+        {QStringLiteral("label"), m_inputDevice},
+    });
 }
 
 } // namespace kivi::ui
