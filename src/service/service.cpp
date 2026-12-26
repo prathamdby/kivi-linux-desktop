@@ -158,7 +158,7 @@ void Service::registerTopics() {
         ipc::insertError(state, m_error, true);
         const Message pasteError = m_pasteLast->error();
         state.insert(u"pasteLastError"_s, pasteError.english());
-        if (pasteError.source) {
+        if (!pasteError.source.isEmpty()) {
             state.insert(u"pasteLastErrorSource"_s, QString::fromUtf8(pasteError.source));
             state.insert(u"pasteLastErrorArgs"_s, QJsonArray::fromStringList(pasteError.args));
         }
@@ -270,7 +270,6 @@ void Service::applyScope() {
         m_history->setOwner(QString(), QString(), QString());
     }
     m_textRing->setScope(m_account->scope());
-    m_lastText->remember();
 }
 
 void Service::watchDesktop() {
