@@ -62,6 +62,9 @@ qint64 processId(Budget &budget, const QString &service) {
 }
 
 QString roleOf(Budget &budget, const Ref &ref) {
+    // Some toolkits name a password field like any other text box; only the number tells.
+    if (first(budget.call(ref, kAccessible, QStringLiteral("GetRole"))).toUInt() == kRolePasswordText)
+        return QStringLiteral("password text");
     const CallReply reply = budget.call(ref, kAccessible, QStringLiteral("GetRoleName"));
     return reply.ok ? first(reply).toString().trimmed() : QString();
 }

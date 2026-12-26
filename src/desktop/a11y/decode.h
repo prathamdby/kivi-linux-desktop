@@ -30,6 +30,7 @@ inline constexpr int kStateSelectable = 22;
 inline constexpr int kStateSelected = 23;
 inline constexpr int kStateShowing = 25;
 inline constexpr int kStateVisible = 30;
+inline constexpr uint kRolePasswordText = 40;
 
 inline const QString kAccessible = QStringLiteral("org.a11y.atspi.Accessible");
 inline const QString kText = QStringLiteral("org.a11y.atspi.Text");

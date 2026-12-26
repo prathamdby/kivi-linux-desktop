@@ -141,6 +141,7 @@ struct Node {
     bool rejectSelection = false;
     bool failText = false;
     bool dropFocusOnText = false;
+    uint roleId = 0; // what GetRole answers
 };
 
 struct Call {
@@ -338,6 +339,8 @@ private:
             reply << QVariant::fromValue(refs);
         } else if (message.member() == QLatin1String("GetRoleName")) {
             reply << node.role;
+        } else if (message.member() == QLatin1String("GetRole")) {
+            reply << node.roleId;
         } else if (message.member() == QLatin1String("GetState")) {
             AtspiStates states;
             states.values.append(node.states);
@@ -587,6 +590,32 @@ private slots:
                  Kivi::SensitiveFocus::Unknown);
         QMutexLocker locker(&m_bus.tree.mutex);
         QVERIFY(!m_bus.tree.called(QStringLiteral("/org/a11y/atspi/accessible/secret"), QStringLiteral("GetText")));
+    }
+
+    void aPasswordFieldIsKnownByItsRoleNotItsRoleName_data() {
+        QTest::addColumn<QString>("roleName");
+        QTest::newRow("GTK 4") << "text box";
+        QTest::newRow("Qt") << "text";
+    }
+
+    void aPasswordFieldIsKnownByItsRoleNotItsRoleName() {
+        QFETCH(QString, roleName);
+        ScopedEnv bus("AT_SPI_BUS_ADDRESS", m_bus.address.toUtf8());
+        const QString secret = QStringLiteral("/org/a11y/atspi/accessible/secret");
+        {
+            QMutexLocker locker(&m_bus.tree.mutex);
+            m_bus.tree.edit(secret)->role = roleName;
+            m_bus.tree.edit(secret)->roleId = 40; // ATSPI_ROLE_PASSWORD_TEXT
+        }
+        auto reader = kivi::desktop::makeAtspiReader();
+        const auto locker = windowFor(QStringLiteral("locker"), QStringLiteral("Unlock"));
+        QCOMPARE(reader->sensitivity(locker, 2000), Kivi::SensitiveFocus::Sensitive);
+        QVERIFY(reader->focusedField(locker, 2000).secure);
+        const Kivi::ScreenContext screen = reader->screenContext(locker, 2000);
+        QVERIFY(screen.sensitiveFocus);
+        QVERIFY(!screen.hasFocusedField);
+        QMutexLocker guard(&m_bus.tree.mutex);
+        QVERIFY(!m_bus.tree.called(secret, QStringLiteral("GetText")));
     }
 
     void focusedFieldReadsText() {
