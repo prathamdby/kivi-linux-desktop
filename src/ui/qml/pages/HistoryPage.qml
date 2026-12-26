@@ -168,6 +168,7 @@ Item {
                                  || modelData.status === "audioPending")
                                 ? (modelData.raw_text !== "" ? modelData.raw_text : qsTr("Couldn't safely finish this take"))
                                 : modelData.formatted_text
+                        textFormat: Text.PlainText
                         color: (modelData.status === "failed" || modelData.status === "rawOnly"
                                 || modelData.status === "suspect" || modelData.status === "audioPending")
                                ? shell.danger : theme.foreground
@@ -184,6 +185,7 @@ Item {
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
                             text: modelData.app_name !== "" ? modelData.app_name : qsTr("Unknown app")
+                            textFormat: Text.PlainText
                             color: shell.muted
                             font.pixelSize: 11
                             elide: Text.ElideRight

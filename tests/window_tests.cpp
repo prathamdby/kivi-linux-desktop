@@ -18,6 +18,7 @@
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QSignalSpy>
+#include <QTcpServer>
 #include <QTemporaryDir>
 #include <QtTest>
 #include <algorithm>
@@ -918,6 +919,71 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(dialog, "accept"));
         QTRY_VERIFY_WITH_TIMEOUT(!dialog->property("visible").toBool(), 1000);
         QCOMPARE(ui.service.count(QStringLiteral("history_delete")), 1);
+    }
+
+    void dictatedAndCopiedTextIsShownAsWritten() {
+        QTcpServer web;
+        QVERIFY(web.listen(QHostAddress::LocalHost));
+        QSignalSpy fetched(&web, &QTcpServer::newConnection);
+        const auto markup = [&](const char *name) {
+            return QStringLiteral("<b>%1</b><img src=\"http://127.0.0.1:%2/%1.png\">")
+                .arg(QLatin1String(name))
+                .arg(web.serverPort());
+        };
+        QTemporaryDir dir;
+        WindowFixture ui(dir.path());
+        ui.service.handler = [&](const QString &command, const QJsonObject &, Reply reply) {
+            if (command == QLatin1String("clipboard_get"))
+                ui.service.publish(
+                    QStringLiteral("clipboard"),
+                    QJsonObject{{QStringLiteral("enabled"), true},
+                                {QStringLiteral("error"), markup("refused")},
+                                {QStringLiteral("rows"),
+                                 QJsonArray{QJsonObject{{QStringLiteral("id"), QStringLiteral("c1")},
+                                                        {QStringLiteral("text"), markup("clip")}}}}});
+            return replyOk(reply);
+        };
+        QJsonObject state = stateWithSettings({{QStringLiteral("clipboardHistory"), true}});
+        state.insert(QStringLiteral("partial"), markup("partial"));
+        state.insert(QStringLiteral("lastText"), markup("last"));
+        state.insert(QStringLiteral("outputWarning"), markup("warning"));
+        state.insert(QStringLiteral("error"), markup("error"));
+        QVERIFY(ui.open(state));
+        const auto take = [](const QString &id, const QString &status, const char *key, const QString &value) {
+            return QJsonObject{{QStringLiteral("id"), id},
+                               {QStringLiteral("status"), status},
+                               {QLatin1String(key), value},
+                               {QStringLiteral("app_name"), QString()},
+                               {QStringLiteral("created_at"), QStringLiteral("2020-01-01T10:00:00Z")}};
+        };
+        QJsonObject named = take(QStringLiteral("t3"), QStringLiteral("complete"), "formatted_text",
+                                 QStringLiteral("plain"));
+        named.insert(QStringLiteral("app_name"), markup("app"));
+        ui.service.publish(
+            QStringLiteral("history"),
+            QJsonObject{{QStringLiteral("items"),
+                         QJsonArray{take(QStringLiteral("t1"), QStringLiteral("complete"), "formatted_text",
+                                         markup("formatted")),
+                                    take(QStringLiteral("t2"), QStringLiteral("rawOnly"), "raw_text",
+                                         markup("raw")),
+                                    named}}});
+
+        const auto isPlain = [&](const QString &text) {
+            QQuickItem *label = nullptr;
+            const bool found = QTest::qWaitFor(
+                [&] { return (label = findLabelByText(ui.window->contentItem(), text)) != nullptr; }, 2000);
+            return found && label->property("textFormat").toInt() == Qt::PlainText;
+        };
+        for (const char *name : {"error", "partial", "last", "warning"})
+            QVERIFY2(isPlain(markup(name)), name);
+        ui.window->setProperty("page", 1);
+        for (const char *name : {"formatted", "raw", "app"})
+            QVERIFY2(isPlain(markup(name)), name);
+        ui.window->setProperty("page", 7);
+        for (const char *name : {"refused", "clip"})
+            QVERIFY2(isPlain(markup(name)), name);
+        QTest::qWait(300);
+        QCOMPARE(fetched.count(), 0);
     }
 
     void outdatedBannerIsShown() {

@@ -239,6 +239,7 @@ Item {
                             Label {
                                 Layout.fillWidth: true
                                 text: serviceLink.error
+                                textFormat: Text.PlainText
                                 color: shell.danger
                                 wrapMode: Text.Wrap
                             }
@@ -284,6 +285,7 @@ Item {
                                 Label {
                                     Layout.fillWidth: true
                                     text: recordModel.partialText
+                                    textFormat: Text.PlainText
                                     wrapMode: Text.Wrap
                                     font.pixelSize: 15
                                 }
@@ -335,6 +337,7 @@ Item {
                                 Label {
                                     Layout.fillWidth: true
                                     text: recordModel.lastText
+                                    textFormat: Text.PlainText
                                     wrapMode: Text.Wrap
                                     font.pixelSize: 16
                                 }
@@ -342,6 +345,7 @@ Item {
                                     Layout.fillWidth: true
                                     visible: recordModel.outputWarning !== ""
                                     text: recordModel.outputWarning
+                                    textFormat: Text.PlainText
                                     color: shell.danger
                                     wrapMode: Text.Wrap
                                     font.pixelSize: 13

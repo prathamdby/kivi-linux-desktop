@@ -144,6 +144,7 @@ Item {
                 Layout.fillWidth: true
                 visible: clipboardModel.error !== ""
                 text: clipboardModel.error
+                textFormat: Text.PlainText
                 color: shell.danger
                 wrapMode: Text.Wrap
                 font.pixelSize: 12
@@ -394,6 +395,7 @@ Item {
                             Label {
                                 Layout.fillWidth: true
                                 text: clipboardPage.clipboardPreview(modelData.text)
+                                textFormat: Text.PlainText
                                 wrapMode: Text.Wrap
                                 maximumLineCount: 3
                                 elide: Text.ElideRight

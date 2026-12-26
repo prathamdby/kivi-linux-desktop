@@ -238,6 +238,7 @@ Item {
                     Label {
                         Layout.fillWidth: true
                         text: serviceLink.error
+                        textFormat: Text.PlainText
                         color: shell.danger
                         wrapMode: Text.Wrap
                     }
