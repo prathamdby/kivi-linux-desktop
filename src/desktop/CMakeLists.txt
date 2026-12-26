@@ -15,7 +15,8 @@ add_library(kivi_protocols STATIC)
 foreach(xml
     ${WAYLAND_PROTOCOLS_DIR}/staging/ext-data-control/ext-data-control-v1.xml
     ${CMAKE_CURRENT_SOURCE_DIR}/protocols/wlr-data-control-unstable-v1.xml
-    ${CMAKE_CURRENT_SOURCE_DIR}/protocols/wlr-foreign-toplevel-management-unstable-v1.xml)
+    ${CMAKE_CURRENT_SOURCE_DIR}/protocols/wlr-foreign-toplevel-management-unstable-v1.xml
+    ${CMAKE_CURRENT_SOURCE_DIR}/protocols/wlr-virtual-pointer-unstable-v1.xml)
   get_filename_component(name ${xml} NAME_WE)
   add_custom_command(
     OUTPUT ${protocol_dir}/${name}-client.h ${protocol_dir}/${name}.c
