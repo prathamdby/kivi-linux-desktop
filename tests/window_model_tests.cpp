@@ -478,6 +478,35 @@ private slots:
         QTRY_COMPARE(shown(), QString());
     }
 
+    void refusedSaveStaysBusyWhileTheServiceReloads() {
+        Service service;
+        QVERIFY(service.ready);
+        kivi::ui::Models models(service.client);
+        auto *styles = models.stylesModel();
+        const auto event = [](bool loading, const QString &error) {
+            return QJsonObject{{QStringLiteral("snapshot"), sampleSnapshot()},
+                               {QStringLiteral("loaded"), true},
+                               {QStringLiteral("loading"), loading},
+                               {QStringLiteral("error"), error}};
+        };
+        service.publish(QStringLiteral("state"), state(true));
+        service.publish(QStringLiteral("styles"), event(false, QString()));
+        QTRY_VERIFY(styles->loaded() && models.accountModel()->signedIn());
+
+        service.handler = [&](const QString &, const QJsonObject &, Reply reply) {
+            service.publish(QStringLiteral("styles"), event(true, QStringLiteral("rules changed")));
+            return replyFail(reply, QStringLiteral("rules changed"));
+        };
+        styles->addRule(QStringLiteral("Be brief"));
+        QTRY_COMPARE(service.count(QStringLiteral("styles_save_rules")), 1);
+        QTest::qWait(100);
+        QCOMPARE(styles->error(), QStringLiteral("rules changed"));
+        QVERIFY(styles->loading());
+
+        service.publish(QStringLiteral("styles"), event(false, QString()));
+        QTRY_VERIFY(!styles->loading());
+    }
+
     void shortcutsModelListAndForms() {
         Service service;
         QVERIFY(service.ready);

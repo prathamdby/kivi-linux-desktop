@@ -18,7 +18,7 @@ void MemoryModel::applyEvent(const QJsonObject &payload) {
     const QJsonObject forest = payload.value(QStringLiteral("forest")).toObject();
     m_items = memoryRows(forest);
     m_tombstones = tombstoneRows(forest);
-    setLoading(payload.value(QStringLiteral("loading")).toBool(false));
+    setServiceLoading(payload.value(QStringLiteral("loading")).toBool(false));
     m_loaded = payload.value(QStringLiteral("loaded")).toBool(false);
     setError(errorText(payload));
     emit changed();

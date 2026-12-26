@@ -17,7 +17,7 @@ DictionaryModel::DictionaryModel(kivi::ipc::Client &client, QObject *parent)
 void DictionaryModel::applyEvent(const QJsonObject &payload) {
     const QJsonObject forest = payload.value(QStringLiteral("forest")).toObject();
     m_terms = dictionaryRows(forest);
-    setLoading(payload.value(QStringLiteral("loading")).toBool(false));
+    setServiceLoading(payload.value(QStringLiteral("loading")).toBool(false));
     m_loaded = payload.value(QStringLiteral("loaded")).toBool(false);
     setError(errorText(payload));
     emit changed();

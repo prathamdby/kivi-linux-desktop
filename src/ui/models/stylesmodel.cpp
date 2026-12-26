@@ -19,7 +19,7 @@ StylesModel::StylesModel(kivi::ipc::Client &client, QObject *parent)
 void StylesModel::applyEvent(const QJsonObject &payload) {
     const QJsonObject snapshot = payload.value(QStringLiteral("snapshot")).toObject();
     m_loaded = payload.value(QStringLiteral("loaded")).toBool(false);
-    setLoading(payload.value(QStringLiteral("loading")).toBool(false));
+    setServiceLoading(payload.value(QStringLiteral("loading")).toBool(false));
     setError(errorText(payload));
     m_romanize = snapshot.value(QStringLiteral("romanize")).toBool(true);
     m_personas = personaRows(snapshot);

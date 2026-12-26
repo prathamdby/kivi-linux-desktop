@@ -95,7 +95,7 @@ void PrivacyModel::mutation(const QString &command, const QJsonObject &params) {
 void PrivacyModel::applyEvent(const QJsonObject &payload) {
     const QJsonObject state = payload.value(QStringLiteral("state")).toObject();
     m_loaded = payload.value(QStringLiteral("loaded")).toBool(false);
-    setLoading(payload.value(QStringLiteral("loading")).toBool(false));
+    setServiceLoading(payload.value(QStringLiteral("loading")).toBool(false));
     setError(errorText(payload));
     m_privacyMode = state.value(QStringLiteral("privacyMode")).toBool(false);
     m_dataRetentionEnabled = state.value(QStringLiteral("dataRetentionEnabled")).toBool(true);

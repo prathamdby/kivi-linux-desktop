@@ -226,6 +226,10 @@ Item {
     Connections {
         target: stylesModel
         function onChanged() {
+            if (stylesModel.error !== "") {
+                stylesPage.pendingRuleText = "";
+                stylesPage.pendingRuleScope = "";
+            }
             if (stylesModel.loading)
                 return;
             const options = stylesPage.styleRuleScopeOptions();
@@ -243,8 +247,7 @@ Item {
                 stylesPage.inheritedOverrides = ({});
             if (stylesPage.pendingRuleText === "")
                 return;
-            if (stylesModel.error === ""
-                    && stylesPage.pendingRuleScope === stylesPage.ruleScope
+            if (stylesPage.pendingRuleScope === stylesPage.ruleScope
                     && styleRuleField.text.trim() === stylesPage.pendingRuleText)
                 styleRuleField.text = "";
             stylesPage.pendingRuleText = "";

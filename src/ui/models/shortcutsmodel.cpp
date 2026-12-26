@@ -73,7 +73,7 @@ int ShortcutsModel::mutation(const QString &command, const QJsonObject &params) 
 
 void ShortcutsModel::applyEvent(const QJsonObject &payload) {
     m_items = payload.value(QStringLiteral("shortcuts")).toArray().toVariantList();
-    setLoading(payload.value(QStringLiteral("loading")).toBool(false));
+    setServiceLoading(payload.value(QStringLiteral("loading")).toBool(false));
     setError(errorText(payload));
     m_activeCount = payload.value(QStringLiteral("activeCount")).toInt(0);
     m_activeLimit = payload.value(QStringLiteral("activeLimit")).toInt(0);

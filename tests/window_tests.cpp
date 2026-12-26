@@ -1094,6 +1094,40 @@ private slots:
         QTRY_COMPARE(field->property("text").toString(), QStringLiteral("over"));
     }
 
+    void refusedRuleStaysTypedWhileStylesReload() {
+        QTemporaryDir dir;
+        WindowFixture ui(dir.path());
+        const auto styles = [](bool loading, const QString &error) {
+            return QJsonObject{{QStringLiteral("snapshot"), QJsonObject()},
+                               {QStringLiteral("loaded"), true},
+                               {QStringLiteral("loading"), loading},
+                               {QStringLiteral("error"), error}};
+        };
+        ui.service.handler = [&](const QString &command, const QJsonObject &, Reply reply) {
+            if (command == QLatin1String("styles_get"))
+                ui.service.publish(QStringLiteral("styles"), styles(false, QString()));
+            if (command != QLatin1String("styles_save_rules"))
+                return replyOk(reply);
+            ui.service.publish(QStringLiteral("styles"), styles(true, QStringLiteral("rules changed")));
+            return replyFail(reply, QStringLiteral("rules changed"));
+        };
+        QVERIFY(ui.open(stateWithSettings({})));
+        ui.window->setProperty("page", 6);
+        QTRY_VERIFY_WITH_TIMEOUT(ui.models.stylesModel()->loaded(), 2000);
+        auto *field = item(ui.window->contentItem(), QStringLiteral("styleRuleField"));
+        auto *add = item(ui.window->contentItem(), QStringLiteral("addStyleRuleButton"));
+        QVERIFY(field && add);
+        field->setProperty("text", QStringLiteral("Be brief"));
+        QVERIFY(QMetaObject::invokeMethod(add, "clicked"));
+        QTRY_COMPARE_WITH_TIMEOUT(ui.service.count(QStringLiteral("styles_save_rules")), 1, 2000);
+        QTest::qWait(100);
+        QVERIFY(!add->isEnabled());
+
+        ui.service.publish(QStringLiteral("styles"), styles(false, QString()));
+        QTRY_VERIFY_WITH_TIMEOUT(add->isEnabled(), 2000);
+        QCOMPARE(field->property("text").toString(), QStringLiteral("Be brief"));
+    }
+
     void pageChangesRefreshModels() {
         QTemporaryDir dir;
         WindowFixture ui(dir.path());

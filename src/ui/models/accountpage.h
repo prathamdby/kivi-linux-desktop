@@ -25,6 +25,8 @@ protected:
     virtual void clearAccountData() {}
 
     void setLoading(bool loading) { m_loading = loading; }
+    // What the service last reported. A failed reply doesn't end it.
+    void setServiceLoading(bool loading) { m_loading = m_serviceLoading = loading; }
     void setError(const QString &error) { m_error = error; }
     bool beginChange();
     void noteReply(bool ok, const Message &error);
@@ -34,6 +36,7 @@ private:
     QString m_signedOutSentence;
     bool m_requireSignedIn = true;
     bool m_loading = false;
+    bool m_serviceLoading = false;
     QString m_error;
 };
 

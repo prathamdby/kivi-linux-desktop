@@ -27,14 +27,14 @@ bool AccountPage::beginChange() {
 void AccountPage::noteReply(bool ok, const Message &error) {
     if (ok)
         return;
-    m_loading = false;
+    m_loading = m_serviceLoading && client()->connected();
     m_error = error.raw;
     emit changed();
 }
 
 void AccountPage::signedOut() {
     Model::signedOut();
-    m_loading = false;
+    setServiceLoading(false);
     m_error.clear();
     clearAccountData();
     emit changed();
