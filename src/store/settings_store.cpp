@@ -1,9 +1,11 @@
 #include "store/settings_store.h"
 
+#include "core/handover.h"
 #include "core/trigger.h"
 
 SettingsStore::SettingsStore(QObject *parent) : QObject(parent), m_settings(Settings::load()) {
-    m_settings.incognito = false;
+    m_settings.incognito = qEnvironmentVariable(kIncognitoVariable) == QLatin1String("1");
+    qunsetenv(kIncognitoVariable); // what the service starts is not incognito by inheritance
 }
 
 void SettingsStore::apply(const QJsonObject &changes) {

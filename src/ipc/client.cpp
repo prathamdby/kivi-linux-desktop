@@ -3,6 +3,7 @@
 #include <QCoreApplication>
 #include <QVersionNumber>
 
+#include "core/handover.h"
 #include "core/message.h"
 #include "core/paths.h"
 #include "ipc/peer.h"
@@ -121,7 +122,10 @@ void Client::startService() {
         return;
     m_nextStart.setRemainingTime(qMin(m_retryMs << qMin(m_starts, 4), longestWaitMs()));
     ++m_starts;
+    if (m_keepIncognito)
+        qputenv(kIncognitoVariable, "1");
     m_startRefused = !m_start();
+    qunsetenv(kIncognitoVariable);
     emit connectedChanged();
 }
 

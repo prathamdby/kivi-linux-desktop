@@ -3,8 +3,10 @@
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QLocalServer>
 #include <QLocalSocket>
 #include <QSignalSpy>
 #include <QSqlDatabase>
@@ -276,6 +278,58 @@ void expectStatusShape(const QJsonObject &result) {
 }
 
 const AccountScope kDemo{u"user-1"_s, u"org-1"_s, u"ws-1"_s};
+
+// A protocol-1 service that is idle and incognito, and leaves the socket when
+// asked to shut down. The peer is this process, so replacement uses shutdown
+// rather than a signal to an exe named kivi.
+class IdleIncognito {
+public:
+    bool listen(const QString &path) {
+        QLocalServer::removeServer(path);
+        if (!server.listen(path))
+            return false;
+        QObject::connect(&server, &QLocalServer::newConnection, &server, [this] { accept(); });
+        return true;
+    }
+
+private:
+    void accept() {
+        while (QLocalSocket *socket = server.nextPendingConnection()) {
+            const QJsonObject state{{u"phase"_s, u"idle"_s},
+                                    {u"retrying"_s, false},
+                                    {u"busy"_s, false},
+                                    {u"oauthPending"_s, false},
+                                    {u"settings"_s, QJsonObject{{u"incognito"_s, true}}}};
+            kivi::ipc::writeLine(*socket, QJsonObject{{u"event"_s, u"state"_s}, {u"state"_s, state}});
+            QObject::connect(socket, &QLocalSocket::readyRead, socket, [this, socket] { read(socket); });
+        }
+    }
+
+    void read(QLocalSocket *socket) {
+        QByteArray &buffer = buffers[socket];
+        buffer.append(socket->readAll());
+        for (const QJsonObject &request : kivi::ipc::takeLines(buffer)) {
+            const QString command = request.value(u"command"_s).toString();
+            if (command == u"shutdown"_s) {
+                kivi::ipc::writeLine(*socket, QJsonObject{{u"id"_s, request.value(u"id"_s)}, {u"ok"_s, true}});
+                const QString name = server.fullServerName();
+                server.close();
+                QLocalServer::removeServer(name);
+                socket->abort();
+                return;
+            }
+            QJsonObject reply{{u"id"_s, request.value(u"id"_s)}, {u"ok"_s, true}};
+            if (command == u"hello"_s)
+                reply.insert(u"result"_s, QJsonObject{{u"protocol"_s, 1}, {u"version"_s, u"0.1.0"_s}});
+            else
+                reply.insert(u"result"_s, QJsonObject{});
+            kivi::ipc::writeLine(*socket, reply);
+        }
+    }
+
+    QLocalServer server;
+    QHash<QLocalSocket *, QByteArray> buffers;
+};
 
 } // namespace
 
@@ -621,6 +675,10 @@ private slots:
         QCOMPARE(rig.fakes.take->deleted, QStringList{u"take-9"_s});
         QVERIFY(!QFile::exists(data + u"/retained-audio/take-9.wav"_s));
         QVERIFY(raw.until([&] { return !raw.events(u"history"_s).isEmpty(); }));
+
+        const QJsonArray left = itemsOf(statusOf(raw.request(u"history_list"_s)));
+        QCOMPARE(left.size(), 1);
+        QCOMPARE(left.at(0).toObject().value(u"id"_s).toString(), u"take-10"_s);
 
         reply = raw.request(u"history_clear"_s);
         QVERIFY(reply.value(u"ok"_s).toBool());
@@ -1044,6 +1102,56 @@ private slots:
         first.reset();
         QVERIFY(second.listen());
         QCOMPARE(secondFakes.account->startCalls, 1);
+    }
+
+    void replacementArmsWatchersBeforeIncognitoArrives() {
+        ServiceProfile profile;
+        QVERIFY(profile.dir.isValid());
+        const QString config = profile.dir.path() + u"/config"_s;
+        QVERIFY(QDir().mkpath(config));
+        QVERIFY(QDir().mkpath(profile.dir.path() + u"/run"_s));
+        QVERIFY(write(config + u"/settings.json"_s,
+                      QJsonDocument(QJsonObject{{u"clipboardHistory"_s, true}, {u"sounds"_s, false}}).toJson()));
+
+        IdleIncognito older;
+        QVERIFY2(older.listen(KiviPaths::socketPath()), qPrintable(KiviPaths::socketPath()));
+
+        ServiceFakes fakes;
+        std::unique_ptr<kivi::service::Service> replacement;
+        int takeStarts = 0;
+        bool armedBeforeHello = false;
+        kivi::ipc::Client client;
+        client.keepServiceRunning(
+            [&] {
+                replacement = std::make_unique<kivi::service::Service>(fakes.config());
+                fakes.account->current = kDemo;
+                fakes.account->signIn.signedIn = true;
+                fakes.account->signIn.email = u"demo@example.com"_s;
+                fakes.account->signIn.name = u"Demo User"_s;
+                if (!replacement->listen())
+                    return false;
+                armedBeforeHello = !client.connected();
+                if (fakes.desktop->onHotkey)
+                    fakes.desktop->onHotkey(HotkeyEvent{HotkeyEvent::Dictate, true});
+                takeStarts = fakes.take ? fakes.take->calls.size() : 0;
+                if (fakes.desktop->onCopied)
+                    fakes.desktop->onCopied(u"copied before the window said hello"_s, {});
+                return true;
+            },
+            40, 40);
+        client.connectToService();
+        QTRY_VERIFY_WITH_TIMEOUT(client.connected(), 3000);
+        QCOMPARE(takeStarts, 1);
+        QVERIFY(armedBeforeHello);
+        QCOMPARE(fakes.take->calls.first().command, TakeCommand::Start);
+
+        Lines raw;
+        QVERIFY(raw.open());
+        QVERIFY(raw.hello());
+        const int stored = statusOf(raw.request(u"clipboard_get"_s)).value(u"count"_s).toInt();
+        QVERIFY2(stored == 0, qPrintable(u"stored %1 clipboard row(s) and started %2 take(s) before hello"_s
+                                             .arg(stored)
+                                             .arg(takeStarts)));
     }
 
     void shutdownAsksTheServiceToStop() {
