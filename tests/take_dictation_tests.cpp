@@ -84,6 +84,7 @@ public:
     QNetworkRequest request;
     QJsonArray protocols{"addressed_pcm_v1"};
     bool acknowledges = true;
+    bool hangsUp = false; // closes each connection as soon as it is open
     // True when the test has dealt with the message or the packet itself.
     std::function<bool(Link &, const QJsonObject &)> onMessage;
     std::function<bool(Link &)> onPacket;
@@ -133,7 +134,9 @@ private:
             link->nextFrame = first + frames;
             link->pcm.append(packet.mid(34));
         });
-        if (acknowledges)
+        if (hangsUp)
+            socket->close();
+        else if (acknowledges)
             link->send({{"type", "ack"}, {"session_id", "session-1"}, {"audio_protocols", protocols}});
     }
 
@@ -466,6 +469,14 @@ private slots:
         take.start();
         QVERIFY(take.ended());
         QTEST(take.failure, "code");
+    }
+
+    void aServiceThatHangsUpAtOnceIsReportedAsClosed() {
+        Dictation take;
+        take.service.hangsUp = true;
+        take.start();
+        QVERIFY(take.ended());
+        QCOMPARE(take.message, "Kivi closed the connection.");
     }
 
     void tooMuchAudioBeforeTheServiceAnswers() {

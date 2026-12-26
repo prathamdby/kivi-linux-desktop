@@ -22,7 +22,8 @@ ServerLink::ServerLink(Setup setup, const Kivi::Timings &timings, QObject *paren
     connect(m_socket, &QWebSocket::textMessageReceived, this, &ServerLink::onText);
     connect(m_socket, &QWebSocket::errorOccurred, this, &ServerLink::onSocketError);
     connect(m_socket, &QWebSocket::disconnected, this, [this] {
-        const QString why = m_socket->errorString();
+        // With no error, as after a clean close, errorString() says "Unknown error".
+        const QString why = m_socket->error() == QAbstractSocket::UnknownSocketError ? QString() : m_socket->errorString();
         emit lost(u"CLOSED"_s, why.isEmpty() ? Message{QT_TRANSLATE_NOOP("Kivi", "Kivi closed the connection.")}
                                              : Message::text(why));
     });
