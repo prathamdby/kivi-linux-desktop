@@ -165,6 +165,33 @@ private slots:
         QVERIFY(app.desktop.deliveries.isEmpty());
     }
 
+    void kivisOwnWindowIsNamedKivi() {
+        TakeHarness app;
+        app.desktop.window = FocusedWindow{"io.github.prathamdby.kivi", "History", "0x1", 1};
+        QVERIFY(app.call(TakeCommand::Start));
+        QVERIFY(app.untilListening());
+        QCOMPARE(app.session()->config.appName, "kivi");
+        QCOMPARE(app.session()->config.appClass, "kivi");
+        QCOMPARE(app.session()->config.windowTitle, "History");
+        const QString id = app.session()->id;
+        QVERIFY(app.call(TakeCommand::Stop));
+        app.session()->answer("Hello");
+        QCOMPARE(app.row(id).value("app_name").toString(), "kivi");
+    }
+
+    void anEditInKivisOwnWindowIsNamedKivi() {
+        TakeHarness app;
+        app.account.answers["v1/edit"].json = {{"text", "Shorter"}};
+        app.desktop.window = FocusedWindow{"io.github.prathamdby.kivi", "History", "0x1", 1};
+        QVERIFY(startEdit(app));
+        QCOMPARE(app.session()->config.appName, "kivi");
+        QCOMPARE(app.session()->config.windowTitle, "kivi");
+        QVERIFY(askForEdit(app));
+        const QJsonObject body = app.account.posts.last().body;
+        QCOMPARE(body.value("app_name").toString(), "kivi");
+        QCOMPARE(body.value("app_bundle_id").toString(), "kivi");
+    }
+
     void screenContextIsSentOnlyWhenAllowed_data() {
         QTest::addColumn<bool>("enabled");
         QTest::addColumn<bool>("incognito");

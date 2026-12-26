@@ -71,7 +71,9 @@ public:
     void watchClipboard(bool, QObject *, std::function<void(QString, Message)>) override {}
     bool isTerminal(const FocusedWindow &window) const override { return window.appId == QLatin1String("kitty"); }
     bool isSensitive(const FocusedWindow &window) const override { return window.appId == QLatin1String("keepassxc"); }
-    bool isKivi(const FocusedWindow &window) const override { return window.appId == QLatin1String("kivi"); }
+    bool isKivi(const FocusedWindow &window) const override {
+        return window.appId == QLatin1String("kivi") || window.appId == QLatin1String("io.github.prathamdby.kivi");
+    }
 
     std::optional<FocusedWindow> window = FocusedWindow{"firefox", "Chat", "0xabc", 4242};
     Selection selected{false, "selected words"};

@@ -83,8 +83,10 @@ void Take::onAuthorized() {
     if (!m_bearer || !m_hasWindow)
         return;
     const TakeRecord &original = m_spec.retry.original;
-    m_appName = firstOf(original.appName, nameOf(m_window));
-    m_appClass = firstOf(original.appClass, m_window ? m_window->appId : QString());
+    // Kivi's own window keeps its name in History and on the server, whatever its app ID.
+    const QString kivi = u"kivi"_s;
+    m_appName = firstOf(original.appName, m_windowIsKivi ? kivi : nameOf(m_window));
+    m_appClass = firstOf(original.appClass, m_windowIsKivi ? kivi : m_window ? m_window->appId : QString());
     openSession();
 }
 
