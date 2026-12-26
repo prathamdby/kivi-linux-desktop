@@ -1,13 +1,15 @@
 // Lesson copy that must match the Windows confirm sentence, and must not
 // invent a desktop-settings note when shortcut capture is unavailable.
 
-#include "support/window.h"
+#include "support/qml.h"
 
 #include <QFile>
 #include <QJSValue>
 #include <QQmlContext>
 #include <QQuickView>
 #include <QTemporaryDir>
+
+using kivi::ui::Theme;
 
 namespace {
 
@@ -62,7 +64,7 @@ private slots:
         QVERIFY2(!source.contains(kInventedNote), "invented desktop-settings sentence is still in the scene");
 
         QTemporaryDir themeDir;
-        Theme theme(themeDir.path());
+        Theme theme(themeDir.path(), nullptr);
         theme.setAppearance(QStringLiteral("light"));
         QQuickView view;
         QStringList warnings;

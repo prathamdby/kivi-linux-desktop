@@ -1,7 +1,7 @@
 // Stage Back and Skip: where Windows shows them, and the Role and Styles
 // copies those pages draw themselves.
 
-#include "support/window.h"
+#include "support/qml.h"
 
 #include <QJSValue>
 #include <QQmlContext>
@@ -10,10 +10,12 @@
 #include <QSignalSpy>
 #include <QTemporaryDir>
 
+using kivi::ui::Theme;
+
 namespace {
 
 struct Walkthrough {
-    explicit Walkthrough(QVariantMap properties = {}) : theme(themeDir.path()) {
+    explicit Walkthrough(QVariantMap properties = {}) : theme(themeDir.path(), nullptr) {
         theme.setAppearance(QStringLiteral("light"));
         view.engine()->rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
         QObject::connect(view.engine(), &QQmlEngine::warnings, &view, [this](const QList<QQmlError> &errors) {

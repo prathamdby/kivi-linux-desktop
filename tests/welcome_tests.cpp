@@ -1,7 +1,7 @@
 // The first-run walkthrough, src/ui/qml/welcome: its rules as JavaScript
 // modules, and its pages driven the way a person drives them.
 
-#include "support/window.h"
+#include "support/qml.h"
 
 #include <QJSValue>
 #include <QQmlContext>
@@ -10,11 +10,13 @@
 
 #include <memory>
 
+using kivi::ui::Theme;
+
 namespace {
 
 // WelcomeFlow.qml in a window of the stage's own size, with no daemon behind it.
 struct Walkthrough {
-    explicit Walkthrough(QVariantMap properties = {}) : theme(themeDir.path()) {
+    explicit Walkthrough(QVariantMap properties = {}) : theme(themeDir.path(), nullptr) {
         theme.setAppearance(QStringLiteral("light"));
         view.engine()->rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
         QObject::connect(view.engine(), &QQmlEngine::warnings, &view, [this](const QList<QQmlError> &errors) {

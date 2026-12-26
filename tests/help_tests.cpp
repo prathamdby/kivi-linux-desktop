@@ -26,6 +26,8 @@
 
 #include "ui/theme.h"
 
+using kivi::ui::Theme;
+
 namespace {
 
 QJSValue loadScript(QJSEngine &engine, const QString &resource) {
@@ -94,7 +96,7 @@ QString accessibleName(QQuickItem *item) {
 // A live QML window with the four help surfaces loaded, driven by fake data.
 class HelpUi {
 public:
-    explicit HelpUi(bool light = false) : theme(dir.path() + "/theme") {
+    explicit HelpUi(bool light = false) : theme(dir.path() + "/theme", nullptr) {
         theme.setAppearance(light ? QStringLiteral("light") : QStringLiteral("dark"));
         QObject::connect(&engine, &QQmlEngine::warnings, &engine, [this](const QList<QQmlError> &warnings) {
             for (const QQmlError &warning : warnings)

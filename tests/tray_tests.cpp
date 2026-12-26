@@ -34,6 +34,8 @@
 
 using namespace kivi::ui;
 
+using kivi::ui::Theme;
+
 namespace {
 
 QString at(int minute) {
@@ -117,7 +119,7 @@ struct FakeModel {
 // The popover in its real window, themed from an empty directory.
 struct Popover {
     QTemporaryDir themeDir;
-    Theme theme{themeDir.path()};
+    Theme theme{themeDir.path(), nullptr};
     QQmlEngine engine;
     FakeModel fake;
     std::unique_ptr<TrayPopoverWindow> window;
