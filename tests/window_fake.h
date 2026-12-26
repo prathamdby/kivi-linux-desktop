@@ -235,7 +235,7 @@ private:
             "styles_set_app_tone", "styles_reset_app", "styles_undo_app_reset", "styles_apply_app_to_style",
             "styles_save_rules", "privacy_get", "privacy_set_retention", "privacy_schedule_deletion",
             "privacy_cancel_deletion", "privacy_set_org_policy", "usage_get", "clipboard_get",
-            "clipboard_copy", "clipboard_remove", "clipboard_clear",
+            "clipboard_copy", "clipboard_remove", "clipboard_clear", "desktop_request_access",
         };
         for (const char *name : names) {
             target.on(QString::fromUtf8(name), kivi::ipc::Access::App,

@@ -2,6 +2,7 @@
 
 #include "ui/models/accountmodel.h"
 #include "ui/models/clipboardmodel.h"
+#include "ui/models/desktopmodel.h"
 #include "ui/models/dictionarymodel.h"
 #include "ui/models/historymodel.h"
 #include "ui/models/memorymodel.h"
@@ -38,6 +39,7 @@ public:
     PrivacyModel *privacyModel() { return &m_privacyModel; }
     UsageModel *usageModel() { return &m_usageModel; }
     ClipboardModel *clipboardModel() { return &m_clipboardModel; }
+    DesktopModel *desktopModel() { return &m_desktopModel; }
 
     void install(QQmlContext *context);
 
@@ -54,6 +56,7 @@ private:
     PrivacyModel m_privacyModel;
     UsageModel m_usageModel;
     ClipboardModel m_clipboardModel;
+    DesktopModel m_desktopModel;
 };
 
 void addViewModels(kivi::ipc::Client &client, QQmlContext &context, std::function<void(const QString &appearance)> appearanceChanged = {});

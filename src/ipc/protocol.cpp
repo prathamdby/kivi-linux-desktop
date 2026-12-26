@@ -25,12 +25,12 @@ QString argText(const QJsonValue &value) {
 } // namespace
 
 Message errorMessage(const QJsonObject &payload, const QString &errorKey) {
-    const QString source = payload.value(u"errorSource"_s).toString();
+    const QString source = payload.value(errorKey + u"Source"_s).toString();
     if (source.isEmpty())
         return Message::text(payload.value(errorKey).toString());
     Message message;
     message.source = source.toUtf8();
-    const QJsonArray args = payload.value(u"errorArgs"_s).toArray();
+    const QJsonArray args = payload.value(errorKey + u"Args"_s).toArray();
     for (const QJsonValue &value : args)
         message.args.append(argText(value));
     return message;

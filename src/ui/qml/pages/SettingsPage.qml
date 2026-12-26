@@ -960,6 +960,93 @@ Item {
             }
 
             ColumnLayout {
+                objectName: "desktopSection"
+                visible: desktopModel.jobs.length > 0
+                Layout.fillWidth: true
+                spacing: 8
+
+                Label {
+                    text: qsTr("Desktop")
+                    color: shell.muted
+                    font.pixelSize: 13
+                }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    implicitHeight: desktopContent.implicitHeight + 32
+                    color: theme.colors.surface1 || theme.background
+                    border.color: theme.colors.border1 || theme.colors.hairline || theme.colors.selection
+                    radius: Math.min(12, theme.radius)
+
+                    ColumnLayout {
+                        id: desktopContent
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.margins: 16
+                        spacing: 12
+
+                        Repeater {
+                            model: desktopModel.jobs
+                            delegate: ColumnLayout {
+                                id: desktopJob
+                                required property var modelData
+                                Layout.fillWidth: true
+                                spacing: 8
+
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: desktopJob.modelData.detail
+                                    color: desktopJob.modelData.ok ? shell.muted : theme.foreground
+                                    wrapMode: Text.Wrap
+                                    font.pixelSize: 14
+                                }
+                                RowLayout {
+                                    visible: desktopJob.modelData.bindings !== ""
+                                    Layout.fillWidth: true
+                                    spacing: 8
+
+                                    TextArea {
+                                        objectName: "desktopBindings"
+                                        Layout.fillWidth: true
+                                        text: desktopJob.modelData.bindings
+                                        readOnly: true
+                                        selectByMouse: true
+                                        wrapMode: TextEdit.Wrap
+                                        font.family: "monospace"
+                                        font.pixelSize: 12
+                                        topPadding: 12
+                                        bottomPadding: 12
+                                        Accessible.name: desktopJob.modelData.detail
+                                        Material.roundedScale: theme.radius
+                                    }
+                                    Button {
+                                        objectName: "desktopCopyButton"
+                                        Layout.alignment: Qt.AlignTop
+                                        text: qsTr("Copy")
+                                        flat: true
+                                        focusPolicy: Qt.NoFocus
+                                        Material.roundedScale: theme.radius
+                                        onClicked: clipboardModel.copyText(desktopJob.modelData.bindings)
+                                    }
+                                }
+                            }
+                        }
+
+                        Button {
+                            objectName: "desktopRequestAccess"
+                            visible: desktopModel.needsAccess
+                            text: qsTr("Ask again")
+                            flat: true
+                            focusPolicy: Qt.NoFocus
+                            Material.roundedScale: theme.radius
+                            onClicked: desktopModel.requestAccess()
+                        }
+                    }
+                }
+            }
+
+            ColumnLayout {
                 id: privacySection
                 objectName: "privacySection"
                 Layout.fillWidth: true

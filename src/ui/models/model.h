@@ -10,9 +10,9 @@
 
 namespace kivi::ui {
 
-// The text to show for an event or reply error. `errorSource` is the English
-// catalog key and `errorArgs` fill its %1.. placeholders; otherwise the raw
-// error text is shown.
+// The text to show for a message the service sends under `errorKey`, an error
+// by default. `<errorKey>Source` is the English catalog key and `<errorKey>Args`
+// fill its %1.. placeholders; otherwise the raw text is shown.
 QString errorText(const QJsonObject &object, const QString &errorKey = QStringLiteral("error"));
 
 // Shared plumbing for the feature view models. A reply still on its way is

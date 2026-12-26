@@ -17,13 +17,14 @@ Models::Models(kivi::ipc::Client &client, QObject *parent)
       m_stylesModel(client, this),
       m_privacyModel(client, this),
       m_usageModel(client, this),
-      m_clipboardModel(client, this) {
+      m_clipboardModel(client, this),
+      m_desktopModel(client, this) {
     for (Model *model : {static_cast<Model *>(&m_accountModel), static_cast<Model *>(&m_recordModel),
                          static_cast<Model *>(&m_settingsModel), static_cast<Model *>(&m_historyModel),
                          static_cast<Model *>(&m_shortcutsModel), static_cast<Model *>(&m_dictionaryModel),
                          static_cast<Model *>(&m_memoryModel), static_cast<Model *>(&m_stylesModel),
                          static_cast<Model *>(&m_privacyModel), static_cast<Model *>(&m_usageModel),
-                         static_cast<Model *>(&m_clipboardModel)}) {
+                         static_cast<Model *>(&m_clipboardModel), static_cast<Model *>(&m_desktopModel)}) {
         connect(model, &Model::notice, &m_serviceLink, &ServiceLink::showError);
     }
 }
@@ -41,6 +42,7 @@ void Models::install(QQmlContext *context) {
     context->setContextProperty(QStringLiteral("privacyModel"), &m_privacyModel);
     context->setContextProperty(QStringLiteral("usageModel"), &m_usageModel);
     context->setContextProperty(QStringLiteral("clipboardModel"), &m_clipboardModel);
+    context->setContextProperty(QStringLiteral("desktopModel"), &m_desktopModel);
 }
 
 void addViewModels(kivi::ipc::Client &client, QQmlContext &context,

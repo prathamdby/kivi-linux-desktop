@@ -126,6 +126,17 @@ QQuickItem *findItemByText(QQuickItem *from, const QString &text)
     return nullptr;
 }
 
+QList<QQuickItem *> visibleItems(QQuickItem *from, const QString &name)
+{
+    QList<QQuickItem *> found;
+    for (auto *child : from->childItems()) {
+        if (child->objectName() == name && child->isVisible())
+            found.append(child);
+        found += visibleItems(child, name);
+    }
+    return found;
+}
+
 void clearFocus(QQuickWindow *window)
 {
     // A spin box keeps focus when only its inner text field lets go.
@@ -936,6 +947,51 @@ private slots:
         ui.service.acceptCurrentProtocol();
         QTRY_VERIFY_WITH_TIMEOUT(!ui.service.client.outdated(), 3000);
         QTRY_VERIFY_WITH_TIMEOUT(!banner->isVisible(), 1000);
+    }
+
+    void settingsShowsDesktopJobsAndAsksAgain() {
+        QTemporaryDir dir;
+        QVERIFY(write(dir.path() + QStringLiteral("/language"), "da\n"));
+        WindowFixture ui(dir.path());
+        QVERIFY(ui.open(stateWithSettings({})));
+        ui.window->setProperty("page", 2);
+        auto *section = item(ui.window->contentItem(), QStringLiteral("desktopSection"));
+        QVERIFY(section);
+        QVERIFY(!section->isVisible());
+
+        ui.service.publish(QStringLiteral("desktop"), parse(R"({"jobs":[
+            {"job":"pasting","ok":true,"detail":"Kivi can paste into the focused window.",
+             "detailSource":"Kivi can paste into the focused window.","detailArgs":[],"bindings":[]},
+            {"job":"shortcuts","ok":false,"detail":"Paste these lines into the sway config.",
+             "detailSource":"Paste these lines into the sway config.","detailArgs":[],
+             "bindings":["bindsym one","bindsym two"]}]})"));
+        QTRY_VERIFY_WITH_TIMEOUT(section->isVisible(), 1000);
+        QTRY_VERIFY_WITH_TIMEOUT(findLabelByText(section, QStringLiteral("Kivi kan indsætte i det aktive vindue.")),
+                                 1000);
+        QVERIFY(findLabelByText(section, QStringLiteral("Indsæt disse linjer i sway-konfigurationen.")));
+        const QList<QQuickItem *> fields = visibleItems(section, QStringLiteral("desktopBindings"));
+        QCOMPARE(fields.size(), 1);
+        QQuickItem *lines = fields.first();
+        QVERIFY(lines->property("readOnly").toBool());
+        QVERIFY(lines->property("selectByMouse").toBool());
+        QCOMPARE(lines->property("text").toString(), QStringLiteral("bindsym one\nbindsym two"));
+
+        const QList<QQuickItem *> copies = visibleItems(section, QStringLiteral("desktopCopyButton"));
+        QCOMPARE(copies.size(), 1);
+        QVERIFY(QMetaObject::invokeMethod(copies.first(), "clicked"));
+        QTRY_COMPARE_WITH_TIMEOUT(ui.service.lastParams(QStringLiteral("clipboard_copy"))
+                                      .value(QStringLiteral("text")).toString(),
+                                  QStringLiteral("bindsym one\nbindsym two"), 1000);
+
+        auto *ask = item(section, QStringLiteral("desktopRequestAccess"));
+        QVERIFY(ask);
+        QVERIFY(ask->isVisible());
+        QVERIFY(QMetaObject::invokeMethod(ask, "clicked"));
+        QTRY_COMPARE_WITH_TIMEOUT(ui.service.count(QStringLiteral("desktop_request_access")), 1, 1000);
+
+        ui.service.publish(QStringLiteral("desktop"), parse(R"({"jobs":[
+            {"job":"pasting","ok":true,"detail":"Kivi can paste into the focused window.","bindings":[]}]})"));
+        QTRY_VERIFY_WITH_TIMEOUT(!item(section, QStringLiteral("desktopRequestAccess"))->isVisible(), 1000);
     }
 
     void pageChangesRefreshModels() {

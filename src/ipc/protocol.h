@@ -14,8 +14,9 @@ namespace kivi::ipc {
 
 inline constexpr int kProtocol = 2;
 
-// The error of a reply or a `state` event. `errorSource` is the catalog key
-// and `errorArgs` its arguments; otherwise `errorKey` is server text.
+// The message sent under `errorKey`, by default the error of a reply or a
+// `state` event. `<errorKey>Source` is the catalog key and `<errorKey>Args`
+// its arguments; otherwise the text under `errorKey` is server text.
 Message errorMessage(const QJsonObject &payload, const QString &errorKey = QStringLiteral("error"));
 
 // That error as the window shows it.

@@ -512,5 +512,7 @@
   "This keyboard has no Right Alt key.": "This keyboard has no Right Alt key.",
   "Right Alt is already used by another program.": "Right Alt is already used by another program.",
   "Kivi could not grab Right Alt.": "Kivi could not grab Right Alt.",
-  "Hold Right Alt to dictate. Bind Alt+Space to kivi --dictation toggle and Super+Alt+E to kivi --edit toggle.": "Hold Right Alt to dictate. Bind Alt+Space to kivi --dictation toggle and Super+Alt+E to kivi --edit toggle."
+  "Hold Right Alt to dictate. Bind Alt+Space to kivi --dictation toggle and Super+Alt+E to kivi --edit toggle.": "Hold Right Alt to dictate. Bind Alt+Space to kivi --dictation toggle and Super+Alt+E to kivi --edit toggle.",
+  "Desktop": "Desktop",
+  "Ask again": "Ask again"
 }

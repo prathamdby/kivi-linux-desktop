@@ -1224,6 +1224,53 @@ private slots:
         QTRY_COMPARE(models.serviceLink()->error(), QStringLiteral("Could not save settings."));
     }
 
+    void desktopStatusLinesComeFromTheService() {
+        Service service;
+        QVERIFY(service.ready);
+        kivi::ui::Models models(service.client);
+        auto *desktop = models.desktopModel();
+        QVERIFY(desktop->jobs().isEmpty());
+        QVERIFY(!desktop->needsAccess());
+
+        service.publish(QStringLiteral("desktop"), QJsonDocument::fromJson(R"({"jobs":[
+            {"job":"pasting","ok":true,"detail":"raw","detailSource":"Bind %1 to %2.",
+             "detailArgs":["Alt+Space","kivi"],"bindings":[]},
+            {"job":"shortcuts","ok":false,"detail":"Paste these lines.","bindings":["first line","second line"]}
+        ]})").object());
+        QTRY_COMPARE(desktop->jobs().size(), 2);
+        const QVariantMap pasting = desktop->jobs().at(0).toMap();
+        QCOMPARE(pasting.value(QStringLiteral("detail")).toString(), QStringLiteral("Bind Alt+Space to kivi."));
+        QVERIFY(pasting.value(QStringLiteral("ok")).toBool());
+        QVERIFY(pasting.value(QStringLiteral("bindings")).toString().isEmpty());
+        const QVariantMap shortcuts = desktop->jobs().at(1).toMap();
+        QCOMPARE(shortcuts.value(QStringLiteral("detail")).toString(), QStringLiteral("Paste these lines."));
+        QVERIFY(!shortcuts.value(QStringLiteral("ok")).toBool());
+        QCOMPARE(shortcuts.value(QStringLiteral("bindings")).toString(), QStringLiteral("first line\nsecond line"));
+        QVERIFY(desktop->needsAccess());
+
+        service.publish(QStringLiteral("state"), state(true));
+        service.publish(QStringLiteral("state"), state(false));
+        service.publish(QStringLiteral("desktop"), QJsonDocument::fromJson(R"({"jobs":[
+            {"job":"pasting","ok":true,"detail":"Fine.","bindings":[]}]})").object());
+        QTRY_COMPARE(desktop->jobs().size(), 1);
+        QVERIFY(!desktop->needsAccess());
+    }
+
+    void askingForAccessAgainReachesTheService() {
+        Service service;
+        QVERIFY(service.ready);
+        kivi::ui::Models models(service.client);
+        models.desktopModel()->requestAccess();
+        QTRY_COMPARE(service.count(QStringLiteral("desktop_request_access")), 1);
+        QVERIFY(models.serviceLink()->error().isEmpty());
+
+        service.handler = [&](const QString &, const QJsonObject &, Reply reply) {
+            return replyFail(reply, QStringLiteral("Could not ask."));
+        };
+        models.desktopModel()->requestAccess();
+        QTRY_COMPARE(models.serviceLink()->error(), QStringLiteral("Could not ask."));
+    }
+
     void signedOutPageRefreshEmitsOnce() {
         Service service;
         QVERIFY(service.ready);
