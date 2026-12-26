@@ -119,7 +119,7 @@ class Notices {
 public:
     virtual ~Notices() = default;
     virtual void error(const Message &) = 0;
-    virtual void clearError() = 0;
+    virtual void clearError() = 0; // the caller publishes the state afterwards
 };
 
 // Where a module adds its commands and the events it publishes; ipc/ implements it.

@@ -84,12 +84,7 @@ void Service::error(const Message &message) {
     m_server.publish(u"state"_s);
 }
 
-void Service::clearError() {
-    if (m_error.isEmpty())
-        return;
-    m_error = {};
-    m_server.publish(u"state"_s);
-}
+void Service::clearError() { m_error = {}; }
 
 // The `status` result. A `state` event adds what a window needs to translate the error.
 QJsonObject Service::stateJson() const {
