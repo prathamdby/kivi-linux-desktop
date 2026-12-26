@@ -103,6 +103,13 @@ public:
         return std::nullopt;
     }
 
+    bool markedSecret() override {
+        if (owns())
+            return false;
+        const std::optional<QStringList> targets = offeredTargets();
+        return targets && targets->contains(QLatin1String("x-kde-passwordManagerHint"));
+    }
+
     // The selection events arrive whether or not anyone watches.
     void setWatched(bool) override {}
 

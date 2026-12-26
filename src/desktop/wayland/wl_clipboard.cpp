@@ -91,6 +91,12 @@ public:
         return current && *current == m_owned->data;
     }
 
+    bool markedSecret() override {
+        const std::optional<QByteArray> listed =
+            run(QStringLiteral("wl-paste"), {QStringLiteral("--list-types")}, Kivi::kTimings.desktop.wlList);
+        return listed && listed->split('\n').contains("x-kde-passwordManagerHint");
+    }
+
     bool reportsRequests() const override { return false; }
     quint64 requests() const override { return 0; }
 

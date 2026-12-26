@@ -45,6 +45,8 @@ public:
     // How many times an app has asked for the text Kivi owns.
     virtual quint64 requests() const = 0;
     virtual std::optional<QString> text() = 0;
+    // Whether what is there now is marked as secret, as password managers do.
+    virtual bool markedSecret() { return false; }
     virtual void setWatched(bool on) = 0;
     // Listens for another app's next copy from now on. The result serves events
     // until that copy is made or the time is up, and says which.

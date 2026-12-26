@@ -1,5 +1,6 @@
 // Clipboard backends: wl-clipboard with fakes, data-control on a private sway,
 // and the X11 selection on a private Xvfb.
+#include "desktop/desktop.h"
 #include "desktop/paste.h"
 #include "desktop/wayland/connection.h"
 #include "desktop/wayland/data_control.h"
@@ -7,12 +8,17 @@
 #include "core/timings.h"
 #include "desktop/x11/clipboard.h"
 #include "desktop/x11/connection.h"
+#include "ipc/server.h"
+#include "service/clipboard_sync.h"
+#include "store/clipboard.h"
+#include "store/settings_store.h"
 
 #include "support/files.h"
 #include "wlr-data-control-unstable-v1-client.h"
 
 #include <QCoreApplication>
 #include <QElapsedTimer>
+#include <QJsonObject>
 #include <QProcess>
 #include <QSignalSpy>
 #include <QStandardPaths>
@@ -515,6 +521,74 @@ private:
     QByteArray wanted;
 };
 
+FocusedWindow chatWindow() {
+    FocusedWindow out;
+    out.appId = QStringLiteral("firefox");
+    out.title = QStringLiteral("Chat");
+    out.id = QStringLiteral("0xabc");
+    out.pid = 4242;
+    return out;
+}
+
+class SteadyWindow : public WindowTracker {
+public:
+    std::optional<FocusedWindow> current() override { return chatWindow(); }
+    Identity identity() const override { return Identity::Full; }
+};
+
+class ReadyKeys : public KeySender {
+public:
+    bool ready(Message *) override { return true; }
+    bool paste(const std::optional<FocusedWindow> &, bool) override { return false; }
+    bool copy(const FocusedWindow &, bool) override { return false; }
+    bool pressReturn(const FocusedWindow &) override { return true; }
+};
+
+class ClearReader : public AccessibilityReader {
+public:
+    Kivi::SensitiveFocus sensitivity(const std::optional<FocusedWindow> &, int) override {
+        return Kivi::SensitiveFocus::Clear;
+    }
+    Selection selection(const std::optional<FocusedWindow> &, int) override { return {}; }
+    Kivi::ScreenContext screenContext(const std::optional<FocusedWindow> &, int) override { return {}; }
+    FieldState focusedField(const std::optional<FocusedWindow> &, int) override { return {}; }
+    bool selectText(const std::optional<FocusedWindow> &, const QString &, int, int, int) override { return false; }
+    std::optional<FocusedWindow> activeWindow(int) override { return std::nullopt; }
+};
+
+// Held until the test lets go, so a delivery sits in waitForKeys and queues copies.
+class HeldGate : public Hotkeys {
+public:
+    HeldGate(std::atomic<bool> &release, std::atomic<bool> &inside) : m_release(release), m_inside(inside) {}
+    bool held() const override {
+        m_inside.store(true);
+        return !m_release.load();
+    }
+    DesktopStatus status() const override { return {}; }
+
+    std::atomic<bool> &m_release;
+    std::atomic<bool> &m_inside;
+};
+
+class SignedIn : public AccountPort {
+public:
+    std::optional<AccountScope> scope() const override {
+        return AccountScope{QStringLiteral("user-1"), {}, {}};
+    }
+    void bearer(QObject *, BearerCallback) override {}
+    void refreshBearer(QObject *, BearerCallback) override {}
+    void get(const QString &, QObject *, ApiCallback) override {}
+    void post(const QString &, const QJsonObject &, QObject *, ApiCallback) override {}
+    void usageChanged() override {}
+};
+
+QStringList historyText(const Kivi::ClipboardHistory &history) {
+    QStringList texts;
+    for (const QVariant &row : history.rows())
+        texts.append(row.toMap().value(QStringLiteral("text")).toString());
+    return texts;
+}
+
 } // namespace
 
 class WlClipboardTests : public QObject {
@@ -801,6 +875,73 @@ private slots:
         auto connection = WaylandConnection::open();
         auto clipboard = makeDataControlClipboard(*connection);
         QCOMPARE(clipboard->text(), QStringLiteral("ready"));
+    }
+
+    void queuedCopyRecordsALaterPassword() {
+        std::atomic<int> announced{0};
+        std::atomic<int> turns{0};
+        std::atomic<bool> releaseHold{false};
+        std::atomic<bool> inHold{false};
+        Clipboard *live = nullptr;
+        auto desktop = Desktop::create([&] {
+            Backends parts;
+            parts.wayland = WaylandConnection::open();
+            if (!parts.wayland)
+                return parts;
+            parts.clipboard = makeDataControlClipboard(*parts.wayland);
+            live = parts.clipboard.get();
+            QObject::connect(parts.clipboard.get(), &Clipboard::copied, parts.clipboard.get(),
+                             [&] { announced.fetch_add(1); }, Qt::DirectConnection);
+            auto *timer = new QTimer(parts.clipboard.get());
+            timer->setInterval(5);
+            QObject::connect(timer, &QTimer::timeout, parts.clipboard.get(), [&] { turns.fetch_add(1); });
+            timer->start();
+            parts.windows = std::make_unique<SteadyWindow>();
+            parts.keys = std::make_unique<ReadyKeys>();
+            parts.reader = std::make_unique<ClearReader>();
+            parts.hotkeys = std::make_unique<HeldGate>(releaseHold, inHold);
+            return parts;
+        });
+        QVERIFY(live);
+
+        QTemporaryDir store;
+        QVERIFY(store.isValid());
+        SettingsStore settings;
+        settings.apply({{QStringLiteral("clipboardHistory"), true}});
+        Kivi::ClipboardHistory history(store.filePath(QStringLiteral("history.json")));
+        SignedIn account;
+        kivi::ipc::Server server;
+        kivi::service::ClipboardSync sync(history, settings, account, *desktop, server);
+        sync.sync();
+        std::atomic<bool> watching{false};
+        desktop->focusedWindow(this, [&](const std::optional<FocusedWindow> &) { watching.store(true); });
+        QTRY_VERIFY(watching.load());
+
+        const QString secret = QStringLiteral("hinted-secret-9f3a");
+        Delivery delivery;
+        delivery.pressReturn = true;
+        delivery.target = chatWindow();
+        std::atomic<bool> finished{false};
+        desktop->deliver(delivery, [&](const DeliveryResult &) { finished.store(true); });
+        QTRY_VERIFY(inHold.load());
+
+        ForeignOffer plain;
+        plain.items = {{"text/plain", "plain-copy"}};
+        QVERIFY(plain.start());
+        QTRY_VERIFY_WITH_TIMEOUT(announced.load() >= 1, 5000);
+
+        const int seen = turns.load();
+        ForeignOffer hidden;
+        hidden.password = true;
+        hidden.items = {{"text/plain", secret.toUtf8()}};
+        QVERIFY(hidden.start());
+        QTRY_VERIFY_WITH_TIMEOUT(turns.load() > seen + 1, 5000);
+        QCOMPARE(announced.load(), 1);
+
+        releaseHold.store(true);
+        QTRY_VERIFY_WITH_TIMEOUT(finished.load(), 5000);
+        const QStringList stored = historyText(history);
+        QVERIFY2(stored.isEmpty(), qPrintable(QStringLiteral("history stored: ") + stored.join(QStringLiteral(", "))));
     }
 };
 

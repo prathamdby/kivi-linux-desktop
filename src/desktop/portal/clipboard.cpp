@@ -112,6 +112,10 @@ public:
         return std::nullopt;
     }
 
+    bool markedSecret() override {
+        return !m_owns && m_offered && m_offered->contains(QLatin1String("x-kde-passwordManagerHint"));
+    }
+
     // The portal reports copies only while a session is open, and keeping one
     // open for that would show the desktop's sharing indicator all the time.
     void setWatched(bool on) override {

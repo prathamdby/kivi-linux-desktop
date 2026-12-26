@@ -340,7 +340,9 @@ struct Desktop::Engine : QObject {
         if (!m_watch)
             return;
         const std::optional<QString> copy = m_clipboard->text();
-        if (!copy || copy->trimmed().isEmpty() || copy->toUtf8().size() > kMaxHistoryBytes)
+        // This may run late, and what is there by now may be a password.
+        if (!copy || m_clipboard->markedSecret() || copy->trimmed().isEmpty()
+            || copy->toUtf8().size() > kMaxHistoryBytes)
             return;
         m_watch(*copy, {});
     }

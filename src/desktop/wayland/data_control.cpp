@@ -161,6 +161,10 @@ public:
         return std::nullopt;
     }
 
+    bool markedSecret() override {
+        return !m_source && m_offer && m_offer->mimes.contains(QLatin1String("x-kde-passwordManagerHint"));
+    }
+
     // Selection events arrive whether or not anyone watches.
     void setWatched(bool) override {}
 
