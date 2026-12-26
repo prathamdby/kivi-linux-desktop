@@ -605,7 +605,7 @@ private slots:
         QCOMPARE(rig.keys.returns, 0);
 
         rig.reset();
-        rig.windows.script = {window(), window(), window("firefox", "Chat", "0xdef")};
+        rig.windows.script = {window(), window(), window(), window("firefox", "Chat", "0xdef")};
         rig.confirmPaste();
         result = rig.paster.deliver(rig.voice(QStringLiteral("hello"), true));
         QVERIFY(result.ok);
