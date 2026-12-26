@@ -30,6 +30,8 @@ public:
                             int settleMs = Kivi::kTimings.ipc.replaceSettle);
     void connectToService();
     bool connected() const { return m_connected; } // and past the handshake
+    // There is state to show: connected, or an older service is finishing its work.
+    bool showing() const { return m_connected || m_older != Older::No; }
     bool serviceFailed() const { return !m_connected && (m_startRefused || m_starts > 1); }
     bool outdated() const { return m_outdated; } // this process is older than the service
     // When not connected, replies at once. The reply is dropped with `context`.

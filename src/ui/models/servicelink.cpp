@@ -17,6 +17,10 @@ bool ServiceLink::connected() const {
     return client()->connected();
 }
 
+bool ServiceLink::showing() const {
+    return client()->showing();
+}
+
 bool ServiceLink::serviceFailed() const {
     return client()->serviceFailed();
 }

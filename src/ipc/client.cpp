@@ -181,6 +181,7 @@ void Client::greeted(const QJsonObject &reply) {
         emit serviceIsNewer();
     } else if ((older || wrongDisplay) && m_start && m_role == "window"_L1 && !m_replaced) {
         m_older = known ? Older::Shutdown : Older::Signal;
+        emit connectedChanged();
         if (!m_state.isEmpty())
             emit event(u"state"_s, m_state);
         watchForIdle();

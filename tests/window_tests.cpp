@@ -6,6 +6,7 @@
 
 #include <QAccessible>
 #include <QDir>
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -42,6 +43,45 @@ double contrastRatio(const QColor &a, const QColor &b)
 }
 
 const char *kShortcutListEvent = R"({"shortcuts":[],"activeCount":0,"activeLimit":0,"loading":false,"error":""})";
+
+// Speaks protocol 1 and pushes a listening, signed-in state. The window should
+// show that phase while it waits, and must not treat the link as free to command.
+class BusyOlder {
+public:
+    QJsonObject state;
+
+    bool listen(const QString &path) {
+        QLocalServer::removeServer(path);
+        if (!server.listen(path))
+            return false;
+        QObject::connect(&server, &QLocalServer::newConnection, &server, [this] { accept(); });
+        return true;
+    }
+
+private:
+    void accept() {
+        while (QLocalSocket *socket = server.nextPendingConnection()) {
+            kivi::ipc::writeLine(*socket, QJsonObject{{QStringLiteral("event"), QStringLiteral("state")},
+                                                      {QStringLiteral("state"), state}});
+            QObject::connect(socket, &QLocalSocket::readyRead, socket, [this, socket] { read(socket); });
+        }
+    }
+
+    void read(QLocalSocket *socket) {
+        buffers[socket].append(socket->readAll());
+        for (const QJsonObject &request : kivi::ipc::takeLines(buffers[socket])) {
+            kivi::ipc::writeLine(*socket,
+                                 QJsonObject{{QStringLiteral("id"), request.value(QStringLiteral("id"))},
+                                             {QStringLiteral("ok"), true},
+                                             {QStringLiteral("result"),
+                                              QJsonObject{{QStringLiteral("protocol"), 1},
+                                                          {QStringLiteral("version"), QStringLiteral("0.1.0")}}}});
+        }
+    }
+
+    QLocalServer server;
+    QHash<QLocalSocket *, QByteArray> buffers;
+};
 
 QJsonObject parse(const char *text)
 {
@@ -944,6 +984,29 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(ui.service.count(QStringLiteral("styles_get")) == 1, 2000);
         ui.window->setProperty("page", 7);
         QTRY_VERIFY_WITH_TIMEOUT(ui.service.count(QStringLiteral("clipboard_get")) == 1, 2000);
+    }
+
+    void busyOlderServiceShowsItsPhase() {
+        QTemporaryDir dir;
+        WindowFixture ui(dir.path(), Service::Mode::Down);
+        BusyOlder older;
+        QJsonObject body = state(true);
+        body.insert(QStringLiteral("phase"), QStringLiteral("listening"));
+        older.state = body;
+        QVERIFY(older.listen(ui.service.path));
+        ui.service.client.keepServiceRunning([] { return false; }, 40, 40);
+        ui.service.client.connectToService();
+        QTRY_COMPARE_WITH_TIMEOUT(ui.models.recordModel()->phase(), QStringLiteral("listening"), 2000);
+        QVERIFY(ui.models.accountModel()->signedIn());
+        QVERIFY(ui.open(state(true)));
+
+        QQuickItem *status = item(ui.window->contentItem(), QStringLiteral("serviceStatus"));
+        QQuickItem *phase = item(ui.window->contentItem(), QStringLiteral("phaseLabel"));
+        QVERIFY(status);
+        QVERIFY(phase);
+        QVERIFY2(phase->isVisible() && !status->isVisible(),
+                 qPrintable(QStringLiteral("record page shows \"%1\" instead of Listening…")
+                                .arg(status->property("text").toString())));
     }
 };
 
