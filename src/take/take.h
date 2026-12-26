@@ -67,7 +67,7 @@ public:
 
     const Spec &spec() const { return m_spec; }
     Slot slot() const { return {m_spec.kind, m_stage}; }
-    QString id() const { return m_id; } // empty until the session exists
+    QString id() const { return m_id; }
     QString partialText() const { return m_partial; }
 
 signals:

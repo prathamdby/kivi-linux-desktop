@@ -26,7 +26,7 @@ QString firstOf(const QString &value, const QString &fallback) {
 Take::Take(Spec spec, Services services, QObject *parent)
     : QObject(parent), m_spec(std::move(spec)), m_services(services),
       m_stage(m_spec.kind == Kind::TextRetry ? Stage::Requesting : Stage::Authorizing),
-      m_id(m_spec.retry.original.id) {}
+      m_id(isRetry(m_spec.kind) ? m_spec.retry.original.id : idText(QUuid::createUuid())) {}
 
 Take::~Take() {
     close(QString());
@@ -71,7 +71,8 @@ void Take::start() {
 
 void Take::refuse(const Message &error) {
     Outcome outcome;
-    outcome.record.id = m_id;
+    if (m_session || isRetry(m_spec.kind))
+        outcome.record.id = m_id; // a new take with no session never reached the service
     if (m_spec.kind == Kind::RecordingRetry)
         outcome.status = u"failed"_s;
     outcome.error = error;
@@ -107,6 +108,7 @@ SessionConfig Take::sessionConfig() const {
     const TakeRecord &original = m_spec.retry.original;
     const bool edit = m_spec.kind == Kind::Edit;
     SessionConfig config;
+    config.takeId = m_id;
     config.bearer = *m_bearer;
     config.languageHint = firstOf(original.languageHint, settings.languageHint);
     config.stylePreset = edit ? QString() : firstOf(original.stylePreset, settings.stylePreset);
@@ -118,7 +120,7 @@ SessionConfig Take::sessionConfig() const {
     config.formatting = !edit;
     config.idleTimeoutSecs = settings.idleTimeoutSecs;
     if (m_spec.kind == Kind::RecordingRetry)
-        config.replay = Replay{original.id, m_spec.retry.pcm};
+        config.replay = Replay{m_spec.retry.pcm};
     config.refreshBearer = [&account = m_services.account](QObject *context, BearerCallback done) {
         account.refreshBearer(context, std::move(done));
     };
@@ -136,7 +138,6 @@ void Take::openSession() {
     connect(m_session.get(), &Session::level, this, &Take::level);
     connect(m_session.get(), &Session::completed, this, &Take::onTranscript);
     connect(m_session.get(), &Session::failed, this, &Take::onFailure);
-    m_id = m_session->takeId();
     setStage(Stage::Connecting);
     m_session->start();
 }

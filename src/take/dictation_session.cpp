@@ -34,7 +34,7 @@ SessionFactory dictationSessions(const Kivi::Endpoints &endpoints, const Kivi::T
 DictationSession::DictationSession(SessionConfig config, const Kivi::Endpoints &endpoints, const Kivi::Timings &timings,
                                    std::unique_ptr<AudioCapture> capture)
     : m_config(std::move(config)), m_endpoints(endpoints), m_timings(timings), m_capture(std::move(capture)),
-      m_takeId(m_config.replay ? QUuid::fromString(m_config.replay->takeId) : QUuid()),
+      m_takeId(QUuid::fromString(m_config.takeId)),
       m_sessionId(idText(QUuid::createUuid())), m_traceId(randomHex(16)), m_traceparent(traceparentFor(m_traceId)) {
     if (m_takeId.isNull())
         m_takeId = QUuid::createUuid();
@@ -82,7 +82,7 @@ void DictationSession::connectToServer() {
             m_sessionId = sessionId;
         ContextInfo info;
         info.sessionId = m_sessionId;
-        info.clientTakeId = takeId();
+        info.clientTakeId = idText(m_takeId);
         info.traceId = m_traceId;
         info.traceparent = m_traceparent;
         info.languageHint = m_config.languageHint;

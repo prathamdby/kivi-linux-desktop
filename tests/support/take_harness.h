@@ -82,16 +82,12 @@ public:
 class FakeSession : public kivi::take::Session {
 public:
     explicit FakeSession(kivi::take::SessionConfig config)
-        : config(std::move(config)), id(QUuid::createUuid().toString(QUuid::WithoutBraces)) {
-        if (this->config.replay)
-            id = this->config.replay->takeId;
-    }
+        : config(std::move(config)), id(this->config.takeId) {}
     ~FakeSession() override {
         if (destroyed)
             *destroyed = true;
     }
 
-    QString takeId() const override { return id; }
     void start() override { started = true; }
     void stopCapture() override { captureStopped = true; }
     void finish(const Kivi::ScreenContext &context) override {

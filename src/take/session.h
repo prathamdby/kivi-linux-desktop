@@ -17,13 +17,13 @@ struct Timings;
 
 namespace kivi::take {
 
-// A saved recording to send again under its first take ID.
+// A saved recording to send again.
 struct Replay {
-    QString takeId;
     QByteArray pcm;
 };
 
 struct SessionConfig {
+    QString takeId; // the audio goes to the service under it
     QString bearer;
     QString languageHint;
     QString stylePreset;
@@ -59,7 +59,6 @@ class Session : public QObject {
 public:
     using QObject::QObject;
 
-    virtual QString takeId() const = 0;
     virtual void start() = 0;
     virtual void stopCapture() = 0;
     // Ends the speech; what is on screen goes with it. Follows stopCapture().

@@ -25,7 +25,6 @@ public:
                      std::unique_ptr<AudioCapture> capture);
     ~DictationSession() override;
 
-    QString takeId() const override { return idText(m_takeId); }
     void start() override;
     void stopCapture() override;
     void finish(const Kivi::ScreenContext &screen) override;

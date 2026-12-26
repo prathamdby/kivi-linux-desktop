@@ -75,6 +75,8 @@ void Controller::run(const PendingCommand &pending) {
         m_take->endSpeech();
         break;
     case Answer::Discard:
+        if (!isRetry(m_take->spec().kind) && m_take->slot().stage == Stage::Authorizing)
+            m_last.takeId.clear(); // it never reached the service
         leaveSlot(u"user"_s);
         m_services.notices.clearError();
         publish();
@@ -230,7 +232,7 @@ void Controller::beginNew(Spec spec, const QString &reason) {
 }
 
 void Controller::begin(Spec spec) {
-    const bool audible = !isRetry(spec.kind);
+    const bool fresh = !isRetry(spec.kind);
     m_take = std::make_unique<Take>(std::move(spec), Take::Services{m_services.account, m_services.desktop,
                                                                     m_services.settings, m_services.timings,
                                                                     m_services.makeSession});
@@ -239,8 +241,10 @@ void Controller::begin(Spec spec) {
     connect(m_take.get(), &Take::level, this, &Controller::level);
     connect(m_take.get(), &Take::finished, this, &Controller::onFinished);
     publish();
-    if (audible)
+    if (fresh) {
+        m_last.takeId = m_take->id(); // for the reply; the window hears of it with the next change
         m_services.playCue(CuePlayer::Cue::Start);
+    }
     m_take->start();
 }
 

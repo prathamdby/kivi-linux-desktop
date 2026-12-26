@@ -282,6 +282,52 @@ private slots:
         QCOMPARE(app.notices.shown, "");
     }
 
+    void theReplyToANewTakeNamesIt_data() {
+        QTest::addColumn<bool>("edit");
+        QTest::newRow("dictation") << false;
+        QTest::newRow("edit") << true;
+    }
+
+    // Nothing has answered yet: the token and the window come later.
+    void theReplyToANewTakeNamesIt() {
+        QFETCH(bool, edit);
+        TakeHarness app;
+        app.account.bearers.hold = true;
+        app.desktop.windows.hold = !edit;
+        QVERIFY(app.call(edit ? TakeCommand::EditStart : TakeCommand::Start));
+        const QString id = app.state().lastTakeId;
+        QVERIFY(!id.isEmpty());
+        app.desktop.windows.release();
+        app.account.bearers.release();
+        QTRY_COMPARE(app.sessionCount(), 1);
+        QCOMPARE(app.session()->config.takeId, id);
+        QCOMPARE(app.state().lastTakeId, id);
+    }
+
+    void aTakeThatNeverReachedTheServiceHasNoId_data() {
+        QTest::addColumn<QString>("how");
+        QTest::newRow("token refused") << "refused";
+        QTest::newRow("stopped before it") << "stop";
+        QTest::newRow("cancelled before it") << "cancel";
+    }
+
+    void aTakeThatNeverReachedTheServiceHasNoId() {
+        QFETCH(QString, how);
+        TakeHarness app;
+        app.account.bearers.hold = true;
+        if (how == "refused")
+            app.account.bearerError = "Your session expired";
+        QVERIFY(app.call(TakeCommand::Start));
+        if (how == "stop")
+            QVERIFY(app.call(TakeCommand::Stop));
+        else if (how == "cancel")
+            QVERIFY(app.call(TakeCommand::Cancel));
+        else
+            app.account.bearers.release();
+        QTRY_COMPARE(app.phase(), "idle");
+        QCOMPARE(app.state().lastTakeId, "");
+    }
+
     void cancelLeavesNothingBehind_data() {
         QTest::addColumn<bool>("stopped");
         QTest::newRow("listening") << false;
@@ -837,7 +883,7 @@ private slots:
         QVERIFY(retryUntil(app, id, stage));
         QVERIFY(app.state().retrying);
         if (stage != Stage::Authorizing && stage != Stage::Requesting) {
-            QCOMPARE(app.session()->config.replay->takeId, id);
+            QCOMPARE(app.session()->config.takeId, id);
             QCOMPARE(app.session()->config.replay->pcm, QByteArray(640, 'a'));
         }
         finishRetry(app, stage, "Polished");
@@ -926,7 +972,7 @@ private slots:
         QCOMPARE(app.desktop.deliveries.size(), 1);
         QCOMPARE(app.desktop.deliveries.first().text, "Edited words");
         QVERIFY(app.untilConnecting());
-        QCOMPARE(app.session()->config.replay->takeId, id);
+        QCOMPARE(app.session()->config.takeId, id);
         app.session()->answer("Try again");
         QCOMPARE(app.row(id).value("status").toString(), "complete");
         QCOMPARE(app.desktop.deliveries.size(), 1);
@@ -945,7 +991,7 @@ private slots:
         QVERIFY(app.call(TakeCommand::Cancel));
         for (const QString &id : {second, first}) {
             QVERIFY(app.untilConnecting());
-            QCOMPARE(app.session()->config.replay->takeId, id);
+            QCOMPARE(app.session()->config.takeId, id);
             app.session()->answer("Done");
         }
         QVERIFY(!app.state().retrying);
@@ -1225,7 +1271,7 @@ private slots:
         app.deleteTake(newer);
         app.account.bearers.release();
         QVERIFY(app.untilConnecting());
-        QCOMPARE(app.session()->config.replay->takeId, older);
+        QCOMPARE(app.session()->config.takeId, older);
         app.session()->answer("Polished");
         QCOMPARE(app.row(older).value("status").toString(), "complete");
         QCOMPARE(app.notices.shown, "");
@@ -1399,11 +1445,11 @@ private slots:
             app.account.bearers.release();
         } else {
             QVERIFY(app.untilConnecting());
-            QCOMPARE(app.session()->config.replay->takeId, newer);
+            QCOMPARE(app.session()->config.takeId, newer);
             app.session()->fail("ERROR", "No");
         }
         QVERIFY(app.untilConnecting());
-        QCOMPARE(app.session()->config.replay->takeId, older);
+        QCOMPARE(app.session()->config.takeId, older);
         QCOMPARE(app.sessionCount(), before + (how == "token" ? 1 : 2));
         QVERIFY(app.recordings.contains(newer));
         QVERIFY(app.recordings.contains(older));

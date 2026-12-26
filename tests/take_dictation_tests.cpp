@@ -151,6 +151,7 @@ public:
             pause = 5;
         wait.lateFinalPoll = wait.lateFinalPollMin = 5;
         wait.lateFinalPollMax = 20;
+        config.takeId = "fedcba98-7654-3210-fedc-ba9876543210";
         config.bearer = "token-1";
         config.refreshBearer = [this](QObject *context, BearerCallback done) {
             refreshed([context = QPointer(context), done](bool ok, const QString &bearer, const QString &error) {
@@ -250,7 +251,7 @@ private slots:
         QCOMPARE(link.problems, QStringList());
         QCOMPARE(link.pcm.size(), 4 * kFrameBytes);
         QCOMPARE(link.pcm, take.session->pcm());
-        QCOMPARE(link.context.value("client_take_id").toString(), take.session->takeId());
+        QCOMPARE(link.context.value("client_take_id").toString(), take.config.takeId);
         QCOMPARE(link.context.value("session_id").toString(), "session-1");
         QCOMPARE(link.context.value("language_hint").toString(), "hi-IN");
         QCOMPARE(link.context.value("app_context").toObject().value("window_title").toString(), "Test Window");
@@ -286,7 +287,8 @@ private slots:
         Dictation take;
         take.config.stylePreset = "formal";
         take.config.idleTimeoutSecs = 45;
-        take.config.replay = Replay{"12345678-1234-5678-9abc-def012345678", QByteArray(kFrameBytes, 'z')};
+        take.config.takeId = "12345678-1234-5678-9abc-def012345678";
+        take.config.replay = Replay{QByteArray(kFrameBytes, 'z')};
         const auto session = dictationSessions(take.endpoints, take.timings)(take.config);
         bool ended = false;
         connect(session.get(), &Session::completed, this, [&](const Transcript &) { ended = true; });
@@ -339,7 +341,8 @@ private slots:
                        {"formatting_degraded", true}, {"output_suspect", true}});
             return true;
         };
-        take.config.replay = Replay{"12345678-1234-5678-9abc-def012345678", QByteArray(2 * kFrameBytes, 'z')};
+        take.config.takeId = "12345678-1234-5678-9abc-def012345678";
+        take.config.replay = Replay{QByteArray(2 * kFrameBytes, 'z')};
         const auto session = dictationSessions(take.endpoints, take.timings)(take.config);
         std::optional<Transcript> text;
         connect(session.get(), &Session::completed, this, [&](const Transcript &transcript) { text = transcript; });
@@ -348,7 +351,7 @@ private slots:
         QCOMPARE(text->formatted, "polished");
         QCOMPARE(text->raw, "raw");
         QVERIFY(text->outputSuspect && text->formattingDegraded);
-        QCOMPARE(take.service.link().context.value("client_take_id").toString(), take.config.replay->takeId);
+        QCOMPARE(take.service.link().context.value("client_take_id").toString(), take.config.takeId);
         QCOMPARE(take.service.link().pcm, take.config.replay->pcm);
     }
 
