@@ -42,8 +42,19 @@ ApplicationWindow {
     readonly property bool spaceTaken: win.focusKind === "button"
     property alias dictionary: dictionaryPage
     property int page: 0
+    // Nothing is sent for an open page after a restarted service or a new sign-in, so it asks again.
+    readonly property bool accountReady: serviceLink.connected && accountModel.signedIn
+    onAccountReadyChanged: {
+        // Later, because the account model announces a sign-in before the page models have heard of it.
+        if (accountReady)
+            Qt.callLater(win.loadPage);
+    }
     onPageChanged: {
         win.contentItem.forceActiveFocus();
+        win.loadPage();
+    }
+
+    function loadPage() {
         if (page === 2) {
             settingsModel.refreshAudioDevices();
             if (accountModel.signedIn) {

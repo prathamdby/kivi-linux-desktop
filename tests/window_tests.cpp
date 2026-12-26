@@ -1130,6 +1130,30 @@ private slots:
                  qPrintable(QStringLiteral("record page shows \"%1\" instead of Listening…")
                                 .arg(status->property("text").toString())));
     }
+
+    void restartedServiceIsAskedForTheOpenPageAgain() {
+        QTemporaryDir dir;
+        WindowFixture ui(dir.path());
+        QVERIFY(ui.open(stateWithSettings({})));
+        ui.window->setProperty("page", 4);
+        QTRY_COMPARE_WITH_TIMEOUT(ui.service.count(QStringLiteral("memory_get")), 1, 2000);
+        ui.service.closeServer();
+        QTRY_VERIFY_WITH_TIMEOUT(!ui.service.client.connected(), 2000);
+        QVERIFY(ui.service.listen());
+        QTRY_COMPARE_WITH_TIMEOUT(ui.service.count(QStringLiteral("memory_get")), 2, 3000);
+    }
+
+    void signingInAgainAsksForTheOpenPageAgain() {
+        QTemporaryDir dir;
+        WindowFixture ui(dir.path());
+        QVERIFY(ui.open(stateWithSettings({})));
+        ui.window->setProperty("page", 3);
+        QTRY_COMPARE_WITH_TIMEOUT(ui.service.count(QStringLiteral("shortcuts_list")), 1, 2000);
+        ui.emitState(state(false));
+        QTRY_VERIFY_WITH_TIMEOUT(!ui.models.accountModel()->signedIn(), 2000);
+        ui.emitState(state(true));
+        QTRY_COMPARE_WITH_TIMEOUT(ui.service.count(QStringLiteral("shortcuts_list")), 2, 2000);
+    }
 };
 
 QTEST_MAIN(WindowTests)
