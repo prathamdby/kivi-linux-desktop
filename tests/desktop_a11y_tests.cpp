@@ -7,6 +7,7 @@
 #include <QDBusMetaType>
 #include <QDBusVariant>
 #include <QElapsedTimer>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLocalServer>
@@ -18,9 +19,13 @@
 #include <QThread>
 #include <QtTest>
 
+#include <atomic>
+#include <memory>
+
 #include <sys/stat.h>
 
 #include "desktop/a11y/reader.h"
+#include "desktop/desktop.h"
 
 #include "support/atspi.h"
 #include "support/files.h"
@@ -503,6 +508,33 @@ const Kivi::ScreenNode *nodeNamed(const Kivi::ScreenContext &context, const QStr
     }
     return nullptr;
 }
+
+// The compositor still knows this window. copySelection only sends Ctrl+C when
+// the tracker agrees, so the count is the key chord, not a refused probe.
+class HeldWindow : public kivi::desktop::WindowTracker {
+public:
+    explicit HeldWindow(FocusedWindow window) : m_window(std::move(window)) {}
+    std::optional<FocusedWindow> current() override { return m_window; }
+    kivi::desktop::Identity identity() const override { return kivi::desktop::Identity::Full; }
+
+private:
+    FocusedWindow m_window;
+};
+
+class CountingKeys : public kivi::desktop::KeySender {
+public:
+    explicit CountingKeys(const std::shared_ptr<std::atomic<int>> &copies) : m_copies(copies) {}
+    bool ready(Message *) override { return true; }
+    bool paste(const std::optional<FocusedWindow> &, bool) override { return false; }
+    bool copy(const FocusedWindow &, bool) override {
+        m_copies->fetch_add(1);
+        return false;
+    }
+    bool pressReturn(const FocusedWindow &) override { return false; }
+
+private:
+    std::shared_ptr<std::atomic<int>> m_copies;
+};
 
 } // namespace
 
@@ -1025,6 +1057,141 @@ private slots:
         QVERIFY2(elapsed < 2000, qPrintable(QString::number(elapsed)));
         QVERIFY2(elapsed > 1400, qPrintable(QString::number(elapsed)));
         reader.reset();
+    }
+
+    // A compositor title that matches no AT-SPI window name, with a password
+    // field focused. Hey Kivi must refuse, and must not send Ctrl+C into it.
+    void titleMissOnAPasswordFieldDoesNotCopy() {
+        ScopedEnv bus("AT_SPI_BUS_ADDRESS", m_bus.address.toUtf8());
+        const auto missed = windowFor(QStringLiteral("firefox"), QStringLiteral("Sign in"));
+        {
+            QMutexLocker locker(&m_bus.tree.mutex);
+            Node *secret = m_bus.tree.edit(QStringLiteral("/org/a11y/atspi/accessible/message"));
+            QVERIFY(secret);
+            secret->role = QStringLiteral("password text");
+            secret->text = QStringLiteral("hunter2");
+        }
+        auto copies = std::make_shared<std::atomic<int>>(0);
+        auto desk = kivi::desktop::Desktop::create([missed, copies] {
+            kivi::desktop::Backends parts;
+            parts.windows = std::make_unique<HeldWindow>(missed);
+            parts.keys = std::make_unique<CountingKeys>(copies);
+            parts.reader = kivi::desktop::makeAtspiReader();
+            return parts;
+        });
+        QObject context;
+        Selection got;
+        bool answered = false;
+        desk->selection(missed, &context, [&](const Selection &selection) {
+            got = selection;
+            answered = true;
+        });
+        QTRY_VERIFY(answered);
+        QVERIFY2(got.sensitive && copies->load() == 0,
+                 qPrintable(QStringLiteral("sensitive=%1 copies=%2 text=%3")
+                                .arg(got.sensitive)
+                                .arg(copies->load())
+                                .arg(got.text)));
+    }
+
+    // Pid matches the focused app, its AT-SPI title does not, and a later app
+    // matches the class and the title. Sensitivity must stay on the password.
+    void titleMissDoesNotAdoptAnotherApp() {
+        ScopedEnv bus("AT_SPI_BUS_ADDRESS", m_bus.address.toUtf8());
+        auto reader = kivi::desktop::makeAtspiReader();
+        FocusedWindow window;
+        window.appId = QStringLiteral("firefox");
+        window.title = QStringLiteral("Sign in");
+        window.pid = QCoreApplication::applicationPid();
+        {
+            QMutexLocker locker(&m_bus.tree.mutex);
+            Node *app = m_bus.tree.edit(QStringLiteral("/org/a11y/atspi/accessible/firefox"));
+            Node *frame = m_bus.tree.edit(QStringLiteral("/org/a11y/atspi/accessible/chat"));
+            Node *secret = m_bus.tree.edit(QStringLiteral("/org/a11y/atspi/accessible/message"));
+            Node *other = m_bus.tree.edit(QStringLiteral("/org/a11y/atspi/accessible/writer"));
+            Node *otherFrame = m_bus.tree.edit(QStringLiteral("/org/a11y/atspi/accessible/draft"));
+            Node *otherField = m_bus.tree.edit(QStringLiteral("/org/a11y/atspi/accessible/blank"));
+            QVERIFY(app && frame && secret && other && otherFrame && otherField);
+            app->name = QStringLiteral("Navigator");
+            frame->name = QStringLiteral("Inbox");
+            secret->role = QStringLiteral("password text");
+            other->name = QStringLiteral("firefox");
+            otherFrame->name = QStringLiteral("Sign in");
+            otherField->states = stateBits({kFocused, kEditable});
+            otherField->text = QStringLiteral("wrong app");
+        }
+        const auto focus = reader->sensitivity(window, 2000);
+        const Kivi::ScreenContext context = reader->screenContext(window, 2000);
+        {
+            QMutexLocker locker(&m_bus.tree.mutex);
+            QVERIFY2(m_bus.tree.called(QStringLiteral("/org/a11y/atspi/accessible/firefox"),
+                                       QStringLiteral("GetChildren")),
+                     "the pid-matched app was not opened");
+        }
+        QVERIFY2(focus == Kivi::SensitiveFocus::Sensitive && context.sensitiveFocus,
+                 qPrintable(QStringLiteral("focus=%1 sensitiveFlag=%2 value=%3")
+                                .arg(int(focus))
+                                .arg(context.sensitiveFocus)
+                                .arg(context.hasFocusedField ? context.focusedField.value : QStringLiteral("<none>"))));
+    }
+
+    // No compositor window. Screen context must stay empty. Selection may still
+    // read the AT-SPI active app.
+    void noWindowDoesNotReadTheActiveApp() {
+        ScopedEnv bus("AT_SPI_BUS_ADDRESS", m_bus.address.toUtf8());
+        auto reader = kivi::desktop::makeAtspiReader();
+        {
+            QMutexLocker locker(&m_bus.tree.mutex);
+            Node *message = m_bus.tree.edit(QStringLiteral("/org/a11y/atspi/accessible/message"));
+            QVERIFY(message);
+            message->hasSelection = true;
+            message->selectionStart = 0;
+            message->selectionEnd = 5;
+        }
+        const Kivi::ScreenContext context = reader->screenContext(std::nullopt, 2000);
+        const Selection selected = reader->selection(std::nullopt, 2000);
+        QVERIFY2(context.screenNodes.isEmpty() && context.selectedText.isEmpty() && !context.hasFocusedField,
+                 qPrintable(QStringLiteral("nodes=%1 selected=%2 field=%3")
+                                .arg(context.screenNodes.size())
+                                .arg(context.selectedText)
+                                .arg(context.hasFocusedField ? context.focusedField.value : QStringLiteral("<none>"))));
+        QCOMPARE(selected.text, QStringLiteral("hello"));
+    }
+
+    void screenJsonUsesTheCompositorClass() {
+        ScopedEnv bus("AT_SPI_BUS_ADDRESS", m_bus.address.toUtf8());
+        auto reader = kivi::desktop::makeAtspiReader();
+        {
+            QMutexLocker locker(&m_bus.tree.mutex);
+            Node *app = m_bus.tree.edit(QStringLiteral("/org/a11y/atspi/accessible/firefox"));
+            QVERIFY(app);
+            app->name = QStringLiteral("Firefox Web Content");
+        }
+        const Kivi::ScreenContext context =
+            reader->screenContext(windowFor(QStringLiteral("firefox"), QStringLiteral("Chat")), 2000);
+        const QJsonObject json = Kivi::screenContextJson(context);
+        QString appName;
+        for (const QJsonValue &value : json.value(QStringLiteral("screen_nodes")).toArray()) {
+            const QString name = value.toObject().value(QStringLiteral("app_name")).toString();
+            if (!name.isEmpty()) {
+                appName = name;
+                break;
+            }
+        }
+        QCOMPARE(appName, QStringLiteral("firefox"));
+        QCOMPARE(json.value(QStringLiteral("focused_field")).toObject().value(QStringLiteral("app_localized_name")).toString(),
+                 QStringLiteral("firefox"));
+    }
+
+    void terminalRoleIsPassedThrough() {
+        ScopedEnv bus("AT_SPI_BUS_ADDRESS", m_bus.address.toUtf8());
+        auto reader = kivi::desktop::makeAtspiReader();
+        const Kivi::ScreenContext context =
+            reader->screenContext(windowFor(QStringLiteral("kitty"), QStringLiteral("Shell")), 2000);
+        const Kivi::ScreenNode *prompt = nodeNamed(context, QStringLiteral("Prompt"));
+        QVERIFY(prompt);
+        QCOMPARE(prompt->role, QStringLiteral("terminal"));
+        QCOMPARE(context.focusedField.role, QStringLiteral("terminal"));
     }
 
 private:

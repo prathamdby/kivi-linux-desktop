@@ -17,6 +17,9 @@ struct Target {
     QString bundleId;
     qint64 pid = 0;
     bool found = false;
+    // The app is the one in front, but none of its windows has the title asked
+    // about: only whether it holds a password field can still be told.
+    bool titleMissed = false;
 };
 
 Target resolve(Budget &budget, const std::optional<FocusedWindow> &window);

@@ -122,7 +122,6 @@ const QHash<QString, QString> kAxRoles{
     {QStringLiteral("page tab list"), QStringLiteral("AXGroup")},
     {QStringLiteral("spin button"), QStringLiteral("AXTextField")},
     {QStringLiteral("status bar"), QStringLiteral("AXGroup")},
-    {QStringLiteral("terminal"), QStringLiteral("AXTextArea")},
 };
 
 } // namespace

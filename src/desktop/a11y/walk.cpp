@@ -176,8 +176,7 @@ bool appMatches(Budget &budget, const Ref &app, const FocusedWindow &window, QSt
     return (window.pid > 0 && *pid == window.pid) || namesMatch(normalized(window.appId), normalized(*name));
 }
 
-Ref windowByTitle(Budget &budget, const Ref &app, const QString &title) {
-    const QList<Ref> windows = directChildren(budget, app);
+Ref windowByTitle(Budget &budget, const QList<Ref> &windows, const QString &title) {
     if (windows.isEmpty())
         return {};
     const QString wanted = normalized(title);
@@ -196,11 +195,14 @@ Target fromApp(Budget &budget, const Ref &app, const QString &name, qint64 pid, 
                const QString &bundle) {
     Target target;
     target.app = app;
-    target.appName = name;
+    // The compositor's class is the name apps and the service know.
+    target.appName = bundle.isEmpty() ? name : bundle;
     target.pid = pid;
-    target.bundleId = bundle.isEmpty() ? name : bundle;
-    target.frame = windowByTitle(budget, app, title);
+    target.bundleId = target.appName;
+    const QList<Ref> windows = directChildren(budget, app);
+    target.frame = windowByTitle(budget, windows, title);
     target.found = target.frame.valid() && !budget.timedOut();
+    target.titleMissed = !windows.isEmpty() && !target.frame.valid();
     if (target.found)
         target.title = trimmed(property(budget, target.frame, kAccessible, QStringLiteral("Name")));
     return target;
@@ -248,6 +250,9 @@ Target resolve(Budget &budget, const std::optional<FocusedWindow> &window) {
     if (!window)
         return activeTarget(budget);
     const QList<Ref> apps = directChildren(budget, Ref{kRegistry, kDesktop});
+    std::optional<Target> missedOwn;
+    std::optional<Target> foundOther;
+    std::optional<Target> missedOther;
     for (const Ref &app : apps) {
         if (budget.timedOut())
             break;
@@ -256,10 +261,24 @@ Target resolve(Budget &budget, const std::optional<FocusedWindow> &window) {
         if (!appMatches(budget, app, *window, &name, &pid))
             continue;
         Target target = fromApp(budget, app, name, window->pid > 0 ? window->pid : pid, window->title, window->appId);
-        if (target.found)
-            return target;
+        // The window's own process outranks another one that has its name and title.
+        if (window->pid <= 0 || pid == window->pid) {
+            if (target.found) {
+                const bool passwordPassedOver =
+                    missedOwn && probe(budget, *missedOwn) == Kivi::SensitiveFocus::Sensitive;
+                return passwordPassedOver ? *missedOwn : target;
+            }
+            if (target.titleMissed && !missedOwn)
+                missedOwn = target;
+        } else if (target.found && !foundOther) {
+            foundOther = target;
+        } else if (target.titleMissed && !missedOther) {
+            missedOther = target;
+        }
     }
-    return {};
+    if (missedOwn)
+        return *missedOwn;
+    return foundOther ? *foundOther : missedOther.value_or(Target{});
 }
 
 Kivi::SensitiveFocus probe(Budget &budget, const Target &target) {
@@ -283,8 +302,11 @@ Kivi::SensitiveFocus probe(Budget &budget, const Target &target) {
         if (role.isEmpty())
             continue;
         const QList<uint> bits = states(budget, ref);
-        if (stateBit(bits, kStateFocused))
-            return secureRole(role) ? Kivi::SensitiveFocus::Sensitive : Kivi::SensitiveFocus::Clear;
+        if (stateBit(bits, kStateFocused)) {
+            if (secureRole(role))
+                return Kivi::SensitiveFocus::Sensitive;
+            return target.titleMissed ? Kivi::SensitiveFocus::Unknown : Kivi::SensitiveFocus::Clear;
+        }
         if (secureRole(role))
             continue;
         for (const Ref &child : directChildren(budget, ref))

@@ -17,27 +17,23 @@ public:
         if (!budget)
             return Kivi::SensitiveFocus::Unknown;
         const Target target = resolve(budget, window);
-        if (!target.found)
+        if (!target.found && !target.titleMissed)
             return Kivi::SensitiveFocus::Unknown;
         return probe(budget, target);
     }
 
     Selection selection(const std::optional<FocusedWindow> &window, int budgetMs) override {
-        const Kivi::ScreenContext context = screenContext(window, budgetMs);
+        const Kivi::ScreenContext context = read(window, budgetMs);
         Selection result;
         result.sensitive = context.sensitiveFocus;
         result.text = context.selectedText;
         return result;
     }
 
+    // Without a window nothing says the active app is the one asked about, and
+    // its text must not be sent.
     Kivi::ScreenContext screenContext(const std::optional<FocusedWindow> &window, int budgetMs) override {
-        Budget budget(m_bus, budgetMs);
-        if (!budget)
-            return {};
-        const Target target = resolve(budget, window);
-        if (!target.found)
-            return {};
-        return readScreen(budget, target);
+        return window ? read(window, budgetMs) : Kivi::ScreenContext{};
     }
 
     FieldState focusedField(const std::optional<FocusedWindow> &window, int budgetMs) override {
@@ -79,6 +75,19 @@ public:
     }
 
 private:
+    Kivi::ScreenContext read(const std::optional<FocusedWindow> &window, int budgetMs) {
+        Budget budget(m_bus, budgetMs);
+        if (!budget)
+            return {};
+        const Target target = resolve(budget, window);
+        if (target.found)
+            return readScreen(budget, target);
+        Kivi::ScreenContext context;
+        context.sensitiveFocus =
+            target.titleMissed && probe(budget, target) == Kivi::SensitiveFocus::Sensitive;
+        return context;
+    }
+
     AtspiBus m_bus;
 };
 
