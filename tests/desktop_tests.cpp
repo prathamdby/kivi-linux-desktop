@@ -270,7 +270,7 @@ private slots:
                  QStringLiteral("hello "));
         QCOMPARE(eos.value(QStringLiteral("screen_nodes")).toArray().size(), 1);
 
-        QCOMPARE(kivi::desktop::axRole(QStringLiteral("text"), {}), QStringLiteral("AXTextArea"));
+        QCOMPARE(kivi::desktop::axRole(QStringLiteral("text"), {}), QStringLiteral("AXTextField"));
     }
 
     void endOfSpeechOmitsAnEmptyManifest() {
