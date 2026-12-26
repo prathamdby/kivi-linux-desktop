@@ -33,6 +33,8 @@ public:
     static StyleVoice fromName(const QString &canonicalName);
     // A persona as the snapshot describes it. The global one is Other whatever its name.
     static StyleVoice ofPersona(const QJsonObject &persona);
+    // The persona every app starts in.
+    static bool isGlobal(const QJsonObject &persona);
     static StyleVoiceCopy copy(StyleVoice voice);
     static QVector<StyleToneCopy> tones(StyleVoice voice);
     static QVector<StyleVoice> all();

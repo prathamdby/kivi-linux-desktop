@@ -67,7 +67,7 @@ QString StyleAppRecords::globalSlug() const {
     for (const QJsonValue &entry : m_page.value(u"personas"_s).toArray()) {
         const QJsonObject object = entry.toObject();
         const QString slug = Kivi::normalizeStylePersonaSlug(object.value(u"slug"_s).toString());
-        if (object.value(u"is_global"_s).toBool(slug == u"global"_s))
+        if (StyleVoices::isGlobal(object))
             return slug;
     }
     return {};

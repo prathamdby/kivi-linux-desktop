@@ -327,9 +327,13 @@ StyleVoice StyleVoices::fromName(const QString &canonicalName) {
     return StyleVoice::Other;
 }
 
-StyleVoice StyleVoices::ofPersona(const QJsonObject &persona) {
+bool StyleVoices::isGlobal(const QJsonObject &persona) {
     const QString slug = Kivi::normalizeStylePersonaSlug(persona.value(QLatin1String("slug")).toString());
-    if (persona.value(QLatin1String("is_global")).toBool(slug == QLatin1String("global")))
+    return persona.value(QLatin1String("is_global")).toBool(slug == QLatin1String("global"));
+}
+
+StyleVoice StyleVoices::ofPersona(const QJsonObject &persona) {
+    if (isGlobal(persona))
         return StyleVoice::Other;
     return fromName(persona.value(QLatin1String("display_name")).toString());
 }
