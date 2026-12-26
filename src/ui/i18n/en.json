@@ -43,7 +43,6 @@
   "Incognito · Turn off": "Incognito · Turn off",
   "Kivi closed the connection.": "Kivi closed the connection.",
   "Kivi did not confirm the streaming audio session.": "Kivi did not confirm the streaming audio session.",
-  "Kivi did not confirm the deletion request.": "Kivi did not confirm the deletion request.",
   "Kivi did not finish in time.": "Kivi did not finish in time.",
   "Kivi did not offer the streaming audio protocol.": "Kivi did not offer the streaming audio protocol.",
   "Kivi did not receive all of the audio.": "Kivi did not receive all of the audio.",
@@ -381,7 +380,6 @@
   "Kivi couldn't verify the completed deletion on this PC, so history was kept.": "Kivi couldn't verify the completed deletion on this PC, so history was kept.",
   "Kivi did not acknowledge the connection.": "Kivi did not acknowledge the connection.",
   "Kivi did not confirm the audio session.": "Kivi did not confirm the audio session.",
-  "Kivi did not confirm when the deletion will run.": "Kivi did not confirm when the deletion will run.",
   "Kivi did not confirm your session refresh. Sign in again.": "Kivi did not confirm your session refresh. Sign in again.",
   "Kivi stopped answering.": "Kivi stopped answering.",
   "Kivi's recovered answer was incomplete.": "Kivi's recovered answer was incomplete.",
@@ -1023,5 +1021,11 @@
   "Tryst with Destiny speeches": "Tryst with Destiny speeches",
   "Vivekananda Chicago speeches": "Vivekananda Chicago speeches",
   "Gettysburg Addresses": "Gettysburg Addresses",
-  "Preambles of India's Constitution": "Preambles of India's Constitution"
+  "Preambles of India's Constitution": "Preambles of India's Constitution",
+  "We couldn't save this. You're offline. Connect to the internet and try again.": "We couldn't save this. You're offline. Connect to the internet and try again.",
+  "We couldn't save this. We couldn't connect. Check your internet and try again.": "We couldn't save this. We couldn't connect. Check your internet and try again.",
+  "This setting is managed by your organization.": "This setting is managed by your organization.",
+  "Your organization enforces zero data retention. This can't be changed here.": "Your organization enforces zero data retention. This can't be changed here.",
+  "We couldn't save this. We had a problem on our side. Try again in a moment.": "We couldn't save this. We had a problem on our side. Try again in a moment.",
+  "We couldn't save this. Try again.": "We couldn't save this. Try again."
 }

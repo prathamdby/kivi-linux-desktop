@@ -45,7 +45,6 @@
   "Incognito": "Inkognito",
   "Incognito · Turn off": "Inkognito · Slå fra",
   "Kivi closed the connection.": "Kivi lukkede forbindelsen.",
-  "Kivi did not confirm the deletion request.": "Kivi bekræftede ikke sletningsanmodningen.",
   "Kivi did not confirm the streaming audio session.": "Kivi bekræftede ikke lydstreaming-sessionen.",
   "Kivi did not finish in time.": "Kivi blev ikke færdig i tide.",
   "Kivi did not offer the streaming audio protocol.": "Kivi tilbød ikke streaminglyd-protokollen.",
@@ -381,7 +380,6 @@
   "Kivi couldn't verify the completed deletion on this PC, so history was kept.": "Kivi kunne ikke bekræfte den afsluttede sletning på denne pc, så historikken blev beholdt.",
   "Kivi did not acknowledge the connection.": "Kivi kvitterede ikke for forbindelsen.",
   "Kivi did not confirm the audio session.": "Kivi bekræftede ikke lydsessionen.",
-  "Kivi did not confirm when the deletion will run.": "Kivi bekræftede ikke, hvornår sletningen kører.",
   "Kivi did not confirm your session refresh. Sign in again.": "Kivi bekræftede ikke din sessionsfornyelse. Log ind igen.",
   "Kivi stopped answering.": "Kivi stoppede med at svare.",
   "Kivi's recovered answer was incomplete.": "Kivis gendannede svar var ufuldstændigt.",
@@ -977,5 +975,11 @@
   "Tryst with Destiny speeches": "Tryst with Destiny-taler",
   "Vivekananda Chicago speeches": "Vivekanandas Chicago-taler",
   "Gettysburg Addresses": "Gettysburg-taler",
-  "Preambles of India's Constitution": "Indiens forfatnings indledninger"
+  "Preambles of India's Constitution": "Indiens forfatnings indledninger",
+  "We couldn't save this. You're offline. Connect to the internet and try again.": "Vi kunne ikke gemme dette. Du er offline. Opret forbindelse til internettet, og prøv igen.",
+  "We couldn't save this. We couldn't connect. Check your internet and try again.": "Vi kunne ikke gemme dette. Vi kunne ikke oprette forbindelse. Tjek dit internet, og prøv igen.",
+  "This setting is managed by your organization.": "Denne indstilling styres af din organisation.",
+  "Your organization enforces zero data retention. This can't be changed here.": "Din organisation kræver ingen datalagring. Det kan ikke ændres her.",
+  "We couldn't save this. We had a problem on our side. Try again in a moment.": "Vi kunne ikke gemme dette. Der opstod et problem hos os. Prøv igen om et øjeblik.",
+  "We couldn't save this. Try again.": "Vi kunne ikke gemme dette. Prøv igen."
 }
