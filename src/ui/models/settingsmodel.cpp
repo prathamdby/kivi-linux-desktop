@@ -24,7 +24,7 @@ void SettingsModel::applyState(const QJsonObject &state) {
     m_appearance = settings.value(QStringLiteral("appearance")).toString(QStringLiteral("system"));
     m_autoPaste = settings.value(QStringLiteral("autoPaste")).toBool(true);
     m_voiceSendEnabled = settings.value(QStringLiteral("voiceSendEnabled")).toBool(false);
-    m_voiceSendTrigger = settings.value(QStringLiteral("voiceSendTrigger")).toString(QStringLiteral("send"));
+    showVoiceSendTrigger(settings.value(QStringLiteral("voiceSendTrigger")).toString(QStringLiteral("send")));
     m_voiceSendAutoStop = settings.value(QStringLiteral("voiceSendAutoStop")).toBool(true);
     m_voiceSendPressEnter = settings.value(QStringLiteral("voiceSendPressEnter")).toBool(true);
     m_voiceSendAllowTerminals = settings.value(QStringLiteral("voiceSendAllowTerminals")).toBool(false);
@@ -43,6 +43,13 @@ void SettingsModel::applyState(const QJsonObject &state) {
     m_audioWhenDictating = Kivi::playbackModeKey(Kivi::playbackModeFromString(audioMode));
     m_inputDevice = settings.value(QStringLiteral("inputDevice")).toString();
     emit changed();
+}
+
+void SettingsModel::showVoiceSendTrigger(const QString &trigger) {
+    if (trigger == m_voiceSendTrigger)
+        return;
+    m_voiceSendTrigger = trigger;
+    emit voiceSendTriggerChanged();
 }
 
 void SettingsModel::sendSetting(const QString &key, const QJsonValue &value) {
@@ -119,8 +126,7 @@ void SettingsModel::setVoiceSendTrigger(const QString &trigger) {
     const QString normalized = Kivi::normalizeVoiceSendTrigger(trigger);
     if (normalized == m_voiceSendTrigger)
         return;
-    m_voiceSendTrigger = normalized;
-    emit changed();
+    showVoiceSendTrigger(normalized);
     sendSetting(QStringLiteral("voiceSendTrigger"), normalized);
 }
 

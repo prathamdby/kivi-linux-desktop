@@ -17,7 +17,7 @@ class SettingsModel : public Model {
     Q_PROPERTY(QString appearance READ appearance NOTIFY changed)
     Q_PROPERTY(bool autoPaste READ autoPaste NOTIFY changed)
     Q_PROPERTY(bool voiceSendEnabled READ voiceSendEnabled NOTIFY changed)
-    Q_PROPERTY(QString voiceSendTrigger READ voiceSendTrigger NOTIFY changed)
+    Q_PROPERTY(QString voiceSendTrigger READ voiceSendTrigger NOTIFY voiceSendTriggerChanged)
     Q_PROPERTY(bool voiceSendAutoStop READ voiceSendAutoStop NOTIFY changed)
     Q_PROPERTY(bool voiceSendPressEnter READ voiceSendPressEnter NOTIFY changed)
     Q_PROPERTY(bool voiceSendAllowTerminals READ voiceSendAllowTerminals NOTIFY changed)
@@ -88,9 +88,12 @@ public:
 
 signals:
     void changed();
+    // Apart from changed(), so that nothing else rewrites a half-typed trigger word.
+    void voiceSendTriggerChanged();
 
 private:
     void applyState(const QJsonObject &state);
+    void showVoiceSendTrigger(const QString &trigger);
     void sendSetting(const QString &key, const QJsonValue &value);
     void applyAudioDevices(std::optional<QList<AudioInputDevice>> inputs);
 

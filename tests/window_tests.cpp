@@ -1060,6 +1060,23 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!item(section, QStringLiteral("desktopRequestAccess"))->isVisible(), 1000);
     }
 
+    void halfTypedTriggerSurvivesStateEvents() {
+        QTemporaryDir dir;
+        WindowFixture ui(dir.path());
+        QVERIFY(ui.open(stateWithSettings({})));
+        ui.window->setProperty("page", 2);
+        auto *field = item(ui.window->contentItem(), "voiceSendTriggerField");
+        QVERIFY(field);
+        field->forceActiveFocus();
+        field->setProperty("text", QStringLiteral("dispat"));
+
+        QJsonObject dictating = stateWithSettings({});
+        dictating.insert(QStringLiteral("phase"), QStringLiteral("listening"));
+        ui.service.publish(QStringLiteral("state"), dictating);
+        QTRY_COMPARE(ui.models.recordModel()->property("phase").toString(), QStringLiteral("listening"));
+        QCOMPARE(field->property("text").toString(), QStringLiteral("dispat"));
+    }
+
     void pageChangesRefreshModels() {
         QTemporaryDir dir;
         WindowFixture ui(dir.path());
