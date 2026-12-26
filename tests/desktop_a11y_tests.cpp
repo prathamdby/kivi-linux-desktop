@@ -618,6 +618,25 @@ private slots:
         QVERIFY(!m_bus.tree.called(secret, QStringLiteral("GetText")));
     }
 
+    void anEmptyEntryForTheSameProcessDoesNotHideTheField() {
+        ScopedEnv bus("AT_SPI_BUS_ADDRESS", m_bus.address.toUtf8());
+        {
+            // A Qt app with GNOME's GTK theme is listed twice, the theme's empty entry first.
+            QMutexLocker locker(&m_bus.tree.mutex);
+            const QString twin = QStringLiteral("/org/a11y/atspi/accessible/twin");
+            Node entry;
+            entry.role = QStringLiteral("application");
+            entry.name = QStringLiteral("python3");
+            m_bus.tree.nodes.insert(twin, entry);
+            m_bus.tree.edit(kRoot)->children.prepend(twin);
+        }
+        auto reader = kivi::desktop::makeAtspiReader();
+        auto locker = windowFor(QStringLiteral("locker"), QStringLiteral("Unlock"));
+        locker.pid = QCoreApplication::applicationPid(); // the pid of every app on this bus
+        QCOMPARE(reader->sensitivity(locker, 2000), Kivi::SensitiveFocus::Sensitive);
+        QVERIFY(reader->focusedField(locker, 2000).secure);
+    }
+
     void focusedFieldReadsText() {
         ScopedEnv bus("AT_SPI_BUS_ADDRESS", m_bus.address.toUtf8());
         auto reader = kivi::desktop::makeAtspiReader();

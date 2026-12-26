@@ -179,7 +179,7 @@ bool appMatches(Budget &budget, const Ref &app, const FocusedWindow &window, QSt
 Ref windowByTitle(Budget &budget, const Ref &app, const QString &title) {
     const QList<Ref> windows = directChildren(budget, app);
     if (windows.isEmpty())
-        return app;
+        return {};
     const QString wanted = normalized(title);
     if (!wanted.isEmpty()) {
         for (const Ref &window : windows) {
