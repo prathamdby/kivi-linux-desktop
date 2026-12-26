@@ -1489,6 +1489,23 @@ private slots:
         QVERIFY(stayedWithoutShutdown(older));
     }
 
+    void newerWindowDoesNotReplaceWhileAnEmailCodeIsPending() {
+        Home home;
+        QVERIFY(home.ok());
+        Scripted older;
+        older.protocol = 1;
+        older.closeOnShutdown = true;
+        QVERIFY(older.listen(home.path));
+        QJsonObject waiting = stateBody("idle");
+        waiting.insert(u"otpSent"_s, true);
+        older.setState(waiting);
+        kivi::ipc::Client client;
+        client.keepServiceRunning([] { return false; }, kRetryMs, kSettleMs);
+        client.connectToService();
+        QTRY_VERIFY_WITH_TIMEOUT(older.count(u"hello"_s) >= 1, 2000);
+        QVERIFY(stayedWithoutShutdown(older));
+    }
+
     void newerWindowReplacesOnceTheOlderServiceIsIdle() {
         Home home;
         QVERIFY(home.ok());
