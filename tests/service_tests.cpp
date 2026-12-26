@@ -42,15 +42,14 @@ constexpr int kQuietMs = 40;
 const QStringList kStatusKeys = {
     u"busy"_s,           u"email"_s,         u"error"_s,           u"lastRaw"_s,     u"lastTakeId"_s,
     u"lastTakeRetryable"_s, u"lastTakeStatus"_s, u"lastText"_s,    u"name"_s,        u"oauthPending"_s,
-    u"otpSent"_s,        u"outputWarning"_s, u"partial"_s,         u"pendingEmail"_s,
-    u"phase"_s,          u"retrying"_s,      u"settings"_s,        u"signedIn"_s,
+    u"otpSent"_s,        u"outputWarning"_s, u"partial"_s,         u"pendingEmail"_s, u"phase"_s,
+    u"retrying"_s,       u"settings"_s,      u"signedIn"_s,
 };
 
 const QStringList kSettingKeys = {
     u"appearance"_s,           u"audioWhenDictating"_s, u"autoPaste"_s,
     u"clipboardHistory"_s,     u"idleTimeoutSecs"_s,    u"incognito"_s,
-    u"inputDevice"_s,          u"languageHint"_s,       u"pasteLastChord"_s,
-    u"pillPosition"_s,
+    u"inputDevice"_s,          u"languageHint"_s,       u"pillPosition"_s,
     u"pillScale"_s,            u"pillVisibility"_s,     u"retainFailedTakeAudio"_s,
     u"screenContext"_s,        u"sounds"_s,             u"stylePreset"_s,
     u"voiceSendAllowTerminals"_s, u"voiceSendAllowUnverifiedFocus"_s, u"voiceSendAutoStop"_s,
@@ -69,14 +68,6 @@ QJsonObject goldenStatus() {
         .toObject()
         .value(u"result"_s)
         .toObject();
-}
-
-QJsonObject signedOutStatus() {
-    QJsonObject result = goldenStatus();
-    QJsonObject settings = result.value(u"settings"_s).toObject();
-    settings.insert(u"pasteLastChord"_s, u""_s);
-    result.insert(u"settings"_s, settings);
-    return result;
 }
 
 QString sqlValue(const QString &path, const QString &statement) {
@@ -268,8 +259,8 @@ void expectStatusShape(const QJsonObject &result) {
     const QStringList keys = result.keys();
     QCOMPARE(QSet<QString>(keys.cbegin(), keys.cend()), QSet<QString>(kStatusKeys.cbegin(), kStatusKeys.cend()));
     const QStringList strings = {u"email"_s,     u"error"_s,      u"lastRaw"_s,   u"lastTakeId"_s, u"lastTakeStatus"_s,
-                                 u"lastText"_s,  u"name"_s,       u"outputWarning"_s, u"partial"_s,
-                                 u"pendingEmail"_s, u"phase"_s};
+                                 u"lastText"_s,  u"name"_s,       u"outputWarning"_s, u"partial"_s, u"pendingEmail"_s,
+                                 u"phase"_s};
     for (const QString &key : strings)
         QVERIFY2(result.value(key).isString(), qPrintable(key));
     for (const QString &key : {u"busy"_s, u"lastTakeRetryable"_s, u"oauthPending"_s, u"otpSent"_s, u"retrying"_s,
@@ -324,7 +315,7 @@ private slots:
         QVERIFY(reply.value(u"ok"_s).toBool());
         const QJsonObject result = statusOf(reply);
         expectStatusShape(result);
-        QCOMPARE(result, signedOutStatus());
+        QCOMPARE(result, goldenStatus());
         QCOMPARE(raw.events(u"state"_s).size(), 0);
 
         kivi::ipc::Client client(u"window"_s);
@@ -337,7 +328,7 @@ private slots:
             done = ok;
         });
         QTRY_VERIFY(done);
-        QCOMPARE(throughClient, signedOutStatus());
+        QCOMPARE(throughClient, goldenStatus());
     }
 
     void controlCommandNeedsNoHello() {
