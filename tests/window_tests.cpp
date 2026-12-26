@@ -210,6 +210,59 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(word->property("text").toString(), QString(), 2000);
     }
 
+    void unsavedLearningChangeReturnsTheSwitch_data() {
+        QTest::addColumn<QString>("refusal");
+
+        QTest::newRow("the server refuses") << "boom";
+        QTest::newRow("the server answers with the old value") << QString();
+    }
+
+    void unsavedLearningChangeReturnsTheSwitch() {
+        QFETCH(QString, refusal);
+
+        QTemporaryDir dir;
+        WindowFixture ui(dir.path());
+        const QJsonObject forest = parse(R"({
+            "scope_catalog":[{"id":"scope-all","scope_type":"everywhere"}],
+            "trees":[{"node":{"id":"m1","canonical_words":"Quorvyn","state":"active","kind":"term",
+                "learning_enabled":true,"scopes":[]},"aliases":[],"children":[]}],
+            "tombstones":[]})");
+        ui.service.handler = [&](const QString &command, const QJsonObject &, Reply reply) {
+            if (command == QLatin1String("memory_get")) {
+                ui.service.publish(QStringLiteral("memory"), memoryEvent(forest));
+            } else if (command == QLatin1String("memory_set_learning")) {
+                ui.service.publish(QStringLiteral("memory"), memoryEvent(forest, false, refusal));
+                if (!refusal.isEmpty())
+                    return replyFail(reply, refusal);
+            }
+            return replyOk(reply);
+        };
+        QVERIFY(ui.open(stateWithSettings({})));
+        ui.window->setProperty("page", 5);
+        QTRY_VERIFY_WITH_TIMEOUT(ui.models.memoryModel()->loaded()
+                                     && !ui.models.memoryModel()->loading(),
+                                 2000);
+        auto *page = item(ui.window->contentItem(), QStringLiteral("memoryPage"));
+        QVERIFY(page);
+        QQuickItem *learning = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((learning = item(page, QStringLiteral("memoryLearningSwitch")))
+                                     && learning->width() > 0 && learning->isEnabled(),
+                                 2000);
+        QVERIFY(learning->property("checked").toBool());
+
+        for (int press = 1; press <= 2; ++press) {
+            const QPointF middle(learning->width() / 2, learning->height() / 2);
+            QTest::mouseClick(ui.window, Qt::LeftButton, Qt::NoModifier,
+                              learning->mapToScene(middle).toPoint());
+            QTRY_COMPARE_WITH_TIMEOUT(ui.service.count(QStringLiteral("memory_set_learning")), press, 2000);
+            QCOMPARE(ui.service.lastParams(QStringLiteral("memory_set_learning"))
+                         .value(QStringLiteral("learningEnabled")).toBool(true),
+                     false);
+            QTRY_VERIFY_WITH_TIMEOUT(!ui.models.memoryModel()->loading(), 2000);
+            QTRY_VERIFY_WITH_TIMEOUT(learning->property("checked").toBool(), 2000);
+        }
+    }
+
     void supersededSaveReplyKeepsPendingForm() {
         QTemporaryDir dir;
         WindowFixture ui(dir.path());

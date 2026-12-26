@@ -232,10 +232,21 @@ Item {
                                     font.pixelSize: 12
                                 }
                                 Switch {
+                                    id: learningSwitch
+                                    objectName: "memoryLearningSwitch"
                                     checked: modelData.learningEnabled === true
                                     enabled: !memoryModel.loading && !modelData.readOnly
                                     Material.roundedScale: theme.radius
                                     onToggled: memoryModel.setLearning(modelData.id || "", checked)
+
+                                    // A change that was not saved leaves the list equal, so the row is not rebuilt.
+                                    Connections {
+                                        target: memoryModel
+                                        function onChanged() {
+                                            if (!memoryModel.loading)
+                                                learningSwitch.checked = modelData.learningEnabled === true;
+                                        }
+                                    }
                                 }
                             }
                         }
