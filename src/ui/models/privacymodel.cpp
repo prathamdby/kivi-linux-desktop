@@ -1,6 +1,6 @@
 #include "ui/models/privacymodel.h"
 
-#include <QJsonObject>
+#include "ui/models/privacyrows.h"
 
 namespace kivi::ui {
 
@@ -10,6 +10,10 @@ PrivacyModel::PrivacyModel(kivi::ipc::Client &client, QObject *parent)
         if (topic == QLatin1String("privacy"))
             applyEvent(unwrapEvent(payload));
     });
+}
+
+QVariantMap PrivacyModel::rows() const {
+    return privacyRowsMap(privacyRows(m_state, signedIn()));
 }
 
 void PrivacyModel::refresh() {
@@ -23,10 +27,9 @@ void PrivacyModel::refresh() {
         return;
     }
     if (!signedIn()) {
-        applyEvent(QJsonObject{{QStringLiteral("state"), QJsonObject()},
-                               {QStringLiteral("loaded"), false},
-                               {QStringLiteral("loading"), false},
-                               {QStringLiteral("error"), QString()}});
+        m_loaded = false;
+        setLoading(false);
+        emit changed();
         return;
     }
     setLoading(true);
@@ -36,64 +39,62 @@ void PrivacyModel::refresh() {
     });
 }
 
+bool PrivacyModel::beginSave() {
+    if (beginChange())
+        return true;
+    emit toast(error());
+    return false;
+}
+
 void PrivacyModel::setDataRetention(bool enabled) {
-    if (!client()->connected() || !signedIn()) {
-        beginChange();
+    if (!signedIn()) {
+        m_state.insert(QStringLiteral("dataRetentionEnabled"), enabled);
+        m_dataRetentionEnabled = enabled;
+        emit changed();
         return;
     }
-    m_dataRetentionEnabled = enabled;
-    m_zdrActive = m_orgEnforceZdr || (m_orgTrainingOptOut && !enabled);
-    if (!beginChange())
-        return;
-    mutation(QStringLiteral("privacy_set_retention"), {{QStringLiteral("enabled"), enabled}});
+    if (beginSave())
+        mutation(QStringLiteral("privacy_set_retention"), {{QStringLiteral("enabled"), enabled}});
 }
 
 void PrivacyModel::scheduleDeletion() {
-    if (!beginChange())
-        return;
-    mutation(QStringLiteral("privacy_schedule_deletion"));
+    if (beginSave())
+        mutation(QStringLiteral("privacy_schedule_deletion"));
 }
 
 void PrivacyModel::cancelDeletion() {
-    if (!beginChange())
-        return;
-    mutation(QStringLiteral("privacy_cancel_deletion"));
+    if (beginSave())
+        mutation(QStringLiteral("privacy_cancel_deletion"));
 }
 
 void PrivacyModel::setOrgTrainingOptOut(bool enabled) {
-    if (!client()->connected() || !signedIn()) {
-        beginChange();
-        return;
-    }
-    m_orgTrainingOptOut = enabled;
-    m_zdrActive = m_orgEnforceZdr || (enabled && !m_dataRetentionEnabled);
-    if (!beginChange())
-        return;
-    mutation(QStringLiteral("privacy_set_org_policy"), {{QStringLiteral("privacyMode"), enabled}});
+    if (beginSave())
+        mutation(QStringLiteral("privacy_set_org_policy"), {{QStringLiteral("privacyMode"), enabled}});
 }
 
 void PrivacyModel::setOrgEnforceZdr(bool enabled) {
-    if (!client()->connected() || !signedIn()) {
-        beginChange();
-        return;
-    }
-    m_orgEnforceZdr = enabled;
-    if (enabled)
-        m_dataRetentionEnabled = false;
-    m_zdrActive = enabled || (m_orgTrainingOptOut && !m_dataRetentionEnabled);
-    if (!beginChange())
-        return;
-    mutation(QStringLiteral("privacy_set_org_policy"), {{QStringLiteral("enforceZdr"), enabled}});
+    if (beginSave())
+        mutation(QStringLiteral("privacy_set_org_policy"), {{QStringLiteral("enforceZdr"), enabled}});
 }
 
 void PrivacyModel::mutation(const QString &command, const QJsonObject &params) {
     request(command, params, [this](bool ok, const QJsonObject &, const Message &error) {
         noteReply(ok, error);
+        if (!ok)
+            emit toast(this->error());
     });
 }
 
+void PrivacyModel::clearAccountData() {
+    m_state = {};
+}
+
 void PrivacyModel::applyEvent(const QJsonObject &payload) {
-    const QJsonObject state = payload.value(QStringLiteral("state")).toObject();
+    const QString warning = payload.value(QStringLiteral("localWarning")).toString();
+    const bool warned = !warning.isEmpty() && warning != m_localWarning;
+    m_localWarning = warning;
+    m_state = payload.value(QStringLiteral("state")).toObject();
+    const QJsonObject &state = m_state;
     m_loaded = payload.value(QStringLiteral("loaded")).toBool(false);
     setLoading(payload.value(QStringLiteral("loading")).toBool(false));
     setError(errorText(payload));
@@ -112,8 +113,9 @@ void PrivacyModel::applyEvent(const QJsonObject &payload) {
     m_pendingDeletionPurgeAt = pending.value(QStringLiteral("purgeAt")).toString();
     const QJsonObject completed = state.value(QStringLiteral("latestCompletedDeletion")).toObject();
     m_latestCompletedDeletionAt = completed.value(QStringLiteral("completedAt")).toString();
-    m_localWarning = payload.value(QStringLiteral("localWarning")).toString();
     emit changed();
+    if (warned)
+        emit toast(warning);
 }
 
 } // namespace kivi::ui

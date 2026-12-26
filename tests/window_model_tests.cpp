@@ -802,20 +802,15 @@ private slots:
         QCOMPARE(privacy->localWarning(), QStringLiteral("warning"));
 
         privacy->setDataRetention(false);
-        QVERIFY(!privacy->dataRetentionEnabled());
+        QVERIFY(privacy->dataRetentionEnabled());
         QTRY_COMPARE(service.count(QStringLiteral("privacy_set_retention")), 1);
         QCOMPARE(service.lastParams(QStringLiteral("privacy_set_retention")).value(QStringLiteral("enabled")).toBool(),
                  false);
         privacy->setOrgTrainingOptOut(true);
-        QVERIFY(privacy->orgTrainingOptOut());
-        QVERIFY(privacy->zdrActive());
         QTRY_COMPARE(service.count(QStringLiteral("privacy_set_org_policy")), 1);
         QCOMPARE(service.lastParams(QStringLiteral("privacy_set_org_policy")).value(QStringLiteral("privacyMode")).toBool(),
                  true);
         privacy->setOrgEnforceZdr(true);
-        QVERIFY(privacy->orgEnforceZdr());
-        QVERIFY(privacy->zdrActive());
-        QVERIFY(!privacy->dataRetentionEnabled());
         QTRY_COMPARE(service.count(QStringLiteral("privacy_set_org_policy")), 2);
         QCOMPARE(service.lastParams(QStringLiteral("privacy_set_org_policy")).value(QStringLiteral("enforceZdr")).toBool(),
                  true);
@@ -827,9 +822,20 @@ private slots:
         service.handler = [&](const QString &, const QJsonObject &, Reply reply) {
             return replyFail(reply, QStringLiteral("Privacy request failed."));
         };
+        QSignalSpy toasts(privacy, &kivi::ui::PrivacyModel::toast);
         privacy->cancelDeletion();
         QTRY_COMPARE(privacy->error(), QStringLiteral("Privacy request failed."));
+        QCOMPARE(toasts.count(), 1);
+        QCOMPARE(toasts.takeFirst().at(0).toString(), QStringLiteral("Privacy request failed."));
         QVERIFY(link->error().isEmpty());
+
+        const QJsonObject warned{{QStringLiteral("state"), privacyState},
+                                 {QStringLiteral("loaded"), true},
+                                 {QStringLiteral("localWarning"), QStringLiteral("Some of it is still here.")}};
+        service.publish(QStringLiteral("privacy"), warned);
+        service.publish(QStringLiteral("privacy"), warned);
+        QTRY_COMPARE(privacy->localWarning(), QStringLiteral("Some of it is still here."));
+        QCOMPARE(toasts.count(), 1);
 
         service.publish(QStringLiteral("state"), state(false));
         QTRY_VERIFY(!models.accountModel()->signedIn());
@@ -837,6 +843,18 @@ private slots:
         QVERIFY(!privacy->loaded());
         QVERIFY(!privacy->loading());
         QVERIFY(privacy->error().isEmpty());
+
+        // Signed out, the device-only switch is only a local choice.
+        const auto checked = [privacy] {
+            return privacy->rows().value(QStringLiteral("deviceOnly")).toMap().value(QStringLiteral("checked")).toBool();
+        };
+        QVERIFY(!checked());
+        privacy->setDataRetention(false);
+        QVERIFY(checked());
+        privacy->refresh();
+        QVERIFY(checked());
+        QCOMPARE(service.count(QStringLiteral("privacy_set_retention")), 1);
+        QCOMPARE(toasts.count(), 1);
     }
 
     void usageModelEventsAndRefresh() {

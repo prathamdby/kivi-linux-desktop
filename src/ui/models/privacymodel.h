@@ -2,10 +2,15 @@
 
 #include "ui/models/accountpage.h"
 
+#include <QJsonObject>
+#include <QVariantMap>
+
 namespace kivi::ui {
 
 class PrivacyModel : public AccountPage {
     Q_OBJECT
+    // Each row of the pane: see privacyrows.h.
+    Q_PROPERTY(QVariantMap rows READ rows NOTIFY changed)
     Q_PROPERTY(bool loaded READ loaded NOTIFY changed)
     Q_PROPERTY(QString localWarning READ localWarning NOTIFY changed)
     Q_PROPERTY(bool mode READ mode NOTIFY changed)
@@ -25,6 +30,7 @@ class PrivacyModel : public AccountPage {
 public:
     explicit PrivacyModel(kivi::ipc::Client &client, QObject *parent = nullptr);
 
+    QVariantMap rows() const;
     bool loaded() const { return m_loaded; }
     QString localWarning() const { return m_localWarning; }
     bool mode() const { return m_privacyMode; }
@@ -48,10 +54,17 @@ public:
     Q_INVOKABLE void setOrgTrainingOptOut(bool enabled);
     Q_INVOKABLE void setOrgEnforceZdr(bool enabled);
 
+signals:
+    // Something to tell the person for a few seconds.
+    void toast(const QString &text);
+
 private:
+    void clearAccountData() override;
+    bool beginSave();
     void applyEvent(const QJsonObject &payload);
     void mutation(const QString &command, const QJsonObject &params = {});
 
+    QJsonObject m_state;
     bool m_loaded = false;
     QString m_localWarning;
     bool m_privacyMode = false;
