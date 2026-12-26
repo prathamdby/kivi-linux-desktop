@@ -93,6 +93,7 @@ public:
 class FakeKeys : public KeySender {
 public:
     bool ready(Message *why) override {
+        ++readyCalls;
         if (!isReady && why)
             why->source = "keys unavailable";
         return isReady;
@@ -128,6 +129,7 @@ public:
     }
 
     bool isReady = true;
+    int readyCalls = 0;
     bool pasteOk = true;
     bool copyOk = true;
     bool returnOk = true;
@@ -162,6 +164,9 @@ class FakeReader : public AccessibilityReader {
 public:
     Kivi::SensitiveFocus sensitivity(const std::optional<FocusedWindow> &, int) override {
         ++probes;
+        // A real probe blocks for sensitiveFocus. Focus can move during that wait.
+        if (onProbe)
+            onProbe();
         return focus;
     }
     Selection selection(const std::optional<FocusedWindow> &, int) override { return {}; }
@@ -174,6 +179,7 @@ public:
     std::optional<FocusedWindow> activeWindow(int) override { return std::nullopt; }
 
     Kivi::SensitiveFocus focus = Kivi::SensitiveFocus::Clear;
+    std::function<void()> onProbe;
     FieldState field;
     int probes = 0;
     int fieldReads = 0;
@@ -1040,6 +1046,56 @@ private slots:
         QCOMPARE(probe.outcome, CopyProbe::Text);
         QCOMPARE(fixture.keys.copies, QList<bool>{true});
         QCOMPARE(fixture.clipboard.clears, 1);
+    }
+
+    void focusChangeDuringTheProbeSkipsTheChord() {
+        // The probe after the clipboard is taken is the one before the chord.
+        Fixture fixture;
+        fixture.clipboard.saved = {textFormats(QStringLiteral("previous")), true};
+        fixture.reader.onProbe = [&] {
+            if (fixture.clipboard.ownCount > 0)
+                fixture.windows.shown = window("kitty", "shell", "0xdef", 99);
+        };
+        Delivery delivery = fixture.voice(QStringLiteral("secret"), false);
+        delivery.requireSameWindow = true;
+        const DeliveryResult result = fixture.paster.deliver(delivery);
+        QCOMPARE(fixture.keys.pastes, QList<bool>{});
+        QCOMPARE(fixture.keys.returns, 0);
+        QCOMPARE(english(result), QStringLiteral("The active window changed. Your text is still in Kivi."));
+        QCOMPARE(fixture.clipboard.owned, textFormats(QStringLiteral("previous")));
+    }
+
+    void focusChangeDuringTheProbeSkipsEnter() {
+        // Enter's probe is the one after the app has read the paste.
+        Fixture fixture;
+        fixture.clipboard.saved = {textFormats(QStringLiteral("previous")), true};
+        bool pasted = false;
+        fixture.keys.onPaste = [&] {
+            fixture.clipboard.readByApp();
+            pasted = true;
+        };
+        fixture.reader.onProbe = [&] {
+            if (pasted)
+                fixture.windows.shown = window("kitty", "shell", "0xdef", 99);
+        };
+        const DeliveryResult result = fixture.paster.deliver(fixture.voice(QStringLiteral("hello")));
+        QCOMPARE(fixture.keys.pastes, QList<bool>{false});
+        QCOMPARE(fixture.keys.returns, 0);
+        QCOMPARE(english(result),
+                 QStringLiteral("Kivi pasted the text but did not press Enter because the active window changed."));
+        QCOMPARE(fixture.clipboard.owned, textFormats(QStringLiteral("previous")));
+    }
+
+    void focusChangeDuringTheProbeSkipsEnterAlone() {
+        Fixture fixture;
+        fixture.reader.onProbe = [&] {
+            if (fixture.keys.readyCalls > 0)
+                fixture.windows.shown = window("kitty", "shell", "0xdef", 99);
+        };
+        const DeliveryResult result = fixture.paster.deliver(fixture.voice(QString()));
+        QCOMPARE(fixture.keys.returns, 0);
+        QCOMPARE(fixture.keys.pastes, QList<bool>{});
+        QCOMPARE(english(result), QStringLiteral("The active window changed. Your text is still in Kivi."));
     }
 
     void fallbackPasteLeavesTheTranscript() {
