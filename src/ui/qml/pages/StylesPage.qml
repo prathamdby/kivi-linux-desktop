@@ -914,8 +914,17 @@ Item {
                                     model: stylesPage.styleAppToneOptions(modelData.personaCard || "standard")
                                     textRole: "label"
                                     valueRole: "value"
-                                    currentIndex: shell.indexOfValue(stylesPage.styleAppToneOptions(modelData.personaCard || "standard"),
-                                                                   modelData.overrideCard || "")
+                                    readonly property int savedIndex: shell.indexOfValue(
+                                        stylesPage.styleAppToneOptions(modelData.personaCard || "standard"),
+                                        modelData.overrideCard || "")
+                                    currentIndex: savedIndex
+                                    Connections {
+                                        target: stylesModel
+                                        function onChanged() {
+                                            if (!stylesModel.loading)
+                                                styleAppToneBox.currentIndex = Qt.binding(() => styleAppToneBox.savedIndex);
+                                        }
+                                    }
                                     enabled: stylesModel.loaded && !stylesModel.loading
                                     Material.roundedScale: theme.radius
                                     onActivated: {

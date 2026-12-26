@@ -1128,6 +1128,42 @@ private slots:
         QCOMPARE(field->property("text").toString(), QStringLiteral("Be brief"));
     }
 
+    void refusedToneReturnsToTheSavedChoice() {
+        QTemporaryDir dir;
+        WindowFixture ui(dir.path());
+        const QJsonObject snapshot = parse(R"({"personas":[{"slug":"global","active_card":"standard"}],
+            "apps":[{"bundle_id":"firefox","name":"Firefox","persona_slug":"global","placement":"assigned"}]})");
+        const auto styles = [&](bool loading, const QString &error) {
+            return QJsonObject{{QStringLiteral("snapshot"), snapshot},
+                               {QStringLiteral("loaded"), true},
+                               {QStringLiteral("loading"), loading},
+                               {QStringLiteral("error"), error}};
+        };
+        ui.service.handler = [&](const QString &command, const QJsonObject &, Reply reply) {
+            if (command == QLatin1String("styles_get"))
+                ui.service.publish(QStringLiteral("styles"), styles(false, QString()));
+            if (command != QLatin1String("styles_set_app_tone"))
+                return replyOk(reply);
+            ui.service.publish(QStringLiteral("styles"), styles(true, QString()));
+            ui.service.hold(std::move(reply), false, {}, QStringLiteral("refused"));
+            return true;
+        };
+        QVERIFY(ui.open(stateWithSettings({})));
+        ui.window->setProperty("page", 6);
+        QQuickItem *box = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT(
+            (box = item(ui.window->contentItem(), QStringLiteral("styleAppToneBox"))) != nullptr, 2000);
+        QTRY_VERIFY_WITH_TIMEOUT(box->isEnabled(), 2000);
+        box->forceActiveFocus();
+        QTest::keyClick(ui.window, Qt::Key_Down);
+        QTRY_COMPARE_WITH_TIMEOUT(ui.service.held.size(), 1, 2000);
+        QCOMPARE(box->property("currentIndex").toInt(), 1);
+
+        ui.service.publish(QStringLiteral("styles"), styles(false, QStringLiteral("refused")));
+        ui.service.releaseAll();
+        QTRY_COMPARE_WITH_TIMEOUT(box->property("currentIndex").toInt(), 0, 2000);
+    }
+
     void pageChangesRefreshModels() {
         QTemporaryDir dir;
         WindowFixture ui(dir.path());
