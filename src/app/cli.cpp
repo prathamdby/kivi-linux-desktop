@@ -37,6 +37,7 @@ void printUsage() {
     out << "Usage: kivi [--version] [--help] [--status]\n"
         << "       kivi --dictation <start|stop|toggle|cancel>\n"
         << "       kivi --edit [start|stop|toggle|cancel]\n"
+        << "       kivi --paste-last\n"
         << "       kivi --context-preview [app-class window-title pid]\n"
         << "       kivi --selection-preview\n"
         << "       kivi --clipboard-capture\n"
@@ -162,8 +163,8 @@ bool isCommandLine(const QStringList &args) {
         return true;
     if (args.contains(u"--pill"_s))
         return false;
-    for (const char *option : {"--daemon", "--dictation", "--edit", "--selection-preview", "--context-preview",
-                               "--status", "--version", "--help", "-h"}) {
+    for (const char *option : {"--daemon", "--dictation", "--edit", "--paste-last", "--selection-preview",
+                               "--context-preview", "--status", "--version", "--help", "-h"}) {
         if (args.contains(QLatin1String(option)))
             return true;
     }
@@ -192,6 +193,8 @@ int runCli(QCoreApplication &app, const QStringList &args, const Hooks &hooks) {
         return runDictation(args);
     if (args.contains(u"--edit"_s))
         return runEdit(args);
+    if (args.contains(u"--paste-last"_s))
+        return send(u"paste_last"_s, Kivi::kTimings.app.dictationReply);
     if (args.contains(u"--selection-preview"_s)) {
         printJson(hooks.selectionPreview());
         return 0;

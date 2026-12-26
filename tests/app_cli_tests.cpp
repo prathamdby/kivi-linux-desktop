@@ -31,6 +31,7 @@ QByteArray usage() {
     return "Usage: kivi [--version] [--help] [--status]\n"
            "       kivi --dictation <start|stop|toggle|cancel>\n"
            "       kivi --edit [start|stop|toggle|cancel]\n"
+           "       kivi --paste-last\n"
            "       kivi --context-preview [app-class window-title pid]\n"
            "       kivi --selection-preview\n"
            "       kivi --clipboard-capture\n"
@@ -272,6 +273,16 @@ private slots:
         QCOMPARE(ran.out, QByteArray("kivi " KIVI_TEST_VERSION "\n"));
         QCOMPARE(ran.err, QByteArray());
         QCOMPARE(profile.log.requests.size(), 0);
+    }
+
+    void pasteLastIsACommandLine() {
+        QVERIFY(kivi::app::isCommandLine({u"--paste-last"_s}));
+    }
+
+    void pasteLastSendsThatCommand() {
+        Profile profile;
+        QVERIFY(profile.listen());
+        expectCommand(profile, {u"--paste-last"_s}, u"paste_last"_s);
     }
 
     void windowAndPillArgumentsAreNotTheCommandLine() {
