@@ -25,7 +25,11 @@ const char kReceiptMismatch[] = "A deletion receipt didn't match this account, s
 const char kReceiptTimestamp[] = "A deletion receipt had an invalid timestamp, so local data was kept.";
 const char kReceiptUnverified[] = "Kivi couldn't verify the completed deletion on this PC, so history was kept.";
 const char kPurgeIncomplete[] =
-    "Your dictation data was deleted, but Kivi couldn't remove all of it from this PC. Kivi will retry at the next start or sign-in.";
+    "Your dictation data was deleted, but Kivi couldn't remove all of it from this PC \u2014 some of it is still here. "
+    "Sign out and back in, or restart Kivi, to try again.";
+const char kUndatedKept[] =
+    "Your dictation data was deleted. A few items on this PC couldn't be matched to the deletion's date, so Kivi "
+    "kept them. You can delete them yourself from History.";
 const char kRecordingsStay[] =
     "Your failed recordings couldn't all be removed from this PC. Kivi will retry at the next start.";
 
@@ -252,6 +256,35 @@ private slots:
         QVERIFY(!owed(rig, QStringLiteral("receipt-other")));
     }
 
+    void aRecordingThatCannotBeDatedIsKeptAndSaid() {
+        AccountRig rig;
+        QVERIFY(rig.seedSession(kOrg, kWorkspace));
+        PrivacyHold privacy(rig);
+        QVERIFY(rig.start());
+        QTRY_VERIFY(rig.topic(QStringLiteral("privacy")).value(QStringLiteral("loaded")).toBool());
+        const QDateTime created = QDateTime::currentDateTimeUtc();
+        QVERIFY(addTake(*rig.history, *rig.recordings, QStringLiteral("undated"), kUser, kOrg, kWorkspace, created,
+                        QStringLiteral("undated")));
+        const QString meta = rig.dataDir() + QStringLiteral("/retained-audio/undated.json");
+        QFile file(meta);
+        QVERIFY(file.open(QIODevice::ReadWrite));
+        QByteArray written = file.readAll();
+        written.replace("\"createdAt\"", "\"createdOn\"");
+        QVERIFY(file.resize(0) && file.seek(0));
+        file.write(written);
+        file.close();
+
+        privacy.body = receipt(QStringLiteral("receipt-undated"), kUser,
+                               QDateTime::currentDateTimeUtc().addSecs(120).toString(Qt::ISODateWithMs), kOrg,
+                               kWorkspace);
+        const auto answer = rig.call(QStringLiteral("privacy_get"));
+        QTRY_COMPARE(answer->count, 1);
+        QVERIFY(QFile::exists(meta));
+        QCOMPARE(rig.topic(QStringLiteral("privacy")).value(QStringLiteral("localWarning")).toString(),
+                 QString::fromUtf8(kUndatedKept));
+        QVERIFY(!owed(rig, QStringLiteral("receipt-undated")));
+    }
+
     void aBadTimestampPurgesNothing() {
         AccountRig rig;
         QVERIFY(rig.seedSession(kOrg, kWorkspace));
@@ -342,7 +375,7 @@ private slots:
         QVERIFY(!listed(*rig.history, kUser, QStringLiteral("owed-take")));
         QVERIFY(rig.recordings->contains(QStringLiteral("owed-take")));
         QCOMPARE(rig.topic(QStringLiteral("privacy")).value(QStringLiteral("localWarning")).toString(),
-                 QString::fromLatin1(kPurgeIncomplete));
+                 QString::fromUtf8(kPurgeIncomplete));
         QVERIFY(owed(rig, QStringLiteral("receipt-owed")));
         QVERIFY(QFile::exists(rig.wipeOwedFile()));
 

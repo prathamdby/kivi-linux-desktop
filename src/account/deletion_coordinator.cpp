@@ -56,9 +56,10 @@ bool DeletionCoordinator::purge(const DeletionPurge &deletion) {
     ok = m_history.purgeOwnerBefore(deletion.owner, deletion.beforeUtc, deletion.orgId, deletion.workspaceId,
                                     deletion.accountWide)
          && ok;
+    int unreadable = 0;
     ok = m_recordings.purgeBefore(deletion.owner, deletion.beforeUtc,
                                   deletion.accountWide ? QString() : deletion.orgId,
-                                  deletion.accountWide ? QString() : deletion.workspaceId)
+                                  deletion.accountWide ? QString() : deletion.workspaceId, &unreadable)
              >= 0
          && ok;
     if (deletion.accountWide)
@@ -71,7 +72,9 @@ bool DeletionCoordinator::purge(const DeletionPurge &deletion) {
     ok = ok && m_ledger.finishPurge(deletion.owner, deletion.id)
          && m_ledger.clearWipeOwed(deletion.owner, deletion.id);
     if (!ok)
-        setWarning({QT_TRANSLATE_NOOP("Kivi", "Your dictation data was deleted, but Kivi couldn't remove all of it from this PC. Kivi will retry at the next start or sign-in.")});
+        setWarning({QT_TRANSLATE_NOOP("Kivi", "Your dictation data was deleted, but Kivi couldn't remove all of it from this PC \u2014 some of it is still here. Sign out and back in, or restart Kivi, to try again.")});
+    else if (unreadable > 0)
+        setWarning({QT_TRANSLATE_NOOP("Kivi", "Your dictation data was deleted. A few items on this PC couldn't be matched to the deletion's date, so Kivi kept them. You can delete them yourself from History.")});
     else if (m_ledger.owedPurges().isEmpty())
         setWarning({});
     emit historyChanged();

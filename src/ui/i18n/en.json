@@ -393,7 +393,6 @@
   "This recording could not be loaded for retry.": "This recording could not be loaded for retry.",
   "Your Sarvam session expired. Sign in again.": "Your Sarvam session expired. Sign in again.",
   "Your change wasn't sent because this PC couldn't record it. History was kept. Try again.": "Your change wasn't sent because this PC couldn't record it. History was kept. Try again.",
-  "Your dictation data was deleted, but Kivi couldn't remove all of it from this PC. Kivi will retry at the next start or sign-in.": "Your dictation data was deleted, but Kivi couldn't remove all of it from this PC. Kivi will retry at the next start or sign-in.",
   "Your failed recordings couldn't all be removed from this PC. Kivi will retry at the next start.": "Your failed recordings couldn't all be removed from this PC. Kivi will retry at the next start.",
   "Voice send": "Voice send",
   "Say the trigger word at the end of a dictation to paste the text without the trigger. Requires auto-paste.": "Say the trigger word at the end of a dictation to paste the text without the trigger. Requires auto-paste.",
@@ -1034,5 +1033,7 @@
   "Saving organization policy. The change is not active until the server confirms it.": "Saving organization policy. The change is not active until the server confirms it.",
   "Scheduling…": "Scheduling…",
   "Wipes your dictation data from our servers in 7 days. History and memory on this PC are cleared too.": "Wipes your dictation data from our servers in 7 days. History and memory on this PC are cleared too.",
-  "Your dictation data will be wiped on %1. You can cancel until then.": "Your dictation data will be wiped on %1. You can cancel until then."
+  "Your dictation data will be wiped on %1. You can cancel until then.": "Your dictation data will be wiped on %1. You can cancel until then.",
+  "Your dictation data was deleted, but Kivi couldn't remove all of it from this PC — some of it is still here. Sign out and back in, or restart Kivi, to try again.": "Your dictation data was deleted, but Kivi couldn't remove all of it from this PC — some of it is still here. Sign out and back in, or restart Kivi, to try again.",
+  "Your dictation data was deleted. A few items on this PC couldn't be matched to the deletion's date, so Kivi kept them. You can delete them yourself from History.": "Your dictation data was deleted. A few items on this PC couldn't be matched to the deletion's date, so Kivi kept them. You can delete them yourself from History."
 }

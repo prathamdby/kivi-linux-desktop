@@ -82,9 +82,10 @@ public:
     // Deletes this owner's takes created strictly before `beforeUtc`, narrowed
     // to an org or workspace when one is given. Returns the number removed, or
     // -1 when one or more files could not be deleted (lastError explains which
-    // failure; remaining files stay enumerable).
+    // failure; remaining files stay enumerable). `unreadable` gets the number of
+    // recordings left alone because their date could not be read.
     int purgeBefore(const QString &ownerId, const QDateTime &beforeUtc, const QString &orgId = {},
-                    const QString &workspaceId = {});
+                    const QString &workspaceId = {}, int *unreadable = nullptr);
 
     // Deletes every identifiable take in the store (turning retention off).
     bool clearAll();

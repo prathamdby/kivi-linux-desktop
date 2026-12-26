@@ -813,19 +813,18 @@ bool RetainedAudioStore::clearOwner(const QString &ownerId) {
 }
 
 int RetainedAudioStore::purgeBefore(const QString &ownerId, const QDateTime &beforeUtc,
-                                    const QString &orgId, const QString &workspaceId) {
+                                    const QString &orgId, const QString &workspaceId, int *unreadable) {
     m_lastError.clear();
     if (!beforeUtc.isValid() || m_directory.trimmed().isEmpty())
         return 0;
-    int skipped = 0;
-    const QVector<Entry> entries = scanEntries(m_directory, &skipped);
+    const QVector<Entry> entries = scanEntries(m_directory, unreadable);
     int removed = 0;
     bool failed = false;
     QString firstError;
     for (const Entry &entry : entries) {
         if (!ownerId.isEmpty() && entry.ownerId != ownerId)
             continue;
-        if (!entry.createdAt.isValid() || entry.createdAt >= beforeUtc.toUTC())
+        if (entry.createdAt >= beforeUtc.toUTC())
             continue;
         if (!orgId.isEmpty() && entry.meta.value(QStringLiteral("orgId")).toString() != orgId)
             continue;
@@ -844,7 +843,6 @@ int RetainedAudioStore::purgeBefore(const QString &ownerId, const QDateTime &bef
         m_lastError = firstError;
         return -1;
     }
-    Q_UNUSED(skipped);
     return removed;
 }
 
