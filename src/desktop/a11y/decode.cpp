@@ -90,7 +90,6 @@ const QHash<QString, QString> kAxRoles{
     {QStringLiteral("combo box"), QStringLiteral("AXComboBox")},
     {QStringLiteral("entry"), QStringLiteral("AXTextField")},
     {QStringLiteral("search box"), QStringLiteral("AXTextField")},
-    {QStringLiteral("text"), QStringLiteral("AXTextArea")},
     {QStringLiteral("label"), QStringLiteral("AXStaticText")},
     {QStringLiteral("heading"), QStringLiteral("AXStaticText")},
     {QStringLiteral("paragraph"), QStringLiteral("AXStaticText")},
