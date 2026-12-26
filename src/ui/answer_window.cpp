@@ -1,5 +1,6 @@
 #include "ui/answer_window.h"
 
+#include "desktop/pill/answer.h"
 #include "ui/models/heykivimodel.h"
 #include "ui/models/settingsmodel.h"
 #include "ui/pill.h"
@@ -38,6 +39,9 @@ AnswerWindow::AnswerWindow(const QQmlContext &pill, HeyKiviModel &model, const S
     m_view.setSource(QUrl(u"qrc:/heykivi/BoxHost.qml"_s));
     if (!m_view.rootObject())
         return;
+    m_surface = desktop::makeAnswerSurface();
+    if (m_surface && !m_surface->attach(&m_view))
+        m_surface.reset();
 
     connect(&model, &HeyKiviModel::boxChanged, this, &AnswerWindow::follow);
     connect(&settings, &SettingsModel::changed, this, &AnswerWindow::follow);
@@ -47,10 +51,12 @@ AnswerWindow::AnswerWindow(const QQmlContext &pill, HeyKiviModel &model, const S
     follow();
 }
 
+AnswerWindow::~AnswerWindow() = default;
+
 void AnswerWindow::follow() {
     if (!m_model.box().value(u"open"_s).toBool()) {
-        m_view.hide();
         setKeyboard(false);
+        m_view.hide();
         return;
     }
     QScreen *screen = QGuiApplication::screenAt(QCursor::pos());
@@ -63,21 +69,29 @@ void AnswerWindow::follow() {
     const double scale = m_settings.pillScale();
     const QMargins pill = KiviPill::layerMargins(scale, top, area.width());
     const int clear = (top ? pill.top() : pill.bottom()) + KiviPill::windowSize(scale).height() + kAbovePill;
-    const int y = top ? area.y() + clear : area.y() + area.height() - clear - m_view.height();
-    moveTo(screen, {area.x() + (area.width() - m_view.width()) / 2, y});
-    m_view.show();
+    const int y = top ? clear : area.height() - clear - m_view.height();
+    showAt(screen, {(area.width() - m_view.width()) / 2, y});
 }
 
 void AnswerWindow::followTyping() {
     setKeyboard(m_view.rootObject()->property("typing").toBool());
 }
 
-void AnswerWindow::moveTo(QScreen *screen, const QPoint &topLeft) {
+void AnswerWindow::showAt(QScreen *screen, const QPoint &topLeft) {
+    if (m_surface) {
+        m_surface->moveTo(screen, topLeft);
+        return;
+    }
     m_view.setScreen(screen);
-    m_view.setPosition(topLeft);
+    m_view.setPosition(screen->geometry().topLeft() + topLeft);
+    m_view.show();
 }
 
 void AnswerWindow::setKeyboard(bool on) {
+    if (m_surface) {
+        m_surface->setKeyboard(on);
+        return;
+    }
     const Qt::WindowFlags wanted = on ? kFlags : kFlags | Qt::WindowDoesNotAcceptFocus;
     if (m_view.flags() == wanted)
         return;

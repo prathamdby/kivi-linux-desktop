@@ -4,8 +4,14 @@
 #include <QPoint>
 #include <QQuickView>
 
+#include <memory>
+
 class QQmlContext;
 class QScreen;
+
+namespace kivi::desktop {
+class AnswerSurface;
+}
 
 namespace kivi::ui {
 
@@ -21,18 +27,20 @@ public:
     // `pill` lends the theme and the translator the box is drawn with.
     AnswerWindow(const QQmlContext &pill, HeyKiviModel &model, const SettingsModel &settings,
                  QObject *parent = nullptr);
+    ~AnswerWindow() override;
 
 private slots:
     void follow(); // shows or hides the window, and puts it where it belongs
     void followTyping();
 
 private:
-    void moveTo(QScreen *screen, const QPoint &topLeft);
+    void showAt(QScreen *screen, const QPoint &topLeft); // screen-local
     void setKeyboard(bool on);
 
     HeyKiviModel &m_model;
     const SettingsModel &m_settings;
     QQuickView m_view;
+    std::unique_ptr<desktop::AnswerSurface> m_surface; // null: a plain window
 };
 
 } // namespace kivi::ui
