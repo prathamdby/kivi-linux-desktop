@@ -223,6 +223,9 @@ private slots:
         QCOMPARE(topic.value("usageText").toString(), QStringLiteral("4,791 / 1,00,000 words this week"));
         QCOMPARE(topic.value("tooltip").toString(), QStringLiteral("4,791 of 1,00,000 words this week"));
         QCOMPARE(topic.value("remainingText").toString(), QStringLiteral("95,209 left"));
+        QVERIFY(topic.value("hasWeeklyRemaining").toBool());
+        QCOMPARE(topic.value("weeklyRemaining").toDouble(), 95209.0);
+        QVERIFY(!topic.value("hasWordsRemaining").toBool(true));
         QCOMPARE(topic.value("resetLine").toString(), QStringLiteral("Resets on Monday"));
         QCOMPARE(topic.value("wordsBenefit").toString(), QStringLiteral("1,00,000 / week"));
         QVERIFY(!topic.value("limitReached").toBool());

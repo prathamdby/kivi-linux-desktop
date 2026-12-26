@@ -41,7 +41,11 @@
                 "valid": true,
                 "weekly": true,
                 "words": 1234,
-                "wordsBenefit": "5,000 / week"
+                "wordsBenefit": "5,000 / week",
+                "hasWeeklyRemaining": true,
+                "weeklyRemaining": 3766,
+                "hasWordsRemaining": false,
+                "wordsRemaining": 0
             }
         },
         "requests": [
