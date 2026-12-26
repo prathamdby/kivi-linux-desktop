@@ -434,6 +434,8 @@
   "Kivi won't paste into a password or sensitive field. Copy it from Kivi if you need it.": "Kivi indsætter ikke i et adgangskodefelt eller følsomt felt. Kopiér teksten fra Kivi, hvis du skal bruge den.",
   "Kivi won't press Enter in a terminal.": "Kivi trykker ikke Enter i en terminal.",
   "No text to paste.": "Ingen tekst at indsætte.",
+  "The clipboard changed, so Kivi did not paste. Your text is still in Kivi.": "Udklipsholderen blev ændret, så Kivi indsatte ikke teksten. Din tekst er stadig i Kivi.",
+  "The clipboard changed, so Kivi couldn't confirm the paste. Your text is still in Kivi.": "Udklipsholderen blev ændret, så Kivi kunne ikke bekræfte indsættelsen. Din tekst er stadig i Kivi.",
   "The active window changed. Your text is still in Kivi.": "Det aktive vindue skiftede. Din tekst er stadig i Kivi.",
   "This X server does not let apps send keys.": "Denne X-server lader ikke apps sende tastetryk.",
   "Clipboard history isn't available on this desktop.": "Udklipsholderens historik er ikke tilgængelig på dette skrivebord.",

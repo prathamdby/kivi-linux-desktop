@@ -148,6 +148,8 @@ struct Timings {
         int kwinReply = 500;
         int kwinReport = 2000;
         int x11StalledTransfer = 5000; // a transfer the requestor stops reading is dropped
+        int pasteRestoreDelay = 600;   // after the paste shortcut, before the old clipboard returns
+        int lateCopyWindow = 1000;     // an app that copies this long after the probe gave up is undone
         int x11RemapSettle = 30;       // for apps to read a keymap changed for one key
         int clipboardCapture = 2000;   // a clipboard capture command running longer is ended
         int shortcutApproval = 30 * 60 * 1000; // a shortcut dialog left open this long is still the person's

@@ -42,14 +42,6 @@ Message note(const char *source) {
     return message;
 }
 
-// A title-only or id-less description can still be the same app.
-bool stillFocused(const FocusedWindow &window, const FocusedWindow &current) {
-    if (!window.id.isEmpty() && !current.id.isEmpty()
-        && window.id.compare(current.id, Qt::CaseInsensitive) != 0)
-        return false;
-    return isSameApp(window, current);
-}
-
 // Lives on the calling thread, where results are handed back.
 QObject *callerPoster() {
     thread_local QObject poster;
@@ -326,14 +318,15 @@ struct Desktop::Engine : QObject {
         return result;
     }
 
-    CopyProbe copyProbe(const FocusedWindow &window) {
+    void copyProbe(const FocusedWindow &window, const std::function<void(const CopyProbe &)> &done) {
         const std::optional<FocusedWindow> current = m_windows->current();
-        if (!current || !stillFocused(window, *current) || isSensitiveWindow(window) || isSensitiveWindow(*current))
-            return {};
-        if (m_reader->sensitivity(current, Kivi::kTimings.desktop.sensitiveFocus) == Kivi::SensitiveFocus::Sensitive
-            || m_reader->focusedField(current, Kivi::kTimings.desktop.sensitiveFocus).secure)
-            return {};
-        return m_paster->copySelection(window, true, Kivi::kTimings.desktop.copySelection);
+        if (!current || !isStillFocused(window, *current) || isSensitiveWindow(window) || isSensitiveWindow(*current)
+            || m_reader->sensitivity(current, Kivi::kTimings.desktop.sensitiveFocus) == Kivi::SensitiveFocus::Sensitive
+            || m_reader->focusedField(current, Kivi::kTimings.desktop.sensitiveFocus).secure) {
+            done({});
+            return;
+        }
+        m_paster->copySelection(window, true, Kivi::kTimings.desktop.copySelection, done);
     }
 
     void watch(bool on, std::function<void(QString, Message)> copied) {
@@ -716,7 +709,7 @@ void Desktop::sensitivity(const std::optional<FocusedWindow> &window, int budget
 }
 
 void Desktop::deliver(const Delivery &delivery, std::function<void(DeliveryResult)> done) {
-    submit([delivery, done = always(std::move(done))](Engine &engine) { done(engine.m_paster->deliver(delivery)); });
+    submit([delivery, done = always(std::move(done))](Engine &engine) { engine.m_paster->deliver(delivery, done); });
 }
 
 void Desktop::copy(const QString &text, std::function<void(bool)> done) {
@@ -758,7 +751,7 @@ void Desktop::selectText(const std::optional<FocusedWindow> &window, const QStri
 }
 
 void Desktop::copyProbe(const FocusedWindow &window, QObject *context, std::function<void(CopyProbe)> done) {
-    submit([window, done = reply(context, std::move(done))](Engine &engine) { done(engine.copyProbe(window)); });
+    submit([window, done = reply(context, std::move(done))](Engine &engine) { engine.copyProbe(window, done); });
 }
 
 void Desktop::watchHotkeys(QObject *context, std::function<void(HotkeyEvent)> pressed) {

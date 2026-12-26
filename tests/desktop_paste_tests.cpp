@@ -35,6 +35,8 @@ PasteTimings fast() {
     timings.confirm = 50;
     timings.modifierRelease = 5;
     timings.settle = 5;
+    timings.restoreDelay = 0;
+    timings.lateCopy = 20;
     return timings;
 }
 

@@ -17,6 +17,8 @@ bool isSensitiveWindow(const FocusedWindow &window);
 
 // The same app, as far as the two descriptions can tell.
 bool isSameApp(const FocusedWindow &expected, const FocusedWindow &current);
+// The same app, and the same window where both say which.
+bool isStillFocused(const FocusedWindow &expected, const FocusedWindow &current);
 // The same window: id, process and app id all known and equal.
 bool isSameWindow(const FocusedWindow &expected, const FocusedWindow &current);
 // The same window showing the same title.

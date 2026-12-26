@@ -2,8 +2,10 @@
 
 #include "core/timings.h"
 #include "desktop/backends.h"
+#include "desktop/own_writes.h"
+#include "desktop/paste_guard.h"
 
-#include <QMutex>
+#include <QElapsedTimer>
 
 #include <functional>
 
@@ -18,9 +20,11 @@ struct PasteTimings {
     int modifierRelease = Kivi::kTimings.desktop.modifierRelease;
     int confirm = Kivi::kTimings.desktop.pasteConfirm;
     int settle = Kivi::kTimings.desktop.pasteSettle;
+    int restoreDelay = Kivi::kTimings.desktop.pasteRestoreDelay;
+    int lateCopy = Kivi::kTimings.desktop.lateCopyWindow;
 };
 
-// The one place that decides what is typed into other apps.
+// Puts text into other apps, and takes their selection, through the clipboard.
 class Paster {
 public:
     Paster(Clipboard &clipboard, KeySender &keys, WindowTracker &windows, AccessibilityReader &reader,
@@ -31,45 +35,50 @@ public:
     // Told while a delivery sits out a held shortcut, and only reads may be served.
     void setOnWaiting(std::function<void(bool waiting)> waiting) { m_onWaiting = std::move(waiting); }
 
-    DeliveryResult deliver(const Delivery &delivery);
+    // `answer` hears the result as soon as it is known, before the clipboard is
+    // put back.
+    DeliveryResult deliver(const Delivery &delivery,
+                           const std::function<void(const DeliveryResult &)> &answer = {});
     bool copy(const QString &text);
 
     // Copies the app's selection with its copy shortcut and puts the clipboard
-    // back. Never sent to a terminal when `allowTerminal` is false.
-    CopyProbe copySelection(const FocusedWindow &window, bool allowTerminal, int timeoutMs);
+    // back. Never sent to a terminal when `allowTerminal` is false. `answer`
+    // hears the result before the wait for an app that copies late.
+    CopyProbe copySelection(const FocusedWindow &window, bool allowTerminal, int timeoutMs,
+                            const std::function<void(const CopyProbe &)> &answer = {});
 
-    // What Kivi itself put on the clipboard lately, which history must not record.
-    bool wrote(const QString &text) const;
+    bool wrote(const QString &text) const { return m_written.contains(text); }
 
 private:
-    enum class Stage { BeforePaste, BeforeReturn };
-    bool refused(const Delivery &delivery, const std::optional<FocusedWindow> &current, Stage stage,
-                 DeliveryResult *result);
-    DeliveryResult pasteText(const Delivery &delivery, std::optional<FocusedWindow> current);
-    DeliveryResult pressReturnOnly(const Delivery &delivery, const std::optional<FocusedWindow> &current);
+    // A paste that went out, whose clipboard is still to be put back.
+    struct Pasted {
+        ClipboardContent previous;
+        QElapsedTimer since;
+    };
+
+    DeliveryResult send(const Delivery &delivery, std::optional<Pasted> &pasted);
+    DeliveryResult pasteText(const Delivery &delivery, std::optional<Pasted> &pasted);
+    DeliveryResult pressEnterAfterPaste(const Delivery &delivery);
+    DeliveryResult pressReturnOnly(const Delivery &delivery);
     DeliveryResult leaveOnClipboard(const QString &text);
-    bool passwordFocused(const std::optional<FocusedWindow> &current);
     DeliveryResult leaveUntyped(const Delivery &delivery);
-    bool replacementRefused(const Replaced &replaced, const std::optional<FocusedWindow> &current,
-                            DeliveryResult *result);
+    // Owns `text` and returns what it replaced, or nothing if that failed.
+    std::optional<ClipboardContent> takeClipboard(const QString &text);
     void restore(const ClipboardContent &content);
+    void putBack(const ClipboardContent &content);
     // Waits until no key would join the chord, for a held shortcut of Kivi's own
     // as long as `shortcutMs`.
     bool waitForKeys(int shortcutMs);
     void waitForReaders();
     bool own(const QString &text, bool transient);
-    void remember(const QString &text);
-    void rememberText(const Formats &formats);
 
     Clipboard &m_clipboard;
     KeySender &m_keys;
-    WindowTracker &m_windows;
-    AccessibilityReader &m_reader;
+    PasteGuard m_guard;
     PasteTimings m_timings;
     std::function<bool()> m_hotkeyHeld;
     std::function<void(bool)> m_onWaiting;
-    mutable QMutex m_writtenLock; // wrote() is asked from another thread
-    QList<QPair<qint64, QString>> m_written;
+    OwnWrites m_written;
 };
 
 // The clipboard formats for plain text. A transient one is marked so clipboard

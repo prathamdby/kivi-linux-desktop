@@ -480,6 +480,8 @@
   "Kivi won't paste into a password or sensitive field. Copy it from Kivi if you need it.": "Kivi won't paste into a password or sensitive field. Copy it from Kivi if you need it.",
   "Kivi won't press Enter in a terminal.": "Kivi won't press Enter in a terminal.",
   "No text to paste.": "No text to paste.",
+  "The clipboard changed, so Kivi did not paste. Your text is still in Kivi.": "The clipboard changed, so Kivi did not paste. Your text is still in Kivi.",
+  "The clipboard changed, so Kivi couldn't confirm the paste. Your text is still in Kivi.": "The clipboard changed, so Kivi couldn't confirm the paste. Your text is still in Kivi.",
   "The active window changed. Your text is still in Kivi.": "The active window changed. Your text is still in Kivi.",
   "This X server does not let apps send keys.": "This X server does not let apps send keys.",
   "Clipboard history isn't available on this desktop.": "Clipboard history isn't available on this desktop.",

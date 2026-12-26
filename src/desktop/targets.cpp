@@ -31,9 +31,12 @@ bool isTerminalApp(const QString &appId) {
         "urxvt",   "rxvt",           "tilix",        "sakura",    "terminator", "tabby",
         "console", "ptyxis",         "xfce4-terminal",            "qterminal",  "lxterminal",
         "mate-terminal",             "guake",        "tilda",     "yakuake",    "kgx",
-        "blackbox",                  "io.elementary.terminal",    "terminal",
+        "blackbox",                  "io.elementary.terminal",    "terminal",  "dev.warp",
+        "contour", "cool-retro-term", "waveterm",
     };
-    return containsAny(appId, terminals);
+    // Too short to look for inside other names.
+    static const QStringList exact{"rio", "hyper"};
+    return containsAny(appId, terminals) || exact.contains(appId.toLower());
 }
 
 bool isKiviApp(const QString &appId) {
@@ -70,6 +73,12 @@ bool isSameApp(const FocusedWindow &expected, const FocusedWindow &current) {
                && (expected.title.isEmpty() || current.title.isEmpty() || expected.title == current.title);
     }
     return !expected.title.isEmpty() && expected.title == current.title;
+}
+
+bool isStillFocused(const FocusedWindow &expected, const FocusedWindow &current) {
+    if (!expected.id.isEmpty() && !current.id.isEmpty() && !equalIgnoringCase(expected.id, current.id))
+        return false;
+    return isSameApp(expected, current);
 }
 
 bool isSameWindow(const FocusedWindow &expected, const FocusedWindow &current) {
