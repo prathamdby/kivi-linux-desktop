@@ -1258,6 +1258,37 @@ private slots:
         ui.emitState(state(true));
         QTRY_COMPARE_WITH_TIMEOUT(ui.service.count(QStringLiteral("shortcuts_list")), 2, 2000);
     }
+
+    void danishWindowShowsPrivacyWarningInDanish() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QFile language(dir.path() + QStringLiteral("/language"));
+        QVERIFY(language.open(QIODevice::WriteOnly));
+        QVERIFY(language.write("da\n") > 0);
+        language.close();
+
+        const QString english =
+            QStringLiteral("A deletion receipt didn't match this account, so local data was kept.");
+        const QString danish =
+            QStringLiteral("En slettekvittering matchede ikke denne konto, så lokale data blev beholdt.");
+        WindowFixture ui(dir.path());
+        QVERIFY(ui.open(stateWithSettings({})));
+        ui.window->setProperty("page", 2);
+        ui.service.publish(QStringLiteral("privacy"),
+                           QJsonObject{{QStringLiteral("state"), QJsonObject()},
+                                       {QStringLiteral("loaded"), true},
+                                       {QStringLiteral("loading"), false},
+                                       {QStringLiteral("error"), QString()},
+                                       {QStringLiteral("localWarning"), english}});
+
+        auto *row = item(ui.window->contentItem(), QStringLiteral("privacyLocalWarningRow"));
+        QTRY_VERIFY_WITH_TIMEOUT(row && row->isVisible(), 2000);
+        auto *label = findLabelByText(row, english);
+        if (!label)
+            label = findLabelByText(row, danish);
+        QVERIFY(label);
+        QCOMPARE(label->property("text").toString(), danish);
+    }
 };
 
 QTEST_MAIN(WindowTests)

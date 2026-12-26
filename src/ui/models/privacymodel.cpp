@@ -1,5 +1,6 @@
 #include "ui/models/privacymodel.h"
 
+#include <QCoreApplication>
 #include <QJsonObject>
 
 namespace kivi::ui {
@@ -112,7 +113,8 @@ void PrivacyModel::applyEvent(const QJsonObject &payload) {
     m_pendingDeletionPurgeAt = pending.value(QStringLiteral("purgeAt")).toString();
     const QJsonObject completed = state.value(QStringLiteral("latestCompletedDeletion")).toObject();
     m_latestCompletedDeletionAt = completed.value(QStringLiteral("completedAt")).toString();
-    m_localWarning = payload.value(QStringLiteral("localWarning")).toString();
+    const QByteArray warning = payload.value(QStringLiteral("localWarning")).toString().toUtf8();
+    m_localWarning = QCoreApplication::translate("Kivi", warning.constData());
     emit changed();
 }
 
