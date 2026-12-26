@@ -68,6 +68,7 @@ struct Timings {
         int themeReconnectMax = 60000;
         int confirmDisarm = 5000;
         int undo = 5000;
+        int styleResetUndo = 30000; // how long a reset of an app's own style can be undone
     } ui;
     struct {
         int busCall = 400;
